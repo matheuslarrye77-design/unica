@@ -465,7 +465,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const width = next === 'face' ? Math.min(320, window.innerWidth - 16) : Math.min(220, window.innerWidth - 16);
+    const width = next === 'face' ? Math.min(360, window.innerWidth - 16) : next === 'lock' ? Math.min(250, window.innerWidth - 16) : Math.min(230, window.innerWidth - 16);
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
     const top = rect.bottom + 8;
     const maxHeight = Math.min(360, Math.max(160, window.innerHeight - top - 8));
@@ -488,11 +488,11 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       <div className="flex items-start gap-3">
         <img src={user.avatar} alt="" className="mt-1 h-10 w-10 shrink-0 rounded-full bg-muted object-cover" />
         <div className="min-w-0 flex-1">
-          <div className={`rounded-[var(--ds-radius-sm)] border bg-[var(--ds-surface)] px-3 py-2 transition-all duration-[180ms] focus-within:border-[var(--ds-purple)] focus-within:bg-white focus-within:ring-[3px] focus-within:ring-[var(--ds-purple)]/15 ${over ? 'border-[var(--ds-purple)] ring-[3px] ring-[var(--ds-purple)]/15' : 'border-[var(--ds-divider)]'}`}>
+          <div className={`rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}>
             {blocks.map((block, index) => block.type === 'text' ? (
-              <div key={block.id} className={!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 overflow-hidden' : index === 0 ? 'relative min-h-10' : 'relative mt-2 min-h-8'}>
-                <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-[13.5px] leading-5 [scrollbar-width:none]">
-                  {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="text-muted-foreground">{index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
+              <div key={block.id} className={!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 overflow-hidden' : index === 0 ? 'relative min-h-8 text-left' : 'relative mt-2 min-h-8 text-left'}>
+                <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
+                  {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
                   {block.text.endsWith('\n') ? <br /> : null}
                 </div>
                 <textarea
@@ -512,7 +512,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
                     const value = event.target.value;
                     setBlocks((current) => current.map((item) => item.id === block.id && item.type === 'text' ? { ...item, text: value } : item));
                   }}
-                  className="absolute inset-0 h-full w-full resize-none overflow-y-auto bg-transparent text-[13.5px] leading-5 text-transparent caret-[#1f1b2e] outline-none [-webkit-text-fill-color:transparent]"
+                  className="absolute inset-0 h-full w-full resize-none overflow-y-auto bg-transparent text-left text-[14.5px] leading-normal text-transparent caret-[#1f1b2e] outline-none [-webkit-text-fill-color:transparent]"
                 />
               </div>
             ) : (
@@ -614,37 +614,38 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         </div>
       ) : null}
 
-      <div className="mt-2 flex items-center gap-1.5">
+      <div className="mt-3.5 flex items-center gap-2.5 px-0.5">
         <input ref={photoRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple className="hidden" onChange={readImage} />
         <input ref={videoRef} type="file" accept="video/*" multiple className="hidden" onChange={readVideo} />
         <input ref={audioRef} type="file" accept="audio/*" multiple className="hidden" onChange={readAudio} />
         <input ref={fileRef} type="file" multiple className="hidden" onChange={readFile} />
-        <button type="button" data-composer-tool aria-label={feeling ? `Humor: ${feeling.label}` : 'Emojis, humor, GIFs e figurinhas'} aria-expanded={menu === 'face'} title={feeling ? feeling.label : 'Emojis, humor, GIFs e figurinhas'} onClick={(event) => toggleMenu('face', event)} className={`relative grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#EDE7FE] text-[#4600F3] transition-colors hover:bg-[#EBD4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 active:bg-[#E0D6FC] ${menu === 'face' || feeling ? 'ring-2 ring-[#4600F3]/30' : ''}`}>
-          <Smile className="h-3.5 w-3.5" />
-          {feeling ? <span className="absolute -bottom-0.5 -right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-white ring-1 ring-[#E0D6FC]"><Emoji emoji={feeling.emoji} className="h-3 w-3" /></span> : null}
+        <button type="button" data-composer-tool aria-label={feeling ? `Humor: ${feeling.label}` : 'Emojis, humor, GIFs e figurinhas'} aria-expanded={menu === 'face'} title={feeling ? feeling.label : 'Emojis, humor, GIFs e figurinhas'} onClick={(event) => toggleMenu('face', event)} className={`relative grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] transition hover:-translate-y-px hover:bg-[#f6f3ff] ${menu === 'face' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
+          <Smile className="h-[19px] w-[19px]" />
+          {feeling ? <span className="absolute -bottom-0.5 -right-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-white shadow-[2px_2px_5px_#d8d2ee,0_0_0_1px_#e8e4f4]"><Emoji emoji={feeling.emoji} className="h-3.5 w-3.5" /></span> : null}
         </button>
-        <button type="button" data-composer-tool aria-label={audience === 'management' ? 'Somente gestão' : 'Público'} aria-pressed={audience === 'management'} aria-expanded={menu === 'lock'} title={audience === 'management' ? 'Somente gestão' : 'Público'} onClick={(event) => toggleMenu('lock', event)} className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#EDE7FE] text-[#4600F3] transition-colors hover:bg-[#EBD4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 active:bg-[#E0D6FC] ${menu === 'lock' || audience === 'management' ? 'ring-2 ring-[#4600F3]/30' : ''}`}>
-          <Lock className="h-3.5 w-3.5" />
+        <button type="button" data-composer-tool aria-label={audience === 'management' ? 'Só gestão' : 'Todos'} aria-pressed={audience === 'management'} aria-expanded={menu === 'lock'} title={audience === 'management' ? 'Só gestão' : 'Todos'} onClick={(event) => toggleMenu('lock', event)} className={`inline-flex h-[42px] shrink-0 items-center gap-2 rounded-full px-4 pl-[13px] text-[13px] font-semibold transition hover:-translate-y-px ${audience === 'management' ? 'bg-[#fff7e8] text-[#8a5a00] shadow-[0_0_0_1.5px_#f2c77a]' : menu === 'lock' ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
+          {audience === 'management' ? <Lock className="h-[17px] w-[17px] text-[#d98a14]" /> : <Users className="h-[17px] w-[17px] text-[#7c5cf5]" />}
+          <span className="max-[560px]:hidden">{audience === 'management' ? 'Só gestão' : 'Todos'}</span>
         </button>
-        <button type="button" data-composer-tool aria-label="Adicionar conteúdo" aria-expanded={menu === 'add'} title="Adicionar conteúdo" onClick={(event) => toggleMenu('add', event)} className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#EDE7FE] text-[#4600F3] transition-colors hover:bg-[#EBD4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 active:bg-[#E0D6FC] ${menu === 'add' ? 'ring-2 ring-[#4600F3]/30' : ''}`}>
-          <Plus className="h-3.5 w-3.5" />
+        <button type="button" data-composer-tool aria-label="Adicionar conteúdo" aria-expanded={menu === 'add'} title="Adicionar conteúdo" onClick={(event) => toggleMenu('add', event)} className={`grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] transition hover:-translate-y-px hover:bg-[#f6f3ff] ${menu === 'add' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
+          <Plus className="h-[19px] w-[19px]" strokeWidth={2.2} />
         </button>
-        <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${recording ? 'bg-[#DB2777] text-white' : 'bg-[#EDE7FE] text-[#4600F3]'}`}>
-          <Mic className="h-3.5 w-3.5" />
+        <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`ml-auto grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full transition ${recording ? 'bg-[#e5484d] text-white shadow-[0_8px_18px_-8px_rgba(229,72,77,.8)] hover:bg-[#cf3a3f]' : 'bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:-translate-y-px hover:bg-[#f6f3ff]'}`}>
+          <Mic className="h-[19px] w-[19px]" />
         </button>
-        <button type="submit" aria-label="Publicar" title="Publicar" aria-busy={sending} disabled={!ready} className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none transition-colors outline-none hover:bg-[#4f33b8] focus-visible:ring-0 disabled:cursor-not-allowed disabled:bg-[#d9ccff] disabled:opacity-100">
-          {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+        <button type="submit" aria-label="Publicar" title="Publicar" aria-busy={sending} disabled={!ready} className="grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] transition hover:-translate-y-px hover:bg-[#4f33b8] disabled:translate-y-0 disabled:cursor-default disabled:bg-[#d9ccff] disabled:shadow-none">
+          {sending ? <Loader2 className="h-[19px] w-[19px] animate-spin" /> : <Send className="h-[19px] w-[19px]" />}
         </button>
       </div>
         </div>
       </div>
       {menu && anchor ? createPortal(
-          <div data-composer-menu className="fixed z-[80] overflow-auto rounded-2xl border border-[#EDE7F3] bg-white p-2 shadow-sm" style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight }}>
+          <div data-composer-menu className="fixed z-[80] overflow-auto rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight }}>
             {menu === 'face' ? (
               <div>
-                <div role="tablist" aria-label="Conteúdo da publicação" className="mb-2 grid grid-cols-4 gap-1">
+                <div role="tablist" aria-label="Conteúdo da publicação" className="mb-3 flex gap-1.5">
                   {([['emoji', 'Emojis'], ['mood', 'Humor'], ['gif', 'GIFs'], ['sticker', 'Figurinhas']] as const).map(([id, label]) => (
-                    <button key={id} type="button" role="tab" aria-selected={faceTab === id} className={`rounded-full px-1 py-1 text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 ${faceTab === id ? 'bg-[#4600F3] text-white' : 'bg-[#F5F1FF] text-[#3600C2]'}`} onClick={() => setFaceTab(id)}>{label}</button>
+                    <button key={id} type="button" role="tab" aria-selected={faceTab === id} className={`h-[34px] min-w-0 flex-1 overflow-hidden rounded-full px-1.5 text-[12.5px] font-semibold whitespace-nowrap transition ${faceTab === id ? 'bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,.7)]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`} onClick={() => setFaceTab(id)}>{label}</button>
                   ))}
                 </div>
                 {faceTab === 'emoji' ? <ComposerExtras embedded="emoji" onEmoji={insertEmoji} /> : null}
@@ -652,9 +653,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
                 {faceTab === 'sticker' ? <ComposerExtras embedded="sticker" onEmoji={insertEmoji} onSticker={(url) => { if (blocks.filter((block) => block.type === 'image').length < 10) placeImage(url, 'sticker'); }} onPicked={() => setMenu(null)} /> : null}
                 {faceTab === 'mood' ? (
                   <div>
-                    <div role="listbox" aria-label="Humor">
+                    <div role="listbox" aria-label="Humor" className="flex flex-col gap-2">
                       {MOODS.map((mood) => (
-                        <button key={mood.id} type="button" role="option" aria-selected={moodId === mood.id} onClick={() => setMoodId(mood.id)} className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 ${moodId === mood.id ? 'bg-[#EDE7FE] text-[#3600C2]' : 'text-[#3C3952] hover:bg-[#F6F4FC]'}`}>
+                        <button key={mood.id} type="button" role="option" aria-selected={moodId === mood.id} onClick={() => setMoodId(mood.id)} className={`flex h-10 w-full items-center gap-2.5 rounded-full bg-white px-3.5 text-left text-[13px] font-semibold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${moodId === mood.id ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'text-[#4a4560] hover:-translate-y-0.5 hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
                           <Emoji emoji={mood.emoji} className="h-[18px] w-[18px]" />
                           {mood.label}
                         </button>
@@ -680,19 +681,19 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
               </div>
             ) : null}
             {menu === 'lock' ? (
-              <div role="menu" aria-label="Visibilidade da publicação">
-                <button type="button" role="menuitemradio" aria-checked={audience === 'team'} onClick={() => { setAudience('team'); setMenu(null); }} className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 ${audience === 'team' ? 'bg-[#EDE7FE] font-semibold text-[#3600C2]' : 'text-[#3C3952] hover:bg-[#F6F4FC]'}`}>
-                  <Users className="h-4 w-4" />
-                  Público
+              <div role="menu" aria-label="Visibilidade da publicação" className="flex flex-col gap-[7px]">
+                <button type="button" role="menuitemradio" aria-checked={audience === 'team'} onClick={() => { setAudience('team'); setMenu(null); }} className={`flex min-h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 py-1.5 text-left text-[13.5px] font-semibold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${audience === 'team' ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
+                  <Users className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />
+                  <span>Todos<small className="mt-px block text-[11px] font-medium text-[#8a85a0]">Toda a equipe vê</small></span>
                 </button>
-                <button type="button" role="menuitemradio" aria-checked={audience === 'management'} onClick={() => { setAudience('management'); setMenu(null); }} className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 ${audience === 'management' ? 'bg-[#EDE7FE] font-semibold text-[#3600C2]' : 'text-[#3C3952] hover:bg-[#F6F4FC]'}`}>
-                  <Lock className="h-4 w-4" />
-                  Somente gestão
+                <button type="button" role="menuitemradio" aria-checked={audience === 'management'} onClick={() => { setAudience('management'); setMenu(null); }} className={`flex min-h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 py-1.5 text-left text-[13.5px] font-semibold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${audience === 'management' ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
+                  <Lock className="h-[18px] w-[18px] shrink-0 text-[#d98a14]" />
+                  <span>Só gestão<small className="mt-px block text-[11px] font-medium text-[#8a85a0]">Apenas a gestão vê</small></span>
                 </button>
               </div>
             ) : null}
             {menu === 'add' ? (
-              <div role="menu" aria-label="Adicionar conteúdo">
+              <div role="menu" aria-label="Adicionar conteúdo" className="flex flex-col gap-[7px]">
                 <MenuAction icon={ImagePlus} label="Foto" onClick={() => { setMenu(null); photoRef.current?.click(); }} />
                 <MenuAction icon={Video} label="Vídeo" onClick={() => { setMenu(null); videoRef.current?.click(); }} />
                 <MenuAction icon={AudioLines} label="Áudio" onClick={() => { setMenu(null); audioRef.current?.click(); }} />
@@ -710,8 +711,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 };
 
 const MenuAction: FC<{ icon: FC<{ className?: string }>; label: string; onClick: () => void }> = ({ icon: Icon, label, onClick }) => (
-  <button type="button" role="menuitem" onClick={onClick} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] text-[#3C3952] hover:bg-[#F6F4FC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40">
-    <Icon className="h-4 w-4 text-[#4600F3]" />
+  <button type="button" role="menuitem" onClick={onClick} className="flex h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:translate-x-0.5 hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
+    <Icon className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />
     {label}
   </button>
 );
