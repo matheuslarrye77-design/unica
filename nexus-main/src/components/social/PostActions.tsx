@@ -30,12 +30,10 @@ function MiniReaction({ kind }: { kind: 'like' | 'love' }) {
 export const PostActions: FC<{
   post: SocialPost;
   tone?: 'default' | 'recognition';
-  republished?: boolean;
   onLike: () => void;
   onReact?: (kind: 'like' | 'love') => void;
   onComment: () => void;
   onShare: () => void;
-  onRepublish: () => void;
   onToggleSave?: () => void;
 }> = ({ post, tone = 'default', onLike, onReact, onComment, onToggleSave }) => {
   const comments = post.comments.length;

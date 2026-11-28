@@ -1,7 +1,7 @@
 import { MuralTop } from './MuralTop';
 import { type FC, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { cancelRepost, commentFeedPost, createFeedPost, deleteFeedComment, deleteFeedPost, likeFeedComment, likeFeedPost, loadFeed, republishPost, saveFeedPost, shareFeedPost, updateFeedPost, uploadMedia, voteFeedPost, type Repost } from '@/lib/feed';
+import { commentFeedPost, createFeedPost, deleteFeedComment, deleteFeedPost, likeFeedComment, likeFeedPost, loadFeed, saveFeedPost, shareFeedPost, updateFeedPost, uploadMedia, voteFeedPost, type Repost } from '@/lib/feed';
 import { actor, useDemoProfile } from '@/lib/session';
 import { isLeader, refreshMoods, useInstitution } from '@/lib/institution';
 import { usePageSearch } from '@/lib/pageSearch';
@@ -29,9 +29,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const [feedError, setFeedError] = useState(false);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [shareId, setShareId] = useState<string | null>(null);
-  const [repostId, setRepostId] = useState<string | null>(null);
   const [commentCrops, setCommentCrops] = useState<{ postId: string; file: File }[]>([]);
-  const [note, setNote] = useState('');
   const feedTicket = useRef(0);
   const feedWarned = useRef(false);
   const newsId = mode === 'mural' ? params.get('noticia') : null;
@@ -204,17 +202,6 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     setShareId(null);
   }
 
-  async function sendRepost(post: SocialPost) {
-    try {
-      const result = await republishPost(post.id, note);
-      setReposts((current) => [result.repost, ...current]);
-      setNote('');
-      setRepostId(null);
-    } catch (error) {
-      toast.error(error instanceof Error && error.message === '409' ? 'Você já republicou esta publicação.' : 'Não foi possível republicar.');
-    }
-  }
-
   function canDelete(post: SocialPost, commentId: string) {
     const comment = post.comments.find((item) => item.id === commentId);
     if (!comment) return false;
@@ -241,18 +228,12 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     : reposts
   ).filter((repost) => !savedOnly || Boolean(posts.find((post) => post.id === repost.originalId)?.saved));
 
-  function undoRepost(id: string) {
-    void cancelRepost(id).then(() => setReposts((current) => current.filter((item) => item.id !== id))).catch(() => toast.error('Não foi possível desfazer a republicação.'));
-  }
-
   function renderFeedPost(post: SocialPost, cardKey = post.id, repost?: Repost) {
-    const mineRepost = reposts.find((item) => item.userId === user.id && item.originalId === post.id);
     return (
       <div key={cardKey}>
         <PostCard
           anchorId={cardKey}
           post={{ ...post, commentsOpen: openCard === cardKey }}
-          republished={repost ? repost.userId === user.id : Boolean(mineRepost)}
           repost={repost ? { name: repost.userName, avatar: repost.avatar, note: repost.note } : undefined}
           commentDraft={drafts[post.id] ?? ''}
           onCommentDraft={(value) => setDrafts((current) => ({ ...current, [post.id]: value }))}
@@ -297,22 +278,6 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
           onAddMedia={(media) => setCommentMedia((current) => ({ ...current, [post.id]: [...(current[post.id] ?? []), media].slice(0, 8) }))}
           onLikeComment={(commentId) => void likeFeedComment(post.id, commentId).then((result) => replace({ ...result.post, commentsOpen: true })).catch(() => toast.error('Não foi possível curtir o comentário.'))}
           onVote={(optionId) => void voteFeedPost(post.id, optionId).then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar o voto.'))}
-          onRepublish={() => {
-            if (repost?.userId === user.id) {
-              undoRepost(repost.id);
-              return;
-            }
-            if (!repost && mineRepost) {
-              undoRepost(mineRepost.id);
-              return;
-            }
-            if (mineRepost) {
-              toast.error('Você já republicou esta publicação.');
-              return;
-            }
-            setRepostId(cardKey);
-            setNote('');
-          }}
           onDelete={!repost && canRemove(post) ? () => void removePost(post) : undefined}
           onSaveEdit={mode === 'mural' && !repost && canRemove(post) && post.kind !== 'recognition' ? async (draft) => {
             try {
@@ -337,16 +302,6 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
             <button type="button" className="inline-flex h-11 items-center rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500" onClick={() => void share(post)}>Compartilhar</button>
             <button type="button" className="inline-flex h-11 items-center rounded-2xl px-4 text-base font-semibold text-gray-500 hover:text-gray-800" onClick={() => setShareId(null)}>Cancelar</button>
           </div>
-        ) : null}
-        {repostId === cardKey ? (
-          <form className="mt-2 rounded-2xl border border-gray-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.06)]" onSubmit={(event) => { event.preventDefault(); void sendRepost(post); }}>
-            <label className="text-sm font-medium text-gray-600" htmlFor={`nota-${cardKey}`}>Comentário da republicação</label>
-            <textarea id={`nota-${cardKey}`} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Opcional" className="mt-2 w-full rounded-2xl border border-gray-100 bg-white px-3 py-2 text-base text-gray-800 outline-none" />
-            <div className="mt-3 flex gap-2">
-              <button type="submit" className="inline-flex h-11 items-center rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500">Republicar</button>
-              <button type="button" className="inline-flex h-11 items-center rounded-2xl bg-white px-4 text-base font-semibold text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600" onClick={() => setRepostId(null)}>Cancelar</button>
-            </div>
-          </form>
         ) : null}
       </div>
     );

@@ -58,10 +58,8 @@ export const PostCard: FC<{
   onAddComment: () => void;
   onLikeComment: (commentId: string) => void;
   onVote: (optionId: string) => void;
-  onRepublish: () => void;
   onDelete?: () => void;
   onSaveEdit?: (draft: { body: string; bannerTitle?: string }) => void | Promise<void>;
-  republished?: boolean;
   canDeleteComment?: (commentId: string) => boolean;
   onDeleteComment?: (commentId: string) => void;
   pendingMedia?: CommentMedia[];
@@ -74,18 +72,19 @@ export const PostCard: FC<{
   repost?: { name: string; avatar: string; note: string };
   anchorId?: string;
   preview?: boolean;
-}> = ({ post, commentDraft, onCommentDraft, onLike, onReact, onToggleSave, onShare, onToggleComments, onAddComment, onLikeComment, onVote, onRepublish, onDelete, onSaveEdit, republished, canDeleteComment, onDeleteComment, pendingMedia, onMedia, onFile, onGifFile, onPasteFile, onAudioFile, onAddMedia, repost, anchorId }) => {
+}> = ({ post, commentDraft, onCommentDraft, onLike, onReact, onToggleSave, onShare, onToggleComments, onAddComment, onLikeComment, onVote, onDelete, onSaveEdit, canDeleteComment, onDeleteComment, pendingMedia, onMedia, onFile, onGifFile, onPasteFile, onAudioFile, onAddMedia, repost, anchorId }) => {
   const plain = post.kind === 'text' || post.kind === 'image' || post.kind === 'leadership';
   const domId = anchorId ?? post.id;
   const composed = post.kind === 'recognition' || post.kind === 'announcement';
   const blocks = (post.blocks ?? []).filter((block) => !(post.kind === 'poll' && block.type === 'text'));
   const decorations = composed ? blocks.filter((block) => block.type === 'image' && block.display) : [];
   const mood = MOODS.find((item) => item.emoji === post.mood);
+  const recognition = post.kind === 'recognition';
+  const area = [post.department, !recognition && kindLabel[post.kind] && kindLabel[post.kind] !== post.department ? kindLabel[post.kind] : null, post.time].filter(Boolean).join(' · ');
   const [editing, setEditing] = useState(false);
   const [editBody, setEditBody] = useState(post.body);
   const [editTitle, setEditTitle] = useState(post.bannerTitle ?? '');
   const [savingEdit, setSavingEdit] = useState(false);
-  const recognition = post.kind === 'recognition';
 
   return (
       <article id={domId} className="unica-surface p-5">
@@ -96,38 +95,32 @@ export const PostCard: FC<{
         </div>
       ) : null}
       {repost?.note ? <p className="mb-3 text-[13.5px] leading-6">{repost.note}</p> : null}
-      <header className="flex items-start gap-3">
-        <img src={post.avatar} alt="" className={`${recognition ? 'h-11 w-11' : 'h-10 w-10'} rounded-full bg-muted object-cover`} />
-        <div className="min-w-0 flex-1 pt-0.5">
-          {recognition ? (
-            <>
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <p className="truncate text-[15px] font-medium leading-5 text-[var(--ds-ink)]">{post.author}</p>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEDFC] px-2.5 py-0.5 text-[11px] font-medium text-[#7065C5]">
-                  <Award className="h-3 w-3" />
-                  Reconhecimento
-                </span>
-              </div>
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-1 text-[12px] leading-4 text-[#827A91]">
-                <span>{post.time}</span>
-                {post.audience === 'management' ? <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" /> Somente a gestão</span> : null}
-                {mood ? <span className="inline-flex items-center gap-1 text-[#4600F3]"><Emoji emoji={mood.emoji} className="h-3.5 w-3.5" />{mood.label}</span> : null}
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="truncate text-[14px] leading-5">
-                <span className="font-semibold text-foreground">{post.author}</span>
-                <span className="font-normal text-muted-foreground"> · {(post.department === 'Jornal' ? 'Jornal' : kindLabel[post.kind]) ?? post.department}</span>
-              </p>
-              <p className="flex flex-wrap items-center gap-x-1 text-[12px] leading-4 text-muted-foreground">
-                <span>{post.time}</span>
-                {post.audience === 'management' ? <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" /> Somente a gestão</span> : null}
-                {mood ? <span className="inline-flex items-center gap-1 text-[#3600C2]"><Emoji emoji={mood.emoji} className="h-3.5 w-3.5" />{mood.label}</span> : null}
-              </p>
-            </>
-          )}
+      <header className="flex items-center gap-3.5">
+        <span className="relative shrink-0">
+          <img src={post.avatar} alt="" className="h-12 w-12 rounded-full bg-[#ece6ff] object-cover shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff]" />
+          {mood ? (
+            <span className="absolute -right-1 -bottom-1 grid h-6 w-6 place-items-center rounded-full bg-white shadow-[2px_2px_5px_#d8d2ee,0_0_0_1px_#e8e4f4]" title={mood.label}>
+              <Emoji emoji={mood.emoji} className="h-3.5 w-3.5" />
+            </span>
+          ) : null}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15.5px] font-bold tracking-tight text-[#1f1b2e]">{post.author}</p>
+          {area ? <p className="text-[12.5px] text-[#8a85a0]">{area}</p> : null}
         </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {post.audience === 'management' ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">
+              <Lock className="h-3.5 w-3.5 text-[#7c5cf5]" />
+              Somente gestão
+            </span>
+          ) : null}
+          {recognition ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">
+              <Award className="h-3.5 w-3.5 text-[#7c5cf5]" />
+              Reconhecimento
+            </span>
+          ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" aria-label="Mais ações" className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${recognition ? 'text-[#827A91]' : 'text-muted-foreground'}`}>
@@ -135,7 +128,6 @@ export const PostCard: FC<{
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onRepublish}>{republished ? 'Desfazer republicação' : 'Republicar'}</DropdownMenuItem>
             <DropdownMenuItem onClick={onShare}>Compartilhar</DropdownMenuItem>
             {onSaveEdit && !repost ? (
               <DropdownMenuItem onSelect={() => {
@@ -158,6 +150,7 @@ export const PostCard: FC<{
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+        </div>
       </header>
 
       {editing && onSaveEdit ? (
@@ -182,14 +175,14 @@ export const PostCard: FC<{
       ) : !composed && blocks.length > 0 ? (
         <div className="mt-2 space-y-2">
           {blocks.map((block, index) => {
-            if (block.type === 'text') return <ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={block.text} className="text-[13.5px] leading-5 text-[#3C3952] dark:text-foreground/90" />;
+            if (block.type === 'text') return <ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={block.text} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />;
             if (block.display === 'sticker' || block.display === 'gif') return <ZoomImage key={`${post.id}-imagem-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />;
             return <ZoomImage key={`${post.id}-imagem-${index}`} src={block.url} className={`${block.frame === 'sm' ? 'max-h-40 max-w-[240px]' : block.frame === 'lg' ? 'max-h-[640px]' : 'max-h-[480px]'} w-full rounded-[12px] bg-[#F6F4FC] object-contain`} />;
           })}
         </div>
       ) : (
         <>
-          {plain && post.body ? <div className="mt-2"><ReadMore id={`${domId}-texto`} text={post.body} className="text-[13.5px] leading-5 text-[#3C3952] dark:text-foreground/90" /></div> : null}
+          {plain && post.body ? <div className="mt-3.5 ml-[62px] max-[520px]:ml-0"><ReadMore id={`${domId}-texto`} text={post.body} className="text-[14.5px] leading-relaxed text-[#3a3552]" /></div> : null}
           {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="mt-3 max-h-80 w-full rounded-[12px] object-contain bg-[#F6F4FC]" /> : null}
         </>
       )}
@@ -234,7 +227,7 @@ export const PostCard: FC<{
       {repost ? (
         <Link to={`/publicacao/${post.id}`} className="mt-3 block text-sm font-medium text-primary">Ver publicação original</Link>
       ) : null}
-      <PostActions post={post} tone={recognition ? 'recognition' : 'default'} republished={republished} onLike={onLike} onReact={onReact} onToggleSave={onToggleSave} onComment={onToggleComments} onShare={onShare} onRepublish={onRepublish} />
+      <PostActions post={post} tone={recognition ? 'recognition' : 'default'} onLike={onLike} onReact={onReact} onToggleSave={onToggleSave} onComment={onToggleComments} onShare={onShare} />
       {post.commentsOpen ? (
         <Comments
           inputId={`comentario-${domId}`}

@@ -459,7 +459,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   onAddComment={() => undefined}
                   onLikeComment={() => undefined}
                   onVote={() => undefined}
-                  onRepublish={() => undefined}
                 />
               </ExpandProvider>
             ) : (

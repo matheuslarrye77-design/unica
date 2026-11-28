@@ -33,7 +33,6 @@ export const PostPage: FC = () => {
           onAddComment={() => undefined}
           onLikeComment={() => undefined}
           onVote={() => undefined}
-          onRepublish={() => undefined}
         />
       ) : null}
     </PageFrame>

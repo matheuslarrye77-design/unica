@@ -86,7 +86,6 @@ export const FeedPreview: FC = () => {
           }}
           onLikeComment={() => undefined}
           onVote={() => undefined}
-          onRepublish={() => toast('Prévia: republicar não grava esta publicação.')}
         />
       ))}
     </section>
