@@ -392,10 +392,36 @@ textarea.grow-note.caption:focus-visible {
   height: 170px;
   min-height: 170px;
 }
+.journal-title,
+.journal-desc {
+  overflow: auto;
+  transition: height .32s cubic-bezier(.3, 1, .4, 1), min-height .32s cubic-bezier(.3, 1, .4, 1);
+}
+.journal-title { height: 62px; min-height: 62px; }
+.journal-desc { height: 88px; min-height: 88px; }
+.journal-title.open,
+.journal-title.open:focus { height: 140px; min-height: 140px; }
+.journal-desc.open,
+.journal-desc.open:focus { height: 200px; min-height: 200px; }
+.journal-sheet {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.journal-sheet::-webkit-scrollbar { width: 0; height: 0; }
+.journal-sheet.open {
+  scrollbar-width: thin;
+  scrollbar-color: #d9ccff transparent;
+}
+.journal-sheet.open::-webkit-scrollbar { width: 8px; }
+.journal-sheet.open::-webkit-scrollbar-thumb { background: #d9ccff; border-radius: 8px; }
+.journal-sheet.open::-webkit-scrollbar-thumb:hover { background: #9b82ff; }
+.journal-sheet.open::-webkit-scrollbar-track { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   button.choice-chip,
   textarea.grow-note,
-  .grow-desc {
+  .grow-desc,
+  .journal-title,
+  .journal-desc {
     transition: none;
   }
 }

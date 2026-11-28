@@ -3,13 +3,21 @@ import { JournalCover } from '@/components/journal/JournalVisual';
 import { journalBorder } from '@/components/social/JournalNewsCard';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { useJournalArticles, useJournalSaved } from '@/components/journal/useJournal';
-import { archiveJournalArticle, articleSummary, canManageJournal, deleteJournalArticle, journalPlainText, purgeJournalArticle, readingMinutes, restoreJournalArticle, toggleJournalPin, toggleJournalSave, type JournalArticle } from '@/data/journal';
+import { archiveJournalArticle, articleSummary, canManageJournal, deleteJournalArticle, journalPlainText, purgeJournalArticle, readingMinutes, restoreJournalArticle, toggleJournalPin, toggleJournalSave, type JournalArticle, type JournalCategory } from '@/data/journal';
 import { currentUser } from '@/data/mockData';
 import { cn } from '@/lib/utils';
 import { PageHero } from '@/components/social/LilacWash';
-import { Bookmark, Calendar, ChevronRight, Clock, Filter, Newspaper, Pin, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
-import { useMemo, useState, type FC } from 'react';
+import { Bookmark, Calendar, ChevronDown, ChevronRight, Clock, Filter, Newspaper, Pin, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+
+const JOURNAL_FILTERS: { id: 'todos' | JournalCategory; label: string; dot: string }[] = [
+  { id: 'todos', label: 'Todos', dot: '#7c5cf5' },
+  { id: 'processos', label: 'Processos', dot: '#3A6AAD' },
+  { id: 'urgente', label: 'Urgente', dot: '#E11D48' },
+  { id: 'social', label: 'Social', dot: '#7c5cf5' },
+  { id: 'treinamentos', label: 'Treinamentos', dot: '#15803D' },
+];
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -72,6 +80,7 @@ export const CompanyAnnouncementsPage: FC = () => {
   const category = params.get('categoria') ?? 'todos';
   const [search, setSearch] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<JournalArticle | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -97,6 +106,17 @@ export const CompanyAnnouncementsPage: FC = () => {
   const drafts = articles.filter((article) => article.status === 'draft');
   const removed = articles.filter((article) => article.status === 'removed').sort((a, b) => b.date.localeCompare(a.date));
   const savedArticles = savedIds.map((id) => published.find((article) => article.id === id)).filter((article): article is JournalArticle => Boolean(article));
+
+  useEffect(() => {
+    if (!filterOpen) return;
+    const close = (event: MouseEvent) => {
+      if (!filterRef.current?.contains(event.target as Node)) setFilterOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [filterOpen]);
+
+  const filterLabel = JOURNAL_FILTERS.find((item) => item.id === category)?.label ?? 'Todos';
 
   function selectCategory(next: string) {
     if (next === 'todos') setParams({}, { replace: true });
@@ -186,29 +206,35 @@ export const CompanyAnnouncementsPage: FC = () => {
             </section>
           ) : null}
 
-          <div className="relative mb-5 flex items-center gap-2">
-            <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-gray-100 bg-white px-3 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-              <Search className="h-4 w-4 shrink-0 text-gray-400" />
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar notícias" className="h-full w-full bg-transparent text-base text-gray-800 outline-none placeholder:text-gray-400" />
-            </label>
-            <button type="button" aria-expanded={filterOpen} aria-label="Filtrar por categoria" onClick={() => setFilterOpen((value) => !value)} className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-2xl', category !== 'todos' || filterOpen ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')}>
-              <Filter className="h-4 w-4" />
-            </button>
-            {filterOpen ? (
-              <div className="absolute top-12 right-0 z-20 w-48 rounded-2xl border border-gray-100 bg-white p-1 shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
-                {([
-                  ['todos', 'Todos'],
-                  ['processos', 'Processos'],
-                  ['urgente', 'Urgente'],
-                  ['social', 'Social'],
-                  ['treinamentos', 'Treinamentos'],
-                ] as const).map(([id, label]) => (
-                  <button key={id} type="button" onClick={() => { selectCategory(id); setFilterOpen(false); }} className={cn('block w-full rounded-xl px-3 py-2 text-left text-base font-semibold', category === id ? 'bg-blue-600 text-white' : 'text-gray-600 hover:text-blue-600')}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
+          <div className="relative mb-5 flex flex-wrap items-center gap-3.5 px-[3px]">
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#8a85a0]" />
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar notícias" className="h-[42px] w-full rounded-full bg-white pr-4 pl-10 text-sm shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] outline-none placeholder:text-[#b4b0c6] focus:shadow-[0_0_0_1.5px_#9b82ff]" />
+            </div>
+            <div className="relative" ref={filterRef}>
+              <button type="button" aria-expanded={filterOpen} aria-haspopup="true" onClick={() => setFilterOpen((value) => !value)} className={cn('inline-flex h-[42px] items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', filterOpen && 'text-[#4f33b8]')}>
+                <Filter className="h-4 w-4" />
+                Filtros
+                <span className={cn('inline-flex items-center rounded-full px-3 py-1 text-[12.5px] font-semibold', category !== 'todos' ? 'bg-[#6644e0] text-white' : 'bg-[#f6f3ff] text-[#4f33b8]')}>{filterLabel}</span>
+                <ChevronDown className={cn('h-4 w-4 text-[#8a85a0] transition-transform', filterOpen && 'rotate-180')} />
+              </button>
+              {filterOpen ? (
+                <div className="absolute right-0 z-20 mt-2.5 flex w-[236px] flex-col gap-2 rounded-[22px] bg-white p-2.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+                  {JOURNAL_FILTERS.map((item) => {
+                    const count = item.id === 'todos' ? published.length : published.filter((article) => article.category === item.id).length;
+                    const on = category === item.id;
+                    return (
+                      <button key={item.id} type="button" onClick={() => { selectCategory(item.id); setFilterOpen(false); }} className={cn('flex h-10 items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', on && 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]')}>
+                        <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.dot }} />
+                        {item.label}
+                        <em className={cn('ml-auto grid h-6 min-w-6 place-items-center rounded-xl bg-[#f6f5fa] px-1.5 text-[11.5px] not-italic text-[#8a85a0]', on && 'bg-[#6644e0] text-white')}>{count}</em>
+                      </button>
+                    );
+                  })}
+                  {category !== 'todos' ? <button type="button" className="self-end rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#6644e0] hover:bg-[#f6f3ff]" onClick={() => { selectCategory('todos'); setFilterOpen(false); }}>Limpar filtros</button> : null}
+                </div>
+              ) : null}
+            </div>
           </div>
 
           <section>

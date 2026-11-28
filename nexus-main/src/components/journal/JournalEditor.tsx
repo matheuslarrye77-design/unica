@@ -255,13 +255,20 @@ const ClipAudio: FC<{ url: string; start?: number; duration?: number }> = ({ url
   return <audio ref={ref} controls src={url} preload="metadata" className="h-8 w-full" />;
 };
 
+function revealJournalField(node: HTMLElement) {
+  window.setTimeout(() => node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 340);
+}
+
 const DescriptionBalloon = forwardRef<DescriptionHandle, {
   pieces: JournalPiece[];
   expanded?: boolean;
   plainLength: number;
+  open?: boolean;
+  onActivate?: (fromPointer: boolean) => void;
+  onDeactivate?: () => void;
   onPieces: (pieces: JournalPiece[]) => void;
   onImageFile: (file: File) => void;
-}>(function DescriptionBalloon({ pieces, expanded, plainLength, onPieces, onImageFile }, ref) {
+}>(function DescriptionBalloon({ pieces, expanded, plainLength, open, onActivate, onDeactivate, onPieces, onImageFile }, ref) {
   const editorRef = useRef<HTMLDivElement>(null);
   const localSerial = useRef<string | null>(null);
   const savedRange = useRef<Range | null>(null);
@@ -511,11 +518,13 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         data-placeholder="Escreva uma descrição sobre a publicação..."
         data-empty={empty ? 'true' : 'false'}
         suppressContentEditableWarning
-        className={cn('relative whitespace-pre-wrap break-words text-[13.5px] leading-5 text-[#241B33] outline-none data-[empty=true]:before:pointer-events-none data-[empty=true]:before:float-left data-[empty=true]:before:h-0 data-[empty=true]:before:text-[#B0A8BA] data-[empty=true]:before:content-[attr(data-placeholder)]', expanded ? 'min-h-[52vh]' : 'grow-desc')}
+        className={cn('relative whitespace-pre-wrap break-words text-[13.5px] leading-5 text-[#241B33] outline-none data-[empty=true]:before:pointer-events-none data-[empty=true]:before:float-left data-[empty=true]:before:h-0 data-[empty=true]:before:text-[#B0A8BA] data-[empty=true]:before:content-[attr(data-placeholder)]', expanded ? 'min-h-[52vh]' : cn('journal-desc', open && 'open'))}
+        onPointerDown={() => { if (!expanded) onActivate?.(true); }}
+        onFocus={() => { if (!expanded) onActivate?.(false); }}
         onKeyDown={onKeyDown}
         onKeyUp={rememberCaret}
         onMouseUp={rememberCaret}
-        onBlur={rememberCaret}
+        onBlur={() => { rememberCaret(); if (!expanded) onDeactivate?.(); }}
         onInput={syncFromDom}
         onPaste={onPaste}
         onDragOver={(event) => event.preventDefault()}
@@ -557,6 +566,8 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   const [pinned, setPinned] = useState(false);
   const [pinHint, setPinHint] = useState(false);
   const [writing, setWriting] = useState(false);
+  const [grown, setGrown] = useState<'title' | 'body' | null>(null);
+  const allowGrow = useRef(false);
   const [preview, setPreview] = useState(false);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -585,6 +596,8 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     setPinned(article?.pinned ?? false);
     setPinHint(false);
     setWriting(false);
+    setGrown(null);
+    allowGrow.current = false;
     setPreview(false);
     setLibrary(false);
     setAudioFile(null);
@@ -592,6 +605,12 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     setInlineFile(null);
     setCategoryOpen(false);
   }, [open, article, author]);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => { allowGrow.current = true; }, 450);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   useEffect(() => {
     if (dateLocked) setDate(todayInput());
@@ -748,6 +767,13 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     }
   }
 
+  function activateField(which: 'title' | 'body', fromPointer: boolean) {
+    if (!fromPointer && !allowGrow.current) return;
+    setGrown(which);
+    const node = document.querySelector(which === 'title' ? '.journal-sheet .journal-title' : '.journal-sheet .journal-desc');
+    if (node instanceof HTMLElement) revealJournalField(node);
+  }
+
   const previewArticle = {
     title: title || 'Título da publicação',
     content,
@@ -807,11 +833,11 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             <button type="button" onClick={() => setPreview(false)} className="mt-4 h-10 rounded-full px-4 text-sm font-semibold text-[#3600C2] hover:bg-[#EDE7FE]">Voltar à edição</button>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto pr-1">
+          <div className={cn('journal-sheet grid min-h-0 flex-1 content-start gap-4', grown && 'open')}>
             <label className="grid gap-1">
               <span className="flex items-center gap-2 text-sm font-semibold text-gray-800"><Type className="h-4 w-4 text-gray-400" /> Título</span>
               <span className="rounded-2xl border border-[#DDD4F5] bg-[#FBF9FD] px-3 py-2 focus-within:border-[#E0D6FC] focus-within:ring-2 focus-within:ring-[#EDE7FE]">
-                <textarea value={title} maxLength={TITLE_LIMIT} rows={2} onChange={(event) => setTitle(event.target.value.slice(0, TITLE_LIMIT))} placeholder="Digite o título da publicação..." className="grow-desc w-full resize-none bg-transparent text-[13.5px] leading-5 text-[#241B33] outline-none placeholder:text-[#B0A8BA]" />
+                <textarea value={title} maxLength={TITLE_LIMIT} rows={2} onChange={(event) => setTitle(event.target.value.slice(0, TITLE_LIMIT))} onPointerDown={() => activateField('title', true)} onFocus={() => activateField('title', false)} onBlur={() => setGrown((current) => current === 'title' ? null : current)} placeholder="Digite o título da publicação..." className={cn('journal-title w-full resize-none bg-transparent text-[13.5px] leading-5 text-[#241B33] outline-none placeholder:text-[#B0A8BA]', grown === 'title' && 'open')} />
                 <span className="block pt-1 text-right text-[12px] leading-4 text-[#B0A8BA]">{title.length}/{TITLE_LIMIT}</span>
               </span>
             </label>
@@ -825,7 +851,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                   </button>
                 </span>
               </span>
-              <DescriptionBalloon ref={fieldEditor} pieces={pieces} plainLength={plainLength} onPieces={setPieces} onImageFile={queueInline} />
+              <DescriptionBalloon ref={fieldEditor} pieces={pieces} plainLength={plainLength} open={grown === 'body'} onActivate={(fromPointer) => activateField('body', fromPointer)} onDeactivate={() => setGrown((current) => current === 'body' ? null : current)} onPieces={setPieces} onImageFile={queueInline} />
               <input ref={inlineInput} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setInlineFile(file); }} />
             </div>
             <div className="grid gap-2 sm:grid-cols-[1fr_190px]">
