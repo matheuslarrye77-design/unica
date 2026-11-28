@@ -16,8 +16,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Emoji } from '@/components/Emoji';
+import { celebrationPersonId } from '@/lib/celebrations';
 import { ChevronLeft, ChevronRight, Gift, Target } from 'lucide-react';
-import { useEffect, useMemo, useState, type FC } from 'react';
+import { useEffect, useMemo, useRef, useState, type FC } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 
 const ORDER_KEY = 'unica-avatar-order';
@@ -36,12 +38,6 @@ function sameDay(a: Date, b: Date) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-function nextBirthday(month: number, day: number, from = new Date()) {
-  const start = new Date(from.getFullYear(), from.getMonth(), from.getDate()).getTime();
-  const thisYear = new Date(from.getFullYear(), month, day).getTime();
-  return thisYear >= start ? thisYear : new Date(from.getFullYear() + 1, month, day).getTime();
-}
-
 function readOrder() {
   try {
     const parsed = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]') as unknown;
@@ -51,24 +47,27 @@ function readOrder() {
   }
 }
 
-const Face: FC<{ person: Person; self?: boolean; mood?: string; gift?: string; onMood?: () => void }> = ({ person, self, mood, gift, onMood }) => {
+function giftIcon(className: string) {
+  return <Gift className={className} strokeWidth={2} />;
+}
+
+const Face: FC<{ person: Person; self?: boolean; mood?: string; birthday?: boolean; picked?: boolean; onMood?: () => void }> = ({ person, self, mood, birthday, picked, onMood }) => {
   const portrait = (
     <span className="relative block aspect-square w-full">
-      <img src={person.avatar} alt="" className="h-full w-full rounded-full bg-[#EDE7FE] object-cover" style={{ boxShadow: gift ? '0 0 0 3px #fff, 0 0 0 5px #6B33F6' : '0 0 0 3px #fff' }} />
+      {birthday ? <span className={cn('unica-spin absolute rounded-full bg-[conic-gradient(#ec6fb0,#7c5cf5,#3b82f6,#22b8a0,#ec6fb0)]', picked ? '-inset-[5px]' : '-inset-[3px]')} /> : null}
+      {picked && !birthday ? <span className="absolute -inset-[3px] rounded-full bg-[#6644e0]" /> : null}
+      <img src={person.avatar} alt="" className="relative z-[1] h-full w-full rounded-full border-[3px] border-white bg-[#ece6ff] object-cover shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff] transition-transform duration-200 hover:scale-[1.07]" />
       {mood ? (
-        <span className="absolute bottom-0 left-0 grid h-8 w-8 place-items-center rounded-full bg-white leading-none ring-2 ring-white" aria-hidden="true"><Emoji emoji={mood} className="h-5 w-5" /></span>
+        <span className="absolute bottom-0 left-0 z-[3] grid h-7 w-7 place-items-center rounded-full bg-white ring-2 ring-white" aria-hidden="true"><Emoji emoji={mood} className="h-4 w-4" /></span>
       ) : null}
       {self ? (
-        <span className="absolute right-0 bottom-0 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[#6B33F6] text-lg font-bold leading-none text-white ring-2 ring-white">+</span>
+        <span className="absolute right-[-6px] bottom-[-4px] z-[3] grid h-8 w-8 place-items-center rounded-full border-[3px] border-white bg-[#6644e0] text-white shadow-[0_6px_12px_-4px_rgba(102,68,224,0.7)]">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        </span>
       ) : null}
-      {gift ? (
-        <span className="group/gift absolute -top-3 left-1/2 z-10 -translate-x-1/2">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#6B33F6]" style={{ boxShadow: '0 0 0 2px #6B33F6' }}>
-            <Gift className="h-3.5 w-3.5" strokeWidth={1.6} />
-          </span>
-          <span className="pointer-events-none absolute top-6 left-1/2 z-20 hidden w-max -translate-x-1/2 rounded-lg bg-[#1F2937] px-2.5 py-1.5 text-left text-[11px] font-medium text-white group-hover/gift:block group-focus-within/gift:block">
-            {gift}
-          </span>
+      {birthday ? (
+        <span className="unica-bob absolute -top-3.5 left-1/2 z-[3] grid h-[30px] w-[30px] place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4]">
+          {giftIcon('h-4 w-4')}
         </span>
       ) : null}
     </span>
@@ -81,11 +80,22 @@ const Face: FC<{ person: Person; self?: boolean; mood?: string; gift?: string; o
   );
 };
 
-const SortableFace: FC<{ person: Person; mood?: string; gift?: string }> = ({ person, mood, gift }) => {
+const SortableFace: FC<{ person: Person; mood?: string; birthday?: boolean; picked?: boolean; onPick?: () => void; onEnter?: (element: HTMLElement) => void; onLeave?: () => void }> = ({ person, mood, birthday, picked, onPick, onEnter, onLeave }) => {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: person.id });
   return (
-    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className="min-w-0 cursor-grab active:cursor-grabbing" {...attributes} {...listeners}>
-      <Face person={person} mood={mood} gift={gift} />
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className="min-w-0 cursor-grab active:cursor-grabbing"
+      onMouseEnter={(event) => onEnter?.(event.currentTarget)}
+      onMouseLeave={() => onLeave?.()}
+      onFocus={(event) => onEnter?.(event.currentTarget)}
+      onBlur={() => onLeave?.()}
+      onClick={onPick}
+      {...attributes}
+      {...listeners}
+    >
+      <Face person={person} mood={mood} birthday={birthday} picked={picked} />
     </div>
   );
 };
@@ -95,7 +105,14 @@ export const MuralTop: FC = () => {
   const { moods } = useInstitution();
   const agenda = useAgendaEvents();
   const [cursor, setCursor] = useState(() => startOfWeek(new Date()));
+  const [selected, setSelected] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  });
   const [tip, setTip] = useState<number | null>(null);
+  const [activeFace, setActiveFace] = useState<string | null>(null);
+  const [card, setCard] = useState<{ person: Person; label: string; today: boolean; left: number; top: number; axis: number } | null>(null);
+  const hideCard = useRef<number | null>(null);
   const [moodOpen, setMoodOpen] = useState(false);
   const [order, setOrder] = useState<string[]>(readOrder);
   const [avatarPage, setAvatarPage] = useState(0);
@@ -121,20 +138,25 @@ export const MuralTop: FC = () => {
   }, [agenda]);
 
   const birthdays = useMemo(() => {
-    const now = Date.now();
-    const soon = 14 * 24 * 60 * 60 * 1000;
-    const rows = [
-      ...calendarEvents.filter((event) => event.type === 'birthday' && event.personName).map((event) => ({
-        name: event.personName ?? '',
-        when: nextBirthday(event.date.getMonth(), event.date.getDate()),
+    const map = new Map<string, { label: string; month: number; day: number }>();
+    for (const event of calendarEvents) {
+      if (event.type !== 'birthday' || !event.personName) continue;
+      map.set(event.personName.toLowerCase(), {
         label: event.date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }),
-      })),
-      ...agenda.filter((event) => event.type === 'aniversario' && event.personName).map((event) => {
-        const date = parseAgendaDate(event.date);
-        return { name: event.personName, when: nextBirthday(date.getMonth(), date.getDate()), label: date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }) };
-      }),
-    ];
-    return rows.filter((item) => item.when - now <= soon);
+        month: event.date.getMonth(),
+        day: event.date.getDate(),
+      });
+    }
+    for (const event of agenda) {
+      if (event.type !== 'aniversario' || !event.personName) continue;
+      const date = parseAgendaDate(event.date);
+      map.set(event.personName.toLowerCase(), {
+        label: date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }),
+        month: date.getMonth(),
+        day: date.getDate(),
+      });
+    }
+    return map;
   }, [agenda]);
 
   const people = useMemo(() => {
@@ -157,6 +179,12 @@ export const MuralTop: FC = () => {
     localStorage.setItem(ORDER_KEY, JSON.stringify(people.map((person) => person.id)));
   }, [people]);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setCard(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   function onDragEnd(event: DragEndEvent) {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
@@ -174,11 +202,43 @@ export const MuralTop: FC = () => {
     return moods[person.id];
   }
 
-  function giftOf(person: Person) {
-    const hit = birthdays.find((item) => item.name.toLowerCase() === person.name.toLowerCase());
-    if (hit) return `${hit.name} · ${hit.label}`;
-    if (person.id === people[0]?.id) return `${person.name} · 18 de novembro`;
-    return undefined;
+  function birthdayOf(person: Person) {
+    return birthdays.get(person.name.toLowerCase());
+  }
+
+  function celebrates(person: Person, date = selected) {
+    const hit = birthdayOf(person);
+    return Boolean(hit && hit.month === date.getMonth() && hit.day === date.getDate());
+  }
+
+  function dayHasBirthday(date: Date) {
+    for (const hit of birthdays.values()) {
+      if (hit.month === date.getMonth() && hit.day === date.getDate()) return true;
+    }
+    return false;
+  }
+
+  function showCard(person: Person, element: HTMLElement) {
+    const hit = birthdayOf(person);
+    if (!hit || !celebrates(person)) return;
+    if (hideCard.current) window.clearTimeout(hideCard.current);
+    const rect = element.getBoundingClientRect();
+    const width = 272;
+    const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left + rect.width / 2 - width / 2));
+    const now = new Date();
+    setCard({
+      person,
+      label: hit.label,
+      today: hit.month === now.getMonth() && hit.day === now.getDate(),
+      left,
+      top: rect.bottom + 16,
+      axis: rect.left + rect.width / 2 - left,
+    });
+  }
+
+  function scheduleHide() {
+    if (hideCard.current) window.clearTimeout(hideCard.current);
+    hideCard.current = window.setTimeout(() => setCard(null), 160);
   }
 
   const pageSize = 13;
@@ -189,7 +249,7 @@ export const MuralTop: FC = () => {
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col items-center">
-        <p className="text-[12px] font-semibold capitalize tracking-wide text-[#6B33F6]">{monthLabel}</p>
+        <p className="text-[13px] font-semibold capitalize text-[#6644e0]">{monthLabel}</p>
         <div className="mt-1 flex items-center gap-1">
           <NotificationDropdown compact />
           <button type="button" aria-label="Semana anterior" onClick={() => setCursor((value) => new Date(value.getFullYear(), value.getMonth(), value.getDate() - 7))} className="grid h-8 w-8 place-items-center rounded-full text-[#8A7C98] hover:bg-white">
@@ -198,22 +258,24 @@ export const MuralTop: FC = () => {
           <div className="flex items-end gap-1.5">
               {days.map((date, index) => {
                 const today = sameDay(date, new Date());
+                const on = sameDay(date, selected);
                 const dayEvents = events.filter((event) => sameDay(event.date, date));
+                const birthday = dayHasBirthday(date);
                 const open = tip === index;
                 return (
                   <button
                     key={date.toISOString()}
                     type="button"
-                    className="group relative flex w-8 flex-col items-center"
+                    className="group relative flex w-12 flex-col items-center gap-1.5 rounded-2xl py-1.5"
                     onMouseEnter={() => dayEvents.length ? setTip(index) : undefined}
                     onMouseLeave={() => setTip((value) => value === index ? null : value)}
-                    onClick={() => dayEvents.length ? setTip((value) => value === index ? null : index) : undefined}
+                    onClick={() => { setSelected(new Date(date.getFullYear(), date.getMonth(), date.getDate())); setCard(null); if (dayEvents.length) setTip((value) => value === index ? null : index); }}
                   >
-                    <span className="text-[10px] font-medium text-[#A398B0]">{WEEKDAYS[date.getDay()]}</span>
-                    <span className={cn('mt-0.5 grid h-7 w-7 place-items-center rounded-full text-[13px] font-semibold', today ? 'bg-[#6B33F6] text-white' : 'text-[#3C3952]')}>
+                    <span className="text-[11px] font-semibold tracking-wide text-[#8a85a0]">{WEEKDAYS[date.getDay()]}</span>
+                    <span className={cn('grid h-[34px] w-[34px] place-items-center rounded-full text-sm font-semibold transition-transform duration-200', on ? 'scale-110 bg-[#6644e0] text-white shadow-[0_8px_16px_-8px_rgba(102,68,224,0.9)]' : 'text-[#2c2745] group-hover:scale-110 group-hover:bg-[#f6f3ff]', !on && today && 'shadow-[0_0_0_1.5px_#d9ccff]')}>
                       {date.getDate()}
                     </span>
-                    <span className={cn('mt-0.5 h-1 w-1 rounded-full', dayEvents.length ? 'bg-[#DB2777]' : 'bg-transparent')} />
+                    <span className={cn('absolute bottom-1 h-[5px] w-[5px] rounded-full', birthday ? 'bg-[#ec6fb0]' : dayEvents.length ? 'bg-[#DB2777]' : 'bg-transparent')} />
                     {open ? (
                       <span className="absolute top-12 z-30 w-44 rounded-xl bg-[#1F2937] px-3 py-2 text-left text-[12px] leading-5 text-white shadow-lg">
                         {dayEvents.map((event) => (
@@ -237,14 +299,32 @@ export const MuralTop: FC = () => {
 
       <div className="relative">
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-          <div className="flex w-full items-center gap-3 px-1 pt-4 pb-1">
+          <div className="flex w-full items-center gap-3 px-1 pt-6 pb-1">
             <button type="button" aria-label="Perfis anteriores" disabled={page === 0} onClick={() => setAvatarPage((value) => Math.max(0, value - 1))} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#8A7C98] hover:bg-white disabled:opacity-30">
               <ChevronLeft className="h-4 w-4" />
             </button>
             <div className="grid min-w-0 flex-1 items-center gap-2" style={{ gridTemplateColumns: 'repeat(14, minmax(0, 1fr))' }}>
-              <Face person={{ id: user.id, name: user.name, avatar: user.avatar }} self mood={mine} gift={giftOf({ id: user.id, name: user.name, avatar: user.avatar })} onMood={() => setMoodOpen((value) => !value)} />
+              <div
+                onMouseEnter={(event) => showCard({ id: user.id, name: user.name, avatar: user.avatar }, event.currentTarget)}
+                onMouseLeave={scheduleHide}
+                onFocus={(event) => showCard({ id: user.id, name: user.name, avatar: user.avatar }, event.currentTarget)}
+                onBlur={scheduleHide}
+              >
+                <Face person={{ id: user.id, name: user.name, avatar: user.avatar }} self mood={mine} birthday={celebrates({ id: user.id, name: user.name, avatar: user.avatar })} picked={activeFace === user.id} onMood={() => { setActiveFace(user.id); setMoodOpen((value) => !value); }} />
+              </div>
               <SortableContext items={visiblePeople.map((person) => person.id)} strategy={horizontalListSortingStrategy}>
-                {visiblePeople.map((person) => <SortableFace key={person.id} person={person} mood={moodOf(person)} gift={giftOf(person)} />)}
+                {visiblePeople.map((person) => (
+                  <SortableFace
+                    key={person.id}
+                    person={person}
+                    mood={moodOf(person)}
+                    birthday={celebrates(person)}
+                    picked={activeFace === person.id}
+                    onPick={() => setActiveFace(person.id)}
+                    onEnter={(element) => showCard(person, element)}
+                    onLeave={scheduleHide}
+                  />
+                ))}
               </SortableContext>
             </div>
             <button type="button" aria-label="Próximos perfis" disabled={page >= pageCount - 1} onClick={() => setAvatarPage((value) => Math.min(pageCount - 1, value + 1))} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#8A7C98] hover:bg-white disabled:opacity-30">
@@ -263,6 +343,35 @@ export const MuralTop: FC = () => {
           </div>
         ) : null}
       </div>
+      {card ? createPortal(
+        <div
+          role="dialog"
+          aria-label="Aniversariante"
+          className="fixed z-[60] w-[272px] rounded-[22px] bg-white p-4 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]"
+          style={{ left: card.left, top: card.top }}
+          onMouseEnter={() => { if (hideCard.current) window.clearTimeout(hideCard.current); }}
+          onMouseLeave={scheduleHide}
+        >
+          <span className="absolute -top-[7px] h-3.5 w-3.5 -translate-x-1/2 rotate-45 rounded-[3px] border-t border-l border-[#e8e4f4] bg-white" style={{ left: card.axis }} />
+          <div className="flex items-center gap-3">
+            <img src={card.person.avatar} alt="" className="h-11 w-11 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" />
+            <div className="min-w-0">
+              <b className="block truncate text-[14.5px]">{card.person.name}</b>
+              <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-[3px] text-[11px] font-bold text-[#c2377e] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">{giftIcon('h-3 w-3')}Aniversariante</span>
+            </div>
+          </div>
+          <div className="my-3.5 flex items-center gap-2.5 rounded-[14px] bg-[#f6f5fa] px-3 py-2.5 text-[13px] font-medium text-[#4a4560]">
+            <svg className="shrink-0 text-[#7c5cf5]" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M8 3v4M16 3v4M3 10h18" /></svg>
+            <b className="font-bold text-[#1f1b2e]">{card.label}</b>
+            {card.today ? <span className="ml-auto rounded-full bg-[#6644e0] px-[9px] py-0.5 text-[10.5px] font-bold text-white">Hoje</span> : null}
+          </div>
+          <Link to={`/calendar?tipo=aniversarios&pessoa=${encodeURIComponent(celebrationPersonId(card.person.name))}`} className="flex items-center justify-center gap-2 rounded-[11px] bg-[#6644e0] px-3.5 py-[11px] text-[13.5px] font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h16v-6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2zM12 12V8M12 4v1M4 16c2 2 4-2 8 0s6-2 8 0" /></svg>
+            Fazer cartão de aniversário
+          </Link>
+        </div>,
+        document.body,
+      ) : null}
     </section>
   );
 };

@@ -2,6 +2,7 @@ import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, 
 import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FC, type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
+import { Emoji, EmojiText } from '@/components/Emoji';
 import { MOODS } from '@/components/shell/TeamMood';
 import { uploadMedia } from '@/lib/feed';
 import { actor } from '@/lib/session';
@@ -474,29 +475,31 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         <div className="min-w-0 flex-1">
           <div className={`rounded-[var(--ds-radius-sm)] border bg-[var(--ds-surface)] px-3 py-2 transition-all duration-[180ms] focus-within:border-[var(--ds-purple)] focus-within:bg-white focus-within:ring-[3px] focus-within:ring-[var(--ds-purple)]/15 ${over ? 'border-[var(--ds-purple)] ring-[3px] ring-[var(--ds-purple)]/15' : 'border-[var(--ds-divider)]'}`}>
             {blocks.map((block, index) => block.type === 'text' ? (
-              <textarea
-                key={block.id}
-                ref={(node) => { fields.current[block.id] = node; }}
-                id={index === 0 ? 'novo-post' : undefined}
-                aria-label="Publicação"
-                value={block.text}
-                rows={1}
-                onFocus={(event) => {
-                  focusId.current = block.id;
-                  event.currentTarget.style.height = '0px';
-                  event.currentTarget.style.height = `${Math.min(Math.max(event.currentTarget.scrollHeight, index === 0 ? 40 : 32), 180)}px`;
-                }}
-                onPaste={pasteMedia}
-                onKeyDown={(event) => onBlockKey(event, index)}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setBlocks((current) => current.map((item) => item.id === block.id && item.type === 'text' ? { ...item, text: value } : item));
-                  event.currentTarget.style.height = '0px';
-                  event.currentTarget.style.height = `${Math.min(Math.max(event.currentTarget.scrollHeight, index === 0 ? 40 : 32), 180)}px`;
-                }}
-                placeholder={index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}
-                className={`w-full resize-none overflow-y-auto bg-transparent text-[13.5px] leading-5 outline-none placeholder:text-muted-foreground ${!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 min-h-0 p-0' : index === 0 ? '' : 'mt-2 min-h-8'}`}
-              />
+              <div key={block.id} className={!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 overflow-hidden' : index === 0 ? 'relative min-h-10' : 'relative mt-2 min-h-8'}>
+                <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-[13.5px] leading-5 [scrollbar-width:none]">
+                  {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="text-muted-foreground">{index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
+                  {block.text.endsWith('\n') ? <br /> : null}
+                </div>
+                <textarea
+                  ref={(node) => { fields.current[block.id] = node; }}
+                  id={index === 0 ? 'novo-post' : undefined}
+                  aria-label="Publicação"
+                  value={block.text}
+                  rows={1}
+                  onFocus={() => { focusId.current = block.id; }}
+                  onPaste={pasteMedia}
+                  onKeyDown={(event) => onBlockKey(event, index)}
+                  onScroll={(event) => {
+                    const mirror = event.currentTarget.previousElementSibling;
+                    if (mirror instanceof HTMLElement) mirror.scrollTop = event.currentTarget.scrollTop;
+                  }}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setBlocks((current) => current.map((item) => item.id === block.id && item.type === 'text' ? { ...item, text: value } : item));
+                  }}
+                  className="absolute inset-0 h-full w-full resize-none overflow-y-auto bg-transparent text-[13.5px] leading-5 text-transparent caret-[#1f1b2e] outline-none [-webkit-text-fill-color:transparent]"
+                />
+              </div>
             ) : (
               <div key={block.id} className={`relative ${(() => { const previous = blocks[index - 1]; return previous?.type === 'text' && previous.text.trim() ? 'mt-2' : ''; })()} ${block.display ? 'w-24' : block.frame === 'sm' ? 'max-w-[220px]' : block.frame === 'lg' ? '' : 'max-w-md'}`}>
                 <img src={block.url} alt="" className={block.display ? 'h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : `w-full rounded-xl object-contain ${block.frame === 'sm' ? 'max-h-40' : block.frame === 'lg' ? 'max-h-[640px]' : 'max-h-80'}`} />
@@ -603,7 +606,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         <input ref={fileRef} type="file" multiple className="hidden" onChange={readFile} />
         <button type="button" data-composer-tool aria-label={feeling ? `Humor: ${feeling.label}` : 'Emojis, humor, GIFs e figurinhas'} aria-expanded={menu === 'face'} title={feeling ? feeling.label : 'Emojis, humor, GIFs e figurinhas'} onClick={(event) => toggleMenu('face', event)} className={`relative grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#EDE7FE] text-[#4600F3] transition-colors hover:bg-[#EBD4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 active:bg-[#E0D6FC] ${menu === 'face' || feeling ? 'ring-2 ring-[#4600F3]/30' : ''}`}>
           <Smile className="h-3.5 w-3.5" />
-          {feeling ? <span className="absolute -bottom-0.5 -right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-white text-[11px] leading-none ring-1 ring-[#E0D6FC]">{feeling.emoji}</span> : null}
+          {feeling ? <span className="absolute -bottom-0.5 -right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-white ring-1 ring-[#E0D6FC]"><Emoji emoji={feeling.emoji} className="h-3 w-3" /></span> : null}
         </button>
         <button type="button" data-composer-tool aria-label={audience === 'management' ? 'Somente gestão' : 'Público'} aria-pressed={audience === 'management'} aria-expanded={menu === 'lock'} title={audience === 'management' ? 'Somente gestão' : 'Público'} onClick={(event) => toggleMenu('lock', event)} className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#EDE7FE] text-[#4600F3] transition-colors hover:bg-[#EBD4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 active:bg-[#E0D6FC] ${menu === 'lock' || audience === 'management' ? 'ring-2 ring-[#4600F3]/30' : ''}`}>
           <Lock className="h-3.5 w-3.5" />
@@ -637,7 +640,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
                     <div role="listbox" aria-label="Humor">
                       {MOODS.map((mood) => (
                         <button key={mood.id} type="button" role="option" aria-selected={moodId === mood.id} onClick={() => setMoodId(mood.id)} className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4600F3]/40 ${moodId === mood.id ? 'bg-[#EDE7FE] text-[#3600C2]' : 'text-[#3C3952] hover:bg-[#F6F4FC]'}`}>
-                          <span className="text-[18px] leading-none">{mood.emoji}</span>
+                          <Emoji emoji={mood.emoji} className="h-[18px] w-[18px]" />
                           {mood.label}
                         </button>
                       ))}

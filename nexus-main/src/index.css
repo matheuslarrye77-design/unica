@@ -479,6 +479,17 @@ textarea.grow-note.caption:focus-visible {
   font-weight: 400;
 }
 
+@keyframes unica-spin { to { transform: rotate(360deg); } }
+@keyframes unica-bob {
+  0%, 100% { transform: translate(-50%, 0); }
+  50% { transform: translate(-50%, -3px); }
+}
+.unica-spin { animation: unica-spin 7s linear infinite; }
+.unica-bob { animation: unica-bob 2.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .unica-spin, .unica-bob { animation: none; }
+}
+
 .unica-surface,
 .surface-card {
   border-radius: 16px;
