@@ -5,7 +5,6 @@ import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { ZoomImage } from '@/components/social/PhotoGallery';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { useJournalArticles, useJournalSaved } from '@/components/journal/useJournal';
-import { Textarea } from '@/components/ui/textarea';
 import {
   addJournalComment,
   type JournalCommentMedia,
@@ -26,7 +25,7 @@ import { JournalShareDialog } from '@/components/journal/JournalShareDialog';
 import { currentUser } from '@/data/mockData';
 import { uploadMedia } from '@/lib/feed';
 import { cn } from '@/lib/utils';
-import { ArrowLeft, Bookmark, FileText, Heart, Megaphone, MessageCircle, Mic, Paperclip, Pencil, Pin, RotateCcw, Send, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Bookmark, FileText, Heart, ImagePlay, Megaphone, MessageCircle, Mic, Paperclip, Pencil, Pin, RotateCcw, Send, Smile, Sticker, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FC } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -76,6 +75,10 @@ function CommentPieces({ media }: { media?: JournalCommentMedia[] }) {
   );
 }
 
+function commentTool(on: boolean) {
+  return `grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full transition ${on ? 'bg-[#6644e0] text-white shadow-none' : 'bg-transparent text-[#6b6682] hover:bg-white hover:text-[#6644e0] hover:shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]'}`;
+}
+
 const CommentComposer: FC<{
   value: string;
   placeholder: string;
@@ -87,6 +90,7 @@ const CommentComposer: FC<{
   const [media, setMedia] = useState<JournalCommentMedia[]>([]);
   const [recording, setRecording] = useState(false);
   const [crops, setCrops] = useState<File[]>([]);
+  const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -162,24 +166,33 @@ const CommentComposer: FC<{
           ))}
         </div>
       ) : null}
-      <div className="flex items-end gap-1">
-        <Textarea value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="min-h-10 flex-1 rounded-2xl border-[#DDD4F5] bg-[#FBF9FD]" />
-        <input ref={fileRef} type="file" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => {
-          const files = [...(event.target.files ?? [])];
-          event.target.value = '';
-          const photos = files.filter((file) => file.type.startsWith('image/') && file.type !== 'image/gif');
-          files.filter((file) => !photos.includes(file)).forEach((file) => void addFile(file));
-          if (photos.length) setCrops((current) => [...current, ...photos]);
-        }} />
-        <button type="button" aria-label="Anexar arquivo" onClick={() => fileRef.current?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#3600C2] hover:bg-[#F5F1FF]"><Paperclip className="h-4 w-4" /></button>
-        <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-[#F5F1FF]', recording ? 'text-[#D6334B]' : 'text-[#3600C2]')}><Mic className="h-4 w-4" /></button>
-        <ComposerExtras
-          onEmoji={(emoji) => onChange(`${value}${emoji}`)}
-          onSticker={(url) => pushPiece('sticker', url, 'Figurinha')}
-          onGif={(url) => pushPiece('gif', url, 'GIF')}
-        />
-        <button type="button" aria-label={label} disabled={busy || (!value.trim() && media.length === 0)} onClick={() => { onSend(value, media); setMedia([]); }} className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-500/25 disabled:opacity-40"><Send className="h-4 w-4" /></button>
+      <input ref={fileRef} type="file" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => {
+        const files = [...(event.target.files ?? [])];
+        event.target.value = '';
+        const photos = files.filter((file) => file.type.startsWith('image/') && file.type !== 'image/gif');
+        files.filter((file) => !photos.includes(file)).forEach((file) => void addFile(file));
+        if (photos.length) setCrops((current) => [...current, ...photos]);
+      }} />
+      <div className="flex items-center gap-1 rounded-full border-[1.5px] border-transparent bg-[#f6f5fa] py-[5px] pr-1.5 pl-1.5 transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]">
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button type="button" aria-label="Anexar arquivo" onClick={() => fileRef.current?.click()} className={commentTool(false)}><Paperclip className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+          <button type="button" aria-label="Emoji" aria-expanded={panel === 'emoji'} onClick={() => setPanel((current) => current === 'emoji' ? null : 'emoji')} className={commentTool(panel === 'emoji')}><Smile className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+          <button type="button" aria-label="Figurinha" aria-expanded={panel === 'sticker'} onClick={() => setPanel((current) => current === 'sticker' ? null : 'sticker')} className={commentTool(panel === 'sticker')}><Sticker className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+          <button type="button" aria-label="GIF ou imagem" aria-expanded={panel === 'gif'} onClick={() => setPanel((current) => current === 'gif' ? null : 'gif')} className={commentTool(panel === 'gif')}><ImagePlay className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+        </div>
+        <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />
+        <textarea value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} rows={1} className="max-h-28 min-h-[38px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]" />
+        <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}><Mic className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+        <button type="button" aria-label={label} disabled={busy || (!value.trim() && media.length === 0)} onClick={() => { onSend(value, media); setMedia([]); }} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
       </div>
+      <ComposerExtras
+        hideTrigger
+        panel={panel}
+        onPanel={setPanel}
+        onEmoji={(emoji) => onChange(`${value}${emoji}`)}
+        onSticker={(url) => pushPiece('sticker', url, 'Figurinha')}
+        onGif={(url) => pushPiece('gif', url, 'GIF')}
+      />
       {crops[0] ? (
         <ImageCrop
           file={crops[0]}

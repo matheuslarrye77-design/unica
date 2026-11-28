@@ -490,6 +490,11 @@ textarea.grow-note.caption:focus-visible {
   .unica-spin, .unica-bob { animation: none; }
 }
 
+/* A sombra azul do Tailwind mistura a cor em oklab. Em alguns aparelhos isso vira uma mancha amarela ao lado do botão. */
+[class*="shadow-blue-500/25"] {
+  --tw-shadow-color: rgb(37 99 235 / 0.25);
+}
+
 .unica-surface,
 .surface-card {
   border-radius: 16px;

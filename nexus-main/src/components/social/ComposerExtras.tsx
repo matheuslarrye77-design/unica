@@ -16,8 +16,17 @@ export const ComposerExtras: FC<{
   onGif?: (url: string) => void;
   embedded?: 'emoji' | 'sticker' | 'gif';
   onPicked?: () => void;
-}> = ({ onEmoji, onSticker, onGif, embedded, onPicked }) => {
-  const [panel, setPanel] = useState<Panel>(embedded ?? null);
+  panel?: Panel;
+  onPanel?: (panel: Panel) => void;
+  hideTrigger?: boolean;
+}> = ({ onEmoji, onSticker, onGif, embedded, onPicked, panel: panelProp, onPanel, hideTrigger = false }) => {
+  const [localPanel, setLocalPanel] = useState<Panel>(embedded ?? null);
+  const controlled = panelProp !== undefined;
+  const panel = embedded ?? (controlled ? panelProp : localPanel);
+  function setPanel(next: Panel) {
+    if (!controlled) setLocalPanel(next);
+    onPanel?.(next);
+  }
   const emojis = [...new Set(EMOJI_GROUPS.flatMap((item) => item.items))];
   const [savedStickers, setSavedStickers] = useState<SavedSticker[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -29,7 +38,7 @@ export const ComposerExtras: FC<{
 
   useEffect(() => subscribeStickerLibrary(setSavedStickers), []);
 
-  const active = embedded ?? panel;
+  const active = panel;
 
   useEffect(() => {
     if (active !== 'sticker') return;
@@ -69,9 +78,9 @@ export const ComposerExtras: FC<{
     setBox({ top: rect.top, left: Math.max(8, Math.min(rect.left, window.innerWidth - 368)), width: Math.min(360, window.innerWidth - 16) });
   }
 
-  function toggle(next: Panel) {
+  function toggle(next: 'emoji' | 'sticker' | 'gif') {
     placeBox();
-    setPanel((current) => (current === next ? null : next));
+    setPanel(panel === next ? null : next);
   }
 
   useEffect(() => {
@@ -158,11 +167,13 @@ export const ComposerExtras: FC<{
 
   return (
     <div className="min-w-0" ref={barRef}>
+      {hideTrigger ? null : (
       <div className="flex items-center gap-1">
         <button type="button" aria-label="Emojis" aria-expanded={panel === 'emoji'} className="grid h-9 w-9 place-items-center rounded-full text-[#3600C2] hover:bg-[#F5F1FF]" onClick={() => toggle('emoji')}><Smile className="h-4 w-4" /></button>
         {onSticker ? <button type="button" aria-label="Figurinhas" aria-expanded={panel === 'sticker'} className="grid h-9 w-9 place-items-center rounded-full text-[#3600C2] hover:bg-[#F5F1FF]" onClick={() => toggle('sticker')}><Sticker className="h-4 w-4" /></button> : null}
         {onGif ? <button type="button" aria-label="GIFs" aria-expanded={panel === 'gif'} className="grid h-9 w-9 place-items-center rounded-full text-[#3600C2] hover:bg-[#F5F1FF]" onClick={() => toggle('gif')}><ImagePlay className="h-4 w-4" /></button> : null}
       </div>
+      )}
       {panel && box ? createPortal(
         <div data-composer-menu className="fixed z-[80] max-h-72 overflow-y-auto rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg" style={{ top: Math.max(8, box.top - 8), left: box.left, width: box.width, transform: 'translateY(-100%)' }}>
           {body}

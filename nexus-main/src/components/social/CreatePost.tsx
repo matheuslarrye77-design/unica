@@ -617,7 +617,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${recording ? 'bg-[#DB2777] text-white' : 'bg-[#EDE7FE] text-[#4600F3]'}`}>
           <Mic className="h-3.5 w-3.5" />
         </button>
-        <button type="submit" aria-label="Publicar" title="Publicar" aria-busy={sending} disabled={!ready} className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-600 text-white shadow-lg shadow-blue-500/25 transition-colors outline-none hover:bg-blue-500 focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-45">
+        <button type="submit" aria-label="Publicar" title="Publicar" aria-busy={sending} disabled={!ready} className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none transition-colors outline-none hover:bg-[#4f33b8] focus-visible:ring-0 disabled:cursor-not-allowed disabled:bg-[#d9ccff] disabled:opacity-100">
           {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
         </button>
       </div>

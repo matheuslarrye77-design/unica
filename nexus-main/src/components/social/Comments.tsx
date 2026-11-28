@@ -1,4 +1,4 @@
-import { FileText, Heart, Mic, Paperclip, Send, Star, Trash2, X } from 'lucide-react';
+import { FileText, Heart, ImagePlay, Mic, Paperclip, Send, Smile, Star, Sticker, Trash2, X } from 'lucide-react';
 import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent } from 'react';
 import { actor } from '@/lib/session';
 import { forgetSticker, keepSticker, stickerIsSaved } from '@/lib/stickers';
@@ -28,6 +28,7 @@ export const Comments: FC<{
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const [recording, setRecording] = useState(false);
+  const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
   const expand = useExpand();
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -151,10 +152,16 @@ export const Comments: FC<{
             ))}
           </div>
         ) : null}
-        <div className="flex items-end gap-2">
-          <label className="sr-only" htmlFor={inputId}>Comentário</label>
-          <input type="file" multiple className="hidden" id={`${inputId}-arquivo`} accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.slice(0, 8).forEach((file) => onFile?.(file)); }} />
-          <button type="button" aria-label="Anexar arquivo" onClick={() => document.getElementById(`${inputId}-arquivo`)?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_4px_14px_rgba(60,40,140,0.12)]"><Paperclip className="h-4 w-4" /></button>
+        <label className="sr-only" htmlFor={inputId}>Comentário</label>
+        <input type="file" multiple className="hidden" id={`${inputId}-arquivo`} accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.slice(0, 8).forEach((file) => onFile?.(file)); }} />
+        <div className="flex items-center gap-1 rounded-full border-[1.5px] border-transparent bg-[#f6f5fa] py-[5px] pr-1.5 pl-1.5 transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]">
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button type="button" aria-label="Anexar arquivo" onClick={() => document.getElementById(`${inputId}-arquivo`)?.click()} className={commentTool(false)}><Paperclip className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+            <button type="button" aria-label="Emoji" aria-expanded={panel === 'emoji'} onClick={() => setPanel((current) => current === 'emoji' ? null : 'emoji')} className={commentTool(panel === 'emoji')}><Smile className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+            <button type="button" aria-label="Figurinha" aria-expanded={panel === 'sticker'} onClick={() => setPanel((current) => current === 'sticker' ? null : 'sticker')} className={commentTool(panel === 'sticker')}><Sticker className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+            <button type="button" aria-label="GIF ou imagem" aria-expanded={panel === 'gif'} onClick={() => setPanel((current) => current === 'gif' ? null : 'gif')} className={commentTool(panel === 'gif')}><ImagePlay className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+          </div>
+          <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />
           <textarea
             ref={fieldRef}
             id={inputId}
@@ -163,21 +170,25 @@ export const Comments: FC<{
             onChange={(event) => onDraft(event.target.value)}
             onPaste={onPaste}
             onKeyDown={onKey}
-            placeholder="Escreva um comentário..."
-            className="min-h-10 min-w-0 flex-1 resize-none rounded-2xl border border-border bg-muted/40 px-4 py-2 text-sm outline-none focus-visible:border-primary"
+            placeholder="Escreva um comentário…"
+            className="max-h-28 min-h-[38px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]"
           />
-          <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl outline-none ${recording ? 'bg-[#DB2777] text-white' : 'bg-white text-gray-600 shadow-[0_4px_14px_rgba(60,40,140,0.12)]'}`}>
-            <Mic className="h-4 w-4" />
+          <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}>
+            <Mic className="h-[19px] w-[19px]" strokeWidth={2} />
           </button>
-          <button type="submit" aria-label={pendingMedia.some((item) => item.url.startsWith('blob:')) ? 'Enviando' : 'Publicar'} disabled={(!draft.trim() && pendingMedia.length === 0) || pendingMedia.some((item) => item.url.startsWith('blob:'))} className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-500/25 outline-none hover:bg-blue-500 focus-visible:ring-0 disabled:opacity-40">
-            <Send className="h-4 w-4" />
+          <button type="submit" aria-label={pendingMedia.some((item) => item.url.startsWith('blob:')) ? 'Enviando' : 'Enviar'} disabled={(!draft.trim() && pendingMedia.length === 0) || pendingMedia.some((item) => item.url.startsWith('blob:'))} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]">
+            <Send className="h-[18px] w-[18px]" strokeWidth={2.2} />
           </button>
         </div>
-        <ComposerExtras onEmoji={insertEmoji} onSticker={(url) => addPiece({ kind: 'sticker', url })} onGif={(url) => addPiece({ kind: 'gif', url })} />
+        <ComposerExtras hideTrigger panel={panel} onPanel={setPanel} onEmoji={insertEmoji} onSticker={(url) => addPiece({ kind: 'sticker', url })} onGif={(url) => addPiece({ kind: 'gif', url })} />
       </form>
     </div>
   );
 };
+
+function commentTool(on: boolean) {
+  return `grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full transition ${on ? 'bg-[#6644e0] text-white shadow-none' : 'bg-transparent text-[#6b6682] hover:bg-white hover:text-[#6644e0] hover:shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]'}`;
+}
 
 const SaveSticker: FC<{ url: string }> = ({ url }) => {
   const [saved, setSaved] = useState(false);
