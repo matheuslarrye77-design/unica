@@ -177,13 +177,13 @@ export const PostCard: FC<{
           {blocks.map((block, index) => {
             if (block.type === 'text') return <ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={block.text} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />;
             if (block.display === 'sticker' || block.display === 'gif') return <ZoomImage key={`${post.id}-imagem-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />;
-            return <ZoomImage key={`${post.id}-imagem-${index}`} src={block.url} className={`${block.frame === 'sm' ? 'max-h-40 max-w-[240px]' : block.frame === 'lg' ? 'max-h-[640px]' : 'max-h-[480px]'} w-full rounded-[12px] bg-[#F6F4FC] object-contain`} />;
+            return <ZoomImage key={`${post.id}-imagem-${index}`} src={block.url} className={`${block.frame === 'sm' ? 'h-40 max-w-[240px]' : block.frame === 'lg' ? 'h-[640px]' : 'h-80'} w-full rounded-[12px] bg-[#F6F4FC] object-cover`} />;
           })}
         </div>
       ) : (
         <>
           {plain && post.body ? <div className="mt-3.5 ml-[62px] max-[520px]:ml-0"><ReadMore id={`${domId}-texto`} text={post.body} className="text-[14.5px] leading-relaxed text-[#3a3552]" /></div> : null}
-          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="mt-3 max-h-80 w-full rounded-[12px] object-contain bg-[#F6F4FC]" /> : null}
+          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="mt-3 h-80 w-full rounded-[12px] object-cover bg-[#F6F4FC]" /> : null}
         </>
       )}
       {decorations.length > 0 && !composed ? (
