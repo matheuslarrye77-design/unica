@@ -457,6 +457,16 @@ textarea.grow-note.caption:focus-visible {
 }
 .composer-shade { animation: composer-fade .2s ease; }
 .composer-sheet { animation: composer-sheet .25s cubic-bezier(.3, 1.3, .5, 1); }
+.rec-bar { height: 62px; border-radius: 20px; background: #fff1f1; display: flex; align-items: center; gap: 14px; padding: 0 14px 0 12px; box-shadow: 0 0 0 1.5px #f6c9cb; }
+.rec-trash { width: 38px; height: 38px; border: 0; border-radius: 50%; background: #fff; color: #e5484d; display: grid; place-items: center; flex: none; box-shadow: 2px 2px 6px #d8d2ee; cursor: pointer; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: rec-pulse 1.1s infinite; flex: none; }
+@keyframes rec-pulse { 50% { opacity: .25 } }
+.rec-time { font-weight: 800; font-size: 14px; color: #e5484d; font-variant-numeric: tabular-nums; min-width: 40px; }
+.rec-wave { flex: 1; display: flex; align-items: center; gap: 3px; height: 28px; overflow: hidden; }
+.rec-wave i { display: block; width: 3px; border-radius: 2px; background: #f0a0a3; height: 5px; animation: rec-wv 1s ease-in-out infinite; }
+@keyframes rec-wv { 0%, 100% { height: 5px } 50% { height: 24px } }
+.rec-label { font-size: 12.5px; color: #e5484d; font-weight: 600; white-space: nowrap; }
+@media (max-width: 560px) { .rec-label { display: none; } }
 @keyframes composer-fade {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -480,7 +490,9 @@ textarea.grow-note.caption:focus-visible {
   }
   .composer-pop,
   .composer-shade,
-  .composer-sheet {
+  .composer-sheet,
+  .rec-dot,
+  .rec-wave i {
     animation: none;
   }
 }

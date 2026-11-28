@@ -58,9 +58,12 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const [pollMultiple, setPollMultiple] = useState(false);
   const [pollCloses, setPollCloses] = useState('');
   const [recording, setRecording] = useState(false);
+  const [recordedSeconds, setRecordedSeconds] = useState(0);
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
+  const dropped = useRef(false);
+  const clock = useRef<number | null>(null);
   useEffect(() => () => {
     const media = recorder.current;
     if (media && media.state !== 'inactive') {
@@ -69,6 +72,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       try { media.stop(); } catch { /* a gravação já tinha parado */ }
     }
     live.current?.getTracks().forEach((track) => track.stop());
+    if (clock.current) window.clearInterval(clock.current);
   }, []);
   const [progress, setProgress] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
@@ -253,8 +257,19 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     files.filter((file) => !file.type.startsWith('image/')).forEach((file) => { void uploadAttachment(file, 'document'); });
   }
 
+  function stopClock() {
+    if (clock.current) window.clearInterval(clock.current);
+    clock.current = null;
+  }
+
+  function discardRecording() {
+    dropped.current = true;
+    if (recorder.current && recorder.current.state === 'recording') recorder.current.stop();
+  }
+
   async function toggleRecord() {
     if (recorder.current && recorder.current.state === 'recording') {
+      dropped.current = false;
       recorder.current.stop();
       return;
     }
@@ -273,18 +288,28 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       media.onstop = () => {
         stream?.getTracks().forEach((track) => track.stop());
         live.current = null;
+        stopClock();
         setRecording(false);
         recorder.current = null;
+        const cancel = dropped.current;
+        dropped.current = false;
         const blob = new Blob(chunks.current, { type: media.mimeType || 'audio/webm' });
-        if (blob.size < 1) return;
+        if (cancel || blob.size < 1) return;
         takeAudio(new File([blob], 'gravacao.webm', { type: blob.type || 'audio/webm' }));
       };
       recorder.current = media;
+      dropped.current = false;
+      setRecordedSeconds(0);
+      stopClock();
+      clock.current = window.setInterval(() => setRecordedSeconds((value) => value + 1), 1000);
       media.start();
       setRecording(true);
     } catch {
+      stopClock();
       stream?.getTracks().forEach((track) => track.stop());
       live.current = null;
+      setRecording(false);
+      recorder.current = null;
       toast.error('Não foi possível usar o microfone.');
     }
   }
@@ -543,7 +568,18 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       <div className="flex items-start gap-3">
         <img src={user.avatar} alt="" className="mt-1 h-10 w-10 shrink-0 rounded-full bg-muted object-cover" />
         <div className="min-w-0 flex-1">
-          <div className={`rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}>
+          {recording ? (
+            <div className="rec-bar" role="status" aria-live="polite">
+              <button type="button" className="rec-trash" aria-label="Descartar gravação" onClick={discardRecording}>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
+              </button>
+              <span className="rec-dot" />
+              <span className="rec-time">{Math.floor(recordedSeconds / 60)}:{String(recordedSeconds % 60).padStart(2, '0')}</span>
+              <div className="rec-wave" aria-hidden>{Array.from({ length: 36 }, (_, index) => <i key={index} style={{ animationDelay: `${(index % 9) * 0.11}s` }} />)}</div>
+              <span className="rec-label">Gravando…</span>
+            </div>
+          ) : null}
+          <div className={`${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}>
             {blocks.map((block, index) => block.type === 'text' ? (
               <div key={block.id} className={!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 overflow-hidden' : index === 0 ? 'relative min-h-8 text-left' : 'relative mt-2 min-h-8 text-left'}>
                 <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
@@ -649,6 +685,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         <input ref={videoRef} type="file" accept="video/*" multiple className="hidden" onChange={readVideo} />
         <input ref={audioRef} type="file" accept="audio/*" multiple className="hidden" onChange={readAudio} />
         <input ref={fileRef} type="file" multiple className="hidden" onChange={readFile} />
+        <div className={recording ? 'hidden' : 'contents'}>
         <button type="button" data-composer-tool aria-label={feeling ? `Humor: ${feeling.label}` : 'Emojis, humor, GIFs e figurinhas'} aria-expanded={menu === 'face'} title={feeling ? feeling.label : 'Emojis, humor, GIFs e figurinhas'} onClick={(event) => toggleMenu('face', event)} className={`composer-btn composer-round relative grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] ${menu === 'face' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
           <Smile className="h-[19px] w-[19px]" />
           {feeling ? <span className="absolute -bottom-0.5 -right-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-white shadow-[2px_2px_5px_#d8d2ee,0_0_0_1px_#e8e4f4]"><Emoji emoji={feeling.emoji} className="h-3.5 w-3.5" /></span> : null}
@@ -660,10 +697,11 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         <button type="button" data-composer-tool aria-label="Adicionar conteúdo" aria-expanded={menu === 'add'} title="Adicionar conteúdo" onClick={(event) => toggleMenu('add', event)} className={`composer-btn composer-round grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] ${menu === 'add' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
           <Plus className="h-[19px] w-[19px]" strokeWidth={2.2} />
         </button>
+        </div>
         <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`composer-btn composer-round ml-auto grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full ${recording ? 'bg-[#e5484d] text-white shadow-[0_8px_18px_-8px_rgba(229,72,77,.8)] hover:bg-[#cf3a3f]' : 'bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff]'}`}>
-          <Mic className="h-[19px] w-[19px]" />
+          {recording ? <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" /></svg> : <Mic className="h-[19px] w-[19px]" />}
         </button>
-        <button type="submit" aria-label="Publicar" title="Publicar" aria-busy={sending} disabled={!ready} className="composer-btn grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8] disabled:cursor-default disabled:bg-[#d9ccff] disabled:shadow-none">
+        <button type="submit" aria-label="Publicar" title="Publicar" aria-busy={sending} disabled={!ready || recording} className="composer-btn grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8] disabled:cursor-default disabled:bg-[#d9ccff] disabled:shadow-none">
           {sending ? <Loader2 className="h-[19px] w-[19px] animate-spin" /> : <Send className="h-[19px] w-[19px]" />}
         </button>
       </div>
