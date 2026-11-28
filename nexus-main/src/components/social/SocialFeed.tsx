@@ -12,6 +12,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ExpandProvider } from './ReadMore';
 import { FeedPreview } from './FeedPreview';
 import { PostCard } from './PostCard';
+import { SharePostDialog } from './SharePostDialog';
 import { RecognitionComposer } from './RecognitionComposer';
 import type { CommentMedia, SocialPost } from './types';
 
@@ -28,7 +29,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const query = usePageSearch().query;
   const [feedError, setFeedError] = useState(false);
   const [openCard, setOpenCard] = useState<string | null>(null);
-  const [shareId, setShareId] = useState<string | null>(null);
+  const [sharePost, setSharePost] = useState<SocialPost | null>(null);
   const [commentCrops, setCommentCrops] = useState<{ postId: string; file: File }[]>([]);
   const feedTicket = useRef(0);
   const feedWarned = useRef(false);
@@ -148,60 +149,6 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     }
   }
 
-  async function writeLink(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      const input = document.createElement('textarea');
-      input.value = url;
-      document.body.appendChild(input);
-      input.select();
-      const copied = document.execCommand('copy');
-      input.remove();
-      if (!copied) throw new Error('copy');
-    }
-  }
-
-  async function share(post: SocialPost) {
-    const url = `${window.location.origin}/publicacao/${post.id}`;
-    try {
-      if (navigator.share) await navigator.share({ title: 'Única', text: post.body, url });
-      else {
-        await writeLink(url);
-        toast.success('Link copiado.');
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        setShareId(null);
-        return;
-      }
-      try {
-        await writeLink(url);
-        toast.success('Link copiado.');
-      } catch {
-        toast.error('Não foi possível compartilhar.');
-        return;
-      }
-    }
-    const result = await shareFeedPost(post.id);
-    replace(result.post);
-    setShareId(null);
-  }
-
-  async function copy(post: SocialPost) {
-    const url = `${window.location.origin}/publicacao/${post.id}`;
-    try {
-      await writeLink(url);
-      toast.success('Link copiado.');
-    } catch {
-      toast.error('Não foi possível copiar o link.');
-      return;
-    }
-    const result = await shareFeedPost(post.id);
-    replace(result.post);
-    setShareId(null);
-  }
-
   function canDelete(post: SocialPost, commentId: string) {
     const comment = post.comments.find((item) => item.id === commentId);
     if (!comment) return false;
@@ -248,7 +195,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
               toast.error('Não foi possível salvar a publicação.');
             });
           }}
-          onShare={() => setShareId(cardKey)}
+          onShare={() => setSharePost(post)}
           onToggleComments={() => {
             const open = openCard !== cardKey;
             setOpenCard(open ? cardKey : null);
@@ -296,13 +243,6 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
             void deleteFeedComment(post.id, commentId).then((result) => replace({ ...result.post, commentsOpen: true })).catch(() => toast.error('Não foi possível excluir o comentário.'));
           }}
         />
-        {shareId === cardKey ? (
-          <div className="mt-2 flex gap-2 rounded-2xl border border-gray-100 bg-white p-3 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-            <button type="button" className="inline-flex h-11 items-center rounded-2xl bg-white px-4 text-base font-semibold text-gray-700 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600" onClick={() => void copy(post)}>Copiar link</button>
-            <button type="button" className="inline-flex h-11 items-center rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500" onClick={() => void share(post)}>Compartilhar</button>
-            <button type="button" className="inline-flex h-11 items-center rounded-2xl px-4 text-base font-semibold text-gray-500 hover:text-gray-800" onClick={() => setShareId(null)}>Cancelar</button>
-          </div>
-        ) : null}
       </div>
     );
   }
@@ -339,6 +279,11 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
       })}
 
       {visiblePosts.map((post) => renderFeedPost(post))}
+      <SharePostDialog
+        post={sharePost}
+        onClose={() => setSharePost(null)}
+        onShared={(id) => { void shareFeedPost(id).then((result) => replace(result.post)).catch(() => undefined); }}
+      />
       {commentCrops[0] ? (
         <ImageCrop
           file={commentCrops[0].file}
