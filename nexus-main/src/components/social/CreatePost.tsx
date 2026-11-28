@@ -73,6 +73,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const [progress, setProgress] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollDraft, setPollDraft] = useState<{ question: string; options: string[]; multiple: boolean; closes: string } | null>(null);
+  const [pollTried, setPollTried] = useState(false);
   const [options, setOptions] = useState(['', '']);
   const [over, setOver] = useState(false);
   const [moodId, setMoodId] = useState<string | null>(null);
@@ -323,7 +326,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       if (block.type === 'image') content.push({ type: 'image', url: block.url, ...(block.display ? { display: block.display } : {}), ...(block.frame ? { frame: block.frame } : {}) });
       else if (block.text.trim()) content.push({ type: 'text', text: block.text.trim() });
     }
-    const body = content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n\n');
+    const composed = content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n\n');
+    const question = pollQuestion.trim();
+    const body = pollOpen && question ? (composed && composed !== question ? `${composed}\n\n${question}` : question) : composed;
     const images = content.flatMap((block) => block.type === 'image' ? [block.url] : []);
     const labels = pollOpen ? options.map((label) => label.trim()).filter(Boolean) : [];
     const poll = labels.map((label, index) => ({ id: `opt-${index}`, label, votes: 0 }));
@@ -359,6 +364,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       clearVideo();
       setAttachments([]);
       setPollOpen(false);
+      setPollQuestion('');
+      setPollDraft(null);
       setPollMultiple(false);
       setPollCloses('');
       setOptions(['', '']);
@@ -429,7 +436,46 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   const textReady = blocks.some((block) => block.type === 'text' && block.text.trim());
   const imageReady = blocks.some((block) => block.type === 'image');
-  const ready = !sending && progress === null && (textReady || imageReady || attachments.length > 0 || Boolean(journal)) && (!pollOpen || options.filter((item) => item.trim()).length >= 2);
+  const pollReady = pollOpen && pollQuestion.trim().length > 0 && options.filter((item) => item.trim()).length >= 2;
+  const ready = !sending && progress === null && (textReady || imageReady || attachments.length > 0 || Boolean(journal) || pollReady) && (!pollOpen || pollReady);
+
+  function openPoll() {
+    setMenu(null);
+    setPollTried(false);
+    setPollDraft({
+      question: pollQuestion,
+      options: options.length >= 2 ? [...options] : ['', ''],
+      multiple: pollMultiple,
+      closes: pollCloses,
+    });
+  }
+
+  function clearPoll() {
+    setPollOpen(false);
+    setPollQuestion('');
+    setPollMultiple(false);
+    setPollCloses('');
+    setOptions(['', '']);
+  }
+
+  function savePoll(event: FormEvent) {
+    event.preventDefault();
+    if (!pollDraft) return;
+    const question = pollDraft.question.trim();
+    const values = pollDraft.options.map((item) => item.trim());
+    const repeated = values.every(Boolean) && new Set(values.map((item) => item.toLowerCase())).size !== values.length;
+    if (!question || values.some((item) => !item) || repeated) {
+      setPollTried(true);
+      if (repeated) toast.error('As opções da enquete não podem se repetir.');
+      return;
+    }
+    setPollQuestion(question);
+    setOptions(values);
+    setPollMultiple(pollDraft.multiple);
+    setPollCloses(pollDraft.closes);
+    setPollOpen(true);
+    setPollDraft(null);
+  }
   const user = actor();
   const feeling = MOODS.find((item) => item.id === moodId);
   const moodLabel = moodAudience === 'self' ? 'Somente eu' : moodAudience === 'management' ? 'Somente a gestão' : 'Público';
@@ -458,6 +504,15 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [menu]);
+
+  useEffect(() => {
+    if (!pollDraft) return;
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') setPollDraft(null);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pollDraft]);
 
   function toggleMenu(next: 'face' | 'lock' | 'add', event: MouseEvent<HTMLButtonElement>) {
     if (menu === next) {
@@ -516,15 +571,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
                 />
               </div>
             ) : (
-              <div key={block.id} className={`relative ${(() => { const previous = blocks[index - 1]; return previous?.type === 'text' && previous.text.trim() ? 'mt-2' : ''; })()} ${block.display ? 'w-24' : block.frame === 'sm' ? 'max-w-[220px]' : block.frame === 'lg' ? '' : 'max-w-md'}`}>
-                <img src={block.url} alt="" className={block.display ? 'h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : `w-full rounded-xl object-contain ${block.frame === 'sm' ? 'max-h-40' : block.frame === 'lg' ? 'max-h-[640px]' : 'max-h-80'}`} />
-                {block.display ? null : (
-                  <span className="absolute bottom-1 left-1 flex gap-1">
-                    {(['sm', 'md', 'lg'] as const).map((size) => (
-                      <button key={size} type="button" aria-label={size === 'sm' ? 'Imagem pequena' : size === 'lg' ? 'Imagem grande' : 'Imagem média'} aria-pressed={(block.frame ?? 'md') === size} onClick={() => setBlocks((current) => current.map((item) => item.id === block.id && item.type === 'image' ? { ...item, frame: size } : item))} className={`grid h-6 w-6 place-items-center rounded-full text-[10px] font-semibold ${(block.frame ?? 'md') === size ? 'bg-[#4600F3] text-white' : 'bg-white/90 text-[#3600C2]'}`}>{size === 'sm' ? 'P' : size === 'lg' ? 'G' : 'M'}</button>
-                    ))}
-                  </span>
-                )}
+              <div key={block.id} className={`relative ${(() => { const previous = blocks[index - 1]; return previous?.type === 'text' && previous.text.trim() ? 'mt-2' : ''; })()} ${block.display ? 'w-24' : 'max-w-md'}`}>
+                <img src={block.url} alt="" className={block.display ? 'h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'max-h-80 w-full rounded-xl object-contain'} />
                 <button type="button" onClick={() => removeImage(block.id)} className="absolute right-1 top-1 rounded-full bg-background/90 p-1" aria-label={block.display === 'gif' ? 'Remover GIF' : block.display === 'sticker' ? 'Remover figurinha' : 'Remover foto'}>
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -584,33 +632,15 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       ))}
 
       {pollOpen ? (
-        <div className="mt-3 space-y-2">
-          {options.map((option, index) => (
-            <div key={index} className="flex items-center gap-2">
-              <input
-                value={option}
-                onChange={(event) => setOptions((current) => current.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)))}
-                placeholder={`Opção ${index + 1}`}
-                className="h-10 min-w-0 flex-1 rounded-xl border border-border px-3 text-sm outline-none focus-visible:border-primary"
-              />
-              {options.length > 2 ? <button type="button" aria-label={`Remover opção ${index + 1}`} onClick={() => setOptions((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="h-4 w-4" /></button> : null}
-            </div>
-          ))}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            {options.length < 12 ? (
-              <button type="button" onClick={() => setOptions((current) => [...current, ''])} className="text-sm font-medium text-primary">
-                Adicionar opção
-              </button>
-            ) : null}
-            <label className="flex items-center gap-2 text-sm text-[#3C3952]">
-              <input type="checkbox" checked={pollMultiple} onChange={(event) => setPollMultiple(event.target.checked)} className="accent-[#4600F3]" />
-              Mais de uma opção
-            </label>
-            <label className="flex items-center gap-2 text-sm text-[#3C3952]">
-              Encerra
-              <input type="datetime-local" value={pollCloses} onChange={(event) => setPollCloses(event.target.value)} className="h-9 rounded-xl border border-border px-2 text-sm outline-none" />
-            </label>
-          </div>
+        <div className="mt-3.5 flex flex-wrap gap-2.5 px-0.5">
+          <span className="relative inline-flex max-w-[280px] items-center gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
+            <button type="button" onClick={openPoll} className="min-w-0 text-left">
+              <span className="block max-w-[170px] truncate">{pollQuestion}</span>
+              <small className="block text-[11px] font-medium text-[#8a85a0]">Enquete · {options.length} opções</small>
+            </button>
+            <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
+          </span>
         </div>
       ) : null}
 
@@ -698,10 +728,44 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
                 <MenuAction icon={Video} label="Vídeo" onClick={() => { setMenu(null); videoRef.current?.click(); }} />
                 <MenuAction icon={AudioLines} label="Áudio" onClick={() => { setMenu(null); audioRef.current?.click(); }} />
                 <MenuAction icon={FileText} label="Documento" onClick={() => { setMenu(null); fileRef.current?.click(); }} />
-                <MenuAction icon={ListChecks} label="Enquete" onClick={() => { setMenu(null); setPollOpen(true); }} />
+                <MenuAction icon={ListChecks} label="Enquete" onClick={openPoll} />
               </div>
             ) : null}
           </div>,
+        document.body,
+      ) : null}
+      {pollDraft ? createPortal(
+        <div className="fixed inset-0 z-[80] grid place-items-center bg-[rgba(31,27,46,.4)] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setPollDraft(null); }}>
+          <form onSubmit={savePoll} className="max-h-[calc(100vh-32px)] w-[min(440px,100%)] overflow-y-auto rounded-[22px] bg-white px-[26px] pt-6 pb-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,.45)] [scrollbar-width:none]" autoComplete="off">
+            <div className="mb-5 flex items-center justify-between">
+              <h2 className="flex items-center gap-2.5 text-[18px] font-bold text-[#1f1b2e]"><ListChecks className="h-5 w-5 text-[#6644e0]" />Nova enquete</h2>
+              <button type="button" aria-label="Fechar" onClick={() => setPollDraft(null)} className="grid h-[30px] w-[30px] place-items-center rounded-full text-[18px] text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
+            </div>
+            <label className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase" htmlFor="enquete-pergunta">Pergunta</label>
+            <input id="enquete-pergunta" value={pollDraft.question} maxLength={120} placeholder="O que você quer perguntar?" onChange={(event) => setPollDraft({ ...pollDraft, question: event.target.value })} className={`h-11 w-full rounded-[14px] border-[1.5px] bg-[#f6f5fa] px-3.5 text-sm outline-none focus:border-[#9b82ff] focus:bg-white ${pollTried && !pollDraft.question.trim() ? 'border-[#e5484d]' : 'border-transparent'}`} />
+            <div className="mt-[18px] mb-2.5 flex flex-col gap-2">
+              {pollDraft.options.map((option, index) => (
+                <div key={index} className="flex items-center gap-2">
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[11px] font-bold text-[#4f33b8]">{index + 1}</span>
+                  <input value={option} maxLength={60} placeholder={`Opção ${index + 1}`} onChange={(event) => setPollDraft({ ...pollDraft, options: pollDraft.options.map((item, itemIndex) => itemIndex === index ? event.target.value : item) })} className={`h-11 min-w-0 flex-1 rounded-[14px] border-[1.5px] bg-[#f6f5fa] px-3.5 text-sm outline-none focus:border-[#9b82ff] focus:bg-white ${pollTried && !option.trim() ? 'border-[#e5484d]' : 'border-transparent'}`} />
+                  {pollDraft.options.length > 2 ? <button type="button" aria-label={`Remover opção ${index + 1}`} onClick={() => setPollDraft({ ...pollDraft, options: pollDraft.options.filter((_, itemIndex) => itemIndex !== index) })} className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full text-[17px] text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button> : null}
+                </div>
+              ))}
+            </div>
+            {pollDraft.options.length < 6 ? <button type="button" onClick={() => setPollDraft({ ...pollDraft, options: [...pollDraft.options, ''] })} className="mb-3 px-1 py-1.5 text-[13px] font-semibold text-[#6644e0]">+ Adicionar opção</button> : null}
+            <label className="mt-1 flex w-fit cursor-pointer items-center gap-[9px] text-[13px] text-[#4a4560] select-none">
+              <input type="checkbox" checked={pollDraft.multiple} onChange={(event) => setPollDraft({ ...pollDraft, multiple: event.target.checked })} className="peer sr-only" />
+              <span className="relative h-5 w-[34px] shrink-0 rounded-full bg-[#d9d5e8] transition peer-checked:bg-[#7c5cf5] after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(0,0,0,.2)] after:transition peer-checked:after:translate-x-[14px]" />
+              Permitir várias respostas
+            </label>
+            <label className="mt-4 mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase" htmlFor="enquete-encerra">Encerra</label>
+            <input id="enquete-encerra" type="datetime-local" value={pollDraft.closes} onChange={(event) => setPollDraft({ ...pollDraft, closes: event.target.value })} className="h-11 w-full rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 text-sm outline-none focus:border-[#9b82ff] focus:bg-white" />
+            <div className="mt-5 flex justify-end gap-2 border-t border-[#e8e4f4] pt-4">
+              <button type="button" onClick={() => setPollDraft(null)} className="rounded-[11px] px-5 py-[11px] text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]">Cancelar</button>
+              <button type="submit" className="rounded-[11px] bg-[#6644e0] px-5 py-[11px] text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8]">Adicionar enquete</button>
+            </div>
+          </form>
+        </div>,
         document.body,
       ) : null}
       {editing ? <ImageAdjust file={editing} onCancel={() => { setEditing(null); setQueue([]); }} onConfirm={(file) => void confirmImage(file)} /> : null}
