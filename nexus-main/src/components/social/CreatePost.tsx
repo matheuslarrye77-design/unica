@@ -59,7 +59,17 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const [pollCloses, setPollCloses] = useState('');
   const [recording, setRecording] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
+  const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
+  useEffect(() => () => {
+    const media = recorder.current;
+    if (media && media.state !== 'inactive') {
+      media.onstop = null;
+      media.ondataavailable = null;
+      try { media.stop(); } catch { /* a gravação já tinha parado */ }
+    }
+    live.current?.getTracks().forEach((track) => track.stop());
+  }, []);
   const [progress, setProgress] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
@@ -249,14 +259,17 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       toast.error('Este navegador não grava áudio.');
       return;
     }
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      live.current = stream;
       const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
       const media = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
       chunks.current = [];
       media.ondataavailable = (event) => { if (event.data.size > 0) chunks.current.push(event.data); };
       media.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
+        stream?.getTracks().forEach((track) => track.stop());
+        live.current = null;
         setRecording(false);
         recorder.current = null;
         const blob = new Blob(chunks.current, { type: media.mimeType || 'audio/webm' });
@@ -267,6 +280,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       media.start();
       setRecording(true);
     } catch {
+      stream?.getTracks().forEach((track) => track.stop());
+      live.current = null;
       toast.error('Não foi possível usar o microfone.');
     }
   }

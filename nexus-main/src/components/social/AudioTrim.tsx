@@ -36,7 +36,7 @@ export const AudioTrim: FC<{ file: File; onCancel: () => void; onConfirm: (file:
   useEffect(() => {
     const objectUrl = URL.createObjectURL(file);
     setSrc(objectUrl);
-    const context = new AudioContext();
+    const context = new OfflineAudioContext(1, 1, 22050);
     let cancel = false;
     void file.arrayBuffer()
       .then((bytes) => context.decodeAudioData(bytes.slice(0)))
@@ -51,13 +51,15 @@ export const AudioTrim: FC<{ file: File; onCancel: () => void; onConfirm: (file:
       })
       .catch(() => {
         if (!cancel) setWaveError(true);
-      })
-      .finally(() => {
-        void context.close();
       });
     return () => {
       cancel = true;
-      audioRef.current?.pause();
+      const audio = audioRef.current;
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
       URL.revokeObjectURL(objectUrl);
     };
   }, [file]);
@@ -215,7 +217,7 @@ export const AudioTrim: FC<{ file: File; onCancel: () => void; onConfirm: (file:
         <audio
           ref={audioRef}
           src={src || undefined}
-          preload="auto"
+          preload="metadata"
           className="hidden"
           onLoadedMetadata={(event) => {
             const duration = event.currentTarget.duration;
@@ -254,7 +256,7 @@ export const AudioTrim: FC<{ file: File; onCancel: () => void; onConfirm: (file:
           </div>
           <div className="relative col-start-2 row-start-1 h-5">
             <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-gray-200" />
-            <div className="absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-[#F5D90A]" style={{ left: `${selectionLeft}%`, width: `${Math.max(0.6, ((progressEnd - start) / span) * 100)}%` }} />
+            {playing ? <div className="absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-[#6644e0]" style={{ left: `${selectionLeft}%`, width: `${Math.max(0.6, ((progressEnd - start) / span) * 100)}%` }} /> : null}
             <button type="button" data-edge="start" aria-label="Ajustar início" className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#6B33F6]" style={{ left: `${selectionLeft}%` }} onPointerDown={(event) => startDrag('start', event)} />
             <button type="button" data-edge="end" aria-label="Ajustar fim" className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#6B33F6]" style={{ left: `${Math.min(100, selectionLeft + selectionWidth)}%` }} onPointerDown={(event) => startDrag('end', event)} />
           </div>

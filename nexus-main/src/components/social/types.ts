@@ -25,6 +25,8 @@ export type SocialComment = {
   likes: number;
   liked: boolean;
   media?: CommentMedia | CommentMedia[];
+  replyTo?: string;
+  createdAt?: string;
 };
 
 export type PollOption = {

@@ -55,7 +55,7 @@ export const PostCard: FC<{
   onToggleSave?: () => void;
   onShare: () => void;
   onToggleComments: () => void;
-  onAddComment: () => void;
+  onAddComment: (replyTo?: string) => void;
   onLikeComment: (commentId: string) => void;
   onVote: (optionId: string) => void;
   onDelete?: () => void;

@@ -40,6 +40,7 @@ type Comment = {
   likes: number;
   likedBy: string[];
   media?: { kind: 'gif' | 'sticker' | 'image' | 'video' | 'audio' | 'document'; url: string; name?: string } | { kind: 'gif' | 'sticker' | 'image' | 'video' | 'audio' | 'document'; url: string; name?: string }[];
+  replyTo?: string;
   createdAt?: string;
 };
 
@@ -563,6 +564,8 @@ export function extraApi(): Connect.NextHandleFunction {
         likes: comment.likedBy?.length ?? comment.likes,
         liked: (comment.likedBy ?? []).includes(userId),
         media: comment.media,
+        replyTo: comment.replyTo,
+        createdAt: comment.createdAt,
       })),
       bannerTitle: post.bannerTitle,
       journalHref: post.journalHref,
@@ -933,7 +936,7 @@ export function extraApi(): Connect.NextHandleFunction {
 
       const commentMatch = /^\/api\/feed\/([^/]+)\/comments$/.exec(url);
       if (req.method === 'POST' && commentMatch) {
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as { body?: string; media?: unknown };
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { body?: string; media?: unknown; replyTo?: unknown };
         const text = String(body.body ?? '').trim();
         const media = cleanMediaList(body.media);
         if (!text && media.length === 0) return send(res, 400, { error: 'body' });
@@ -941,6 +944,12 @@ export function extraApi(): Connect.NextHandleFunction {
         const result = await applyFeed(res, (feed) => {
           const post = openPost(feed, commentMatch[1], user);
           if (!post) return { skip: true, missing: true, store: feed };
+          let replyTo = typeof body.replyTo === 'string' ? body.replyTo : '';
+          if (replyTo) {
+            const target = post.comments.find((item) => item.id === replyTo);
+            if (!target) replyTo = '';
+            else if (target.replyTo) replyTo = target.replyTo;
+          }
           post.comments.push({
             id: `c-${Date.now()}`,
             author: user.name,
@@ -951,6 +960,7 @@ export function extraApi(): Connect.NextHandleFunction {
             likes: 0,
             likedBy: [],
             media,
+            replyTo: replyTo || undefined,
             createdAt: new Date().toISOString(),
           });
           post.updatedAt = new Date().toISOString();
@@ -990,7 +1000,7 @@ export function extraApi(): Connect.NextHandleFunction {
           if (!comment) return { skip: true, missing: true, store: feed };
           const allowed = comment.authorId === user.id || post.authorId === user.id || isLeader(user);
           if (!allowed) return { skip: true, forbidden: true, store: feed };
-          post.comments = post.comments.filter((item) => item.id !== comment.id);
+          post.comments = post.comments.filter((item) => item.id !== comment.id && item.replyTo !== comment.id);
           post.updatedAt = new Date().toISOString();
           return { store: feed, post };
         });

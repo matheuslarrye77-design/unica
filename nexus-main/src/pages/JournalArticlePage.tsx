@@ -1,12 +1,14 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { JournalEditor } from '@/components/journal/JournalEditor';
 import { JournalBadge, JournalRichText } from '@/components/journal/JournalVisual';
+import { CommentThread, ReplyChip, commentClock, type ThreadComment } from '@/components/social/CommentThread';
 import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { ZoomImage } from '@/components/social/PhotoGallery';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { useJournalArticles, useJournalSaved } from '@/components/journal/useJournal';
 import {
   addJournalComment,
+  type JournalComment,
   type JournalCommentMedia,
   archiveJournalArticle,
   deleteJournalComment,
@@ -54,25 +56,20 @@ const JournalAudio: FC<{ url: string; start?: number; duration?: number }> = ({ 
   return <audio ref={ref} controls src={url} preload="metadata" className="w-full" />;
 };
 
-function CommentPieces({ media }: { media?: JournalCommentMedia[] }) {
-  if (!media?.length) return null;
-  return (
-    <div className="mt-2 flex flex-col gap-2">
-      {media.map((item, index) => {
-        if (item.kind === 'image' || item.kind === 'gif' || item.kind === 'sticker') {
-          return <img key={`${item.url}-${index}`} src={item.url} alt="" className={item.kind === 'sticker' ? 'h-24 w-24 object-contain' : 'max-h-52 w-fit rounded-xl object-cover'} />;
-        }
-        if (item.kind === 'video') return <video key={`${item.url}-${index}`} src={item.url} controls className="max-h-52 w-full rounded-xl" />;
-        if (item.kind === 'audio') return <audio key={`${item.url}-${index}`} src={item.url} controls className="w-full" />;
-        return (
-          <a key={`${item.url}-${index}`} href={item.url} download={item.name} className="inline-flex w-fit items-center gap-2 rounded-xl bg-[#F6F3FF] px-3 py-2 text-sm font-medium text-[#4f33b8]">
-            <FileText className="h-4 w-4" />
-            {item.name || 'Arquivo'}
-          </a>
-        );
-      })}
-    </div>
-  );
+function journalThreads(comments: JournalComment[], name: string, canManage: boolean): ThreadComment[] {
+  const row = (item: JournalComment, replies: ThreadComment[]): ThreadComment => ({
+    id: item.id,
+    author: item.author,
+    body: item.text,
+    ...commentClock('', item.date),
+    likes: item.likes ?? 0,
+    liked: (item.likedBy ?? []).includes(name),
+    media: item.media,
+    canDelete: item.author === name || canManage,
+    saveStickers: false,
+    replies,
+  });
+  return comments.filter((item) => !item.replyTo).map((item) => row(item, comments.filter((entry) => entry.replyTo === item.id).map((entry) => row(entry, []))));
 }
 
 function commentTool(on: boolean) {
@@ -84,9 +81,10 @@ const CommentComposer: FC<{
   placeholder: string;
   label: string;
   autoFocus?: boolean;
+  hold?: boolean;
   onChange: (value: string) => void;
   onSend: (text: string, media: JournalCommentMedia[]) => void;
-}> = ({ value, placeholder, label, autoFocus, onChange, onSend }) => {
+}> = ({ value, placeholder, label, autoFocus, hold, onChange, onSend }) => {
   const [media, setMedia] = useState<JournalCommentMedia[]>([]);
   const [recording, setRecording] = useState(false);
   const [crops, setCrops] = useState<File[]>([]);
@@ -94,8 +92,18 @@ const CommentComposer: FC<{
   const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
+  const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
   const busy = media.some((item) => item.url.startsWith('blob:'));
+  useEffect(() => () => {
+    const rec = recorder.current;
+    if (rec && rec.state !== 'inactive') {
+      rec.onstop = null;
+      rec.ondataavailable = null;
+      try { rec.stop(); } catch { /* a gravação já tinha parado */ }
+    }
+    live.current?.getTracks().forEach((track) => track.stop());
+  }, []);
 
   async function addFile(file: File) {
     if (media.length >= 8) {
@@ -120,14 +128,17 @@ const CommentComposer: FC<{
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) return;
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      live.current = stream;
       const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
       const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
       chunks.current = [];
       rec.ondataavailable = (event) => { if (event.data.size > 0) chunks.current.push(event.data); };
       rec.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
+        stream?.getTracks().forEach((track) => track.stop());
+        live.current = null;
         setRecording(false);
         recorder.current = null;
         const blob = new Blob(chunks.current, { type: rec.mimeType || 'audio/webm' });
@@ -138,6 +149,8 @@ const CommentComposer: FC<{
       rec.start();
       setRecording(true);
     } catch {
+      stream?.getTracks().forEach((track) => track.stop());
+      live.current = null;
       setRecording(false);
       toast.error('Não foi possível gravar o áudio.');
     }
@@ -183,7 +196,7 @@ const CommentComposer: FC<{
         <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />
         <textarea value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} rows={1} className="max-h-28 min-h-[38px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]" />
         <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}><Mic className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-        <button type="button" aria-label={label} disabled={busy || (!value.trim() && media.length === 0)} onClick={() => { onSend(value, media); setMedia([]); }} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
+        <button type="button" aria-label={label} disabled={busy || hold || (!value.trim() && media.length === 0)} onClick={() => { onSend(value, media); setMedia([]); }} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
       </div>
       <ComposerExtras
         hideTrigger
@@ -211,9 +224,8 @@ export const JournalArticlePage: FC = () => {
   const savedIds = useJournalSaved();
   const article = articles.find((item) => item.id === id);
   const [comment, setComment] = useState('');
-  const [replyDraft, setReplyDraft] = useState('');
-  const [replyTo, setReplyTo] = useState<string | null>(null);
-  const [openReplies, setOpenReplies] = useState<Record<string, boolean>>({});
+  const [reply, setReply] = useState<{ id: string; name: string } | null>(null);
+  const [reveal, setReveal] = useState<{ id: string; tick: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const canManage = canManageJournal(currentUser);
@@ -229,16 +241,36 @@ export const JournalArticlePage: FC = () => {
 
   const reacted = article.reactedBy.includes(currentUser.name);
 
-  function sendComment(text: string, parentId?: string, media?: JournalCommentMedia[]) {
+  function sendComment(text: string, media?: JournalCommentMedia[]) {
     if (!article || (!text.trim() && !(media && media.length))) return;
+    const parentId = reply?.id;
+    const first = reply?.name.split(' ')[0];
+    if (parentId && first && text.trim() === `@${first}` && !(media && media.length)) return;
     addJournalComment(article.id, currentUser.name, text, parentId, media);
-    if (parentId) {
-      setReplyDraft('');
-      setReplyTo(null);
-      setOpenReplies((current) => ({ ...current, [parentId]: true }));
-    } else {
-      setComment('');
+    if (parentId) setReveal({ id: parentId, tick: Date.now() });
+    setComment('');
+    setReply(null);
+  }
+
+  function startReply(rootId: string, name: string) {
+    const first = name.split(' ')[0] || name;
+    setReply({ id: rootId, name });
+    setComment(`@${first} `);
+    window.setTimeout(() => {
+      const field = document.querySelector('#comentarios-noticia textarea');
+      if (!(field instanceof HTMLTextAreaElement)) return;
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+      field.scrollIntoView({ block: 'nearest' });
+    }, 30);
+  }
+
+  function cancelReply() {
+    if (reply) {
+      const prefix = `@${reply.name.split(' ')[0] || reply.name}`;
+      setComment((current) => (current.startsWith(`${prefix} `) ? current.slice(prefix.length + 1) : current.trim() === prefix ? '' : current));
     }
+    setReply(null);
   }
 
   function pin() {
@@ -333,64 +365,15 @@ export const JournalArticlePage: FC = () => {
 
             <section id="comentarios-noticia" className="mt-[30px] border-t border-[#E6E9F2] px-5 pt-6">
               <h2 className="mb-3.5 text-lg font-semibold">Comentários</h2>
-              {article.comments.filter((item) => !item.replyTo).map((item) => {
-                const replies = article.comments.filter((entry) => entry.replyTo === item.id);
-                const open = openReplies[item.id];
-                const liked = (item.likedBy ?? []).includes(currentUser.name);
-                return (
-                  <div key={item.id} className="py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="mb-1 text-[15px] font-medium">{item.author}</p>
-                        {item.text ? <p className="text-[15px] leading-6 whitespace-pre-wrap">{item.text}</p> : null}
-                        <CommentPieces media={item.media} />
-                        <button type="button" className="mt-1 text-xs font-semibold text-gray-500 hover:text-[#6D32F5]" onClick={() => { setReplyTo(item.id); setReplyDraft(''); }}>Responder</button>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button type="button" aria-label={liked ? 'Descurtir comentário' : 'Curtir comentário'} aria-pressed={liked} onClick={() => toggleJournalCommentLike(article.id, item.id, currentUser.name)} className={cn('inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-[14px] bg-white px-2 text-gray-500 shadow-[0_4px_14px_rgba(60,40,140,0.12)]', liked && 'bg-[#6D32F5] text-white')}>
-                          <Heart className="h-4 w-4" fill={liked ? 'currentColor' : 'none'} />
-                          {(item.likes ?? 0) > 0 ? <span className="text-xs font-semibold">{item.likes}</span> : null}
-                        </button>
-                        {item.author === currentUser.name || canManage ? (
-                          <button type="button" aria-label="Excluir comentário" className="grid h-9 w-9 place-items-center rounded-[14px] bg-white text-gray-500 shadow-[0_4px_14px_rgba(60,40,140,0.12)] hover:text-[#D6334B]" onClick={() => { if (!window.confirm('Excluir este comentário?')) return; deleteJournalComment(article.id, item.id); }}><Trash2 className="h-4 w-4" /></button>
-                        ) : null}
-                      </div>
-                    </div>
-                    {replies.length ? (
-                      <button type="button" className="mt-2 text-xs font-semibold text-[#6D32F5]" onClick={() => setOpenReplies((current) => ({ ...current, [item.id]: !current[item.id] }))}>
-                        {open ? 'Ocultar respostas' : `Ver todas as respostas (${replies.length})`}
-                      </button>
-                    ) : null}
-                    {open ? replies.map((reply) => {
-                      const replyLiked = (reply.likedBy ?? []).includes(currentUser.name);
-                      return (
-                        <div key={reply.id} className="mt-2 ml-8 flex items-start justify-between gap-3">
-                          <div>
-                            <p className="mb-1 text-[14px] font-medium">{reply.author}</p>
-                            {reply.text ? <p className="text-[14px] leading-6 whitespace-pre-wrap">{reply.text}</p> : null}
-                            <CommentPieces media={reply.media} />
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <button type="button" aria-label={replyLiked ? 'Descurtir resposta' : 'Curtir resposta'} aria-pressed={replyLiked} onClick={() => toggleJournalCommentLike(article.id, reply.id, currentUser.name)} className={cn('inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-[14px] bg-white px-2 text-gray-500 shadow-[0_4px_14px_rgba(60,40,140,0.12)]', replyLiked && 'bg-[#6D32F5] text-white')}>
-                              <Heart className="h-4 w-4" fill={replyLiked ? 'currentColor' : 'none'} />
-                              {(reply.likes ?? 0) > 0 ? <span className="text-xs font-semibold">{reply.likes}</span> : null}
-                            </button>
-                            {reply.author === currentUser.name || canManage ? (
-                              <button type="button" aria-label="Excluir resposta" className="grid h-9 w-9 place-items-center rounded-[14px] bg-white text-gray-500 shadow-[0_4px_14px_rgba(60,40,140,0.12)] hover:text-[#D6334B]" onClick={() => { if (!window.confirm('Excluir este comentário?')) return; deleteJournalComment(article.id, reply.id); }}><Trash2 className="h-4 w-4" /></button>
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    }) : null}
-                    {replyTo === item.id ? (
-                      <div className="ml-8">
-                        <CommentComposer autoFocus value={replyDraft} placeholder={`Responder ${item.author}...`} label="Enviar resposta" onChange={setReplyDraft} onSend={(text, media) => sendComment(text, item.id, media)} />
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-              <CommentComposer value={comment} placeholder="Escreva um comentário..." label="Enviar comentário" onChange={setComment} onSend={(text, media) => sendComment(text, undefined, media)} />
+              <CommentThread
+                comments={journalThreads(article.comments, currentUser.name, canManage)}
+                reveal={reveal}
+                onLike={(id) => toggleJournalCommentLike(article.id, id, currentUser.name)}
+                onDelete={(id) => { if (!window.confirm('Excluir este comentário?')) return; deleteJournalComment(article.id, id); }}
+                onReply={startReply}
+              />
+              {reply ? <ReplyChip name={reply.name} onCancel={cancelReply} /> : null}
+              <CommentComposer value={comment} placeholder="Escreva um comentário…" label="Enviar comentário" hold={Boolean(reply && comment.trim() === `@${reply.name.split(' ')[0] || reply.name}`)} onChange={setComment} onSend={(text, media) => sendComment(text, media)} />
             </section>
           </div>
         </article>

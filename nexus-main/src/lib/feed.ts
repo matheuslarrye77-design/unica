@@ -137,8 +137,8 @@ export function shareFeedPost(id: string) {
   return request<{ post: SocialPost }>(`/api/feed/${id}/share`, { method: 'POST' });
 }
 
-export function commentFeedPost(id: string, body: string, media?: SocialPost['comments'][number]['media']) {
-  return request<{ post: SocialPost }>(`/api/feed/${id}/comments`, { method: 'POST', body: JSON.stringify({ body, media }) });
+export function commentFeedPost(id: string, body: string, media?: SocialPost['comments'][number]['media'], replyTo?: string) {
+  return request<{ post: SocialPost }>(`/api/feed/${id}/comments`, { method: 'POST', body: JSON.stringify({ body, media, replyTo }) });
 }
 
 export function likeFeedComment(postId: string, commentId: string) {

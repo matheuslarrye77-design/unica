@@ -201,7 +201,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
             setOpenCard(open ? cardKey : null);
             if (open) window.setTimeout(() => document.getElementById(`comentario-${cardKey}`)?.focus(), 0);
           }}
-          onAddComment={() => {
+          onAddComment={(replyTo) => {
             const text = (drafts[post.id] ?? '').trim();
             const media = commentMedia[post.id] ?? [];
             if (media.some((item) => item.url.startsWith('blob:'))) {
@@ -209,7 +209,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
               return;
             }
             if (!text && media.length === 0) return;
-            void commentFeedPost(post.id, text, media).then((result) => {
+            void commentFeedPost(post.id, text, media, replyTo).then((result) => {
               holdFeed();
               replace({ ...result.post, commentsOpen: true });
               setDrafts((current) => ({ ...current, [post.id]: '' }));

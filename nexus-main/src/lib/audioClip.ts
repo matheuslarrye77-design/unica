@@ -118,9 +118,8 @@ export function wavDuration(bytes: Uint8Array) {
 
 export async function clipToWavFile(sourceName: string, buffer: AudioBuffer, start: number, duration: number) {
   const clip = clampClip(buffer.duration, duration, start);
-  const context = new AudioContext();
-  try {
-    const rate = buffer.sampleRate;
+  const context = new OfflineAudioContext(1, 1, 22050);
+  const rate = buffer.sampleRate;
     const from = Math.max(0, Math.floor(clip.start * rate));
     const frames = Math.max(1, Math.min(buffer.length - from, Math.round(clip.duration * rate)));
     const sliced = context.createBuffer(buffer.numberOfChannels, frames, rate);
@@ -133,8 +132,5 @@ export async function clipToWavFile(sourceName: string, buffer: AudioBuffer, sta
     const wav = encodeWavChannels(channels, rate);
     if (Math.abs(wavDuration(wav) - actual) > 0.08) throw new Error('clip');
     const base = sourceName.replace(/\.[^.]+$/, '') || 'audio';
-    return { file: new File([wav], `${base}.wav`, { type: 'audio/wav' }), duration: actual };
-  } finally {
-    await context.close();
-  }
+  return { file: new File([wav], `${base}.wav`, { type: 'audio/wav' }), duration: actual };
 }

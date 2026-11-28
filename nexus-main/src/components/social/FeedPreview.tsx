@@ -74,13 +74,13 @@ export const FeedPreview: FC = () => {
           onLike={() => patch(post.id, (item) => ({ ...item, liked: !item.liked, likes: item.likes + (item.liked ? -1 : 1) }))}
           onShare={() => toast('Prévia: esta publicação não entra no mural.')}
           onToggleComments={() => setPosts((current) => current.map((item) => ({ ...item, commentsOpen: item.id === post.id ? !post.commentsOpen : false })))}
-          onAddComment={() => {
+          onAddComment={(replyTo) => {
             const text = (drafts[post.id] ?? '').trim();
             if (!text) return;
             patch(post.id, (item) => ({
               ...item,
               commentsOpen: true,
-              comments: [...item.comments, { id: `previa-${Date.now()}`, author: 'Você', avatar: avatar('Matheus'), body: text, time: 'agora', likes: 0, liked: false }],
+              comments: [...item.comments, { id: `previa-${Date.now()}`, author: 'Você', avatar: avatar('Matheus'), body: text, time: 'agora', likes: 0, liked: false, replyTo }],
             }));
             setDrafts((current) => ({ ...current, [post.id]: '' }));
           }}
