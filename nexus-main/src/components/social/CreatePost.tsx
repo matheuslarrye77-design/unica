@@ -649,33 +649,33 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         <input ref={videoRef} type="file" accept="video/*" multiple className="hidden" onChange={readVideo} />
         <input ref={audioRef} type="file" accept="audio/*" multiple className="hidden" onChange={readAudio} />
         <input ref={fileRef} type="file" multiple className="hidden" onChange={readFile} />
-        <button type="button" data-composer-tool aria-label={feeling ? `Humor: ${feeling.label}` : 'Emojis, humor, GIFs e figurinhas'} aria-expanded={menu === 'face'} title={feeling ? feeling.label : 'Emojis, humor, GIFs e figurinhas'} onClick={(event) => toggleMenu('face', event)} className={`relative grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] transition hover:-translate-y-px hover:bg-[#f6f3ff] ${menu === 'face' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
+        <button type="button" data-composer-tool aria-label={feeling ? `Humor: ${feeling.label}` : 'Emojis, humor, GIFs e figurinhas'} aria-expanded={menu === 'face'} title={feeling ? feeling.label : 'Emojis, humor, GIFs e figurinhas'} onClick={(event) => toggleMenu('face', event)} className={`composer-btn composer-round relative grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] ${menu === 'face' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
           <Smile className="h-[19px] w-[19px]" />
           {feeling ? <span className="absolute -bottom-0.5 -right-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-white shadow-[2px_2px_5px_#d8d2ee,0_0_0_1px_#e8e4f4]"><Emoji emoji={feeling.emoji} className="h-3.5 w-3.5" /></span> : null}
         </button>
-        <button type="button" data-composer-tool aria-label={audience === 'management' ? 'Só gestão' : 'Todos'} aria-pressed={audience === 'management'} aria-expanded={menu === 'lock'} title={audience === 'management' ? 'Só gestão' : 'Todos'} onClick={(event) => toggleMenu('lock', event)} className={`inline-flex h-[42px] shrink-0 items-center gap-2 rounded-full px-4 pl-[13px] text-[13px] font-semibold transition hover:-translate-y-px ${audience === 'management' ? 'bg-[#fff7e8] text-[#8a5a00] shadow-[0_0_0_1.5px_#f2c77a]' : menu === 'lock' ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
+        <button type="button" data-composer-tool aria-label={audience === 'management' ? 'Só gestão' : 'Todos'} aria-pressed={audience === 'management'} aria-expanded={menu === 'lock'} title={audience === 'management' ? 'Só gestão' : 'Todos'} onClick={(event) => toggleMenu('lock', event)} className={`composer-btn inline-flex h-[42px] shrink-0 items-center gap-2 rounded-full px-4 pl-[13px] text-[13px] font-semibold ${audience === 'management' ? 'bg-[#fff7e8] text-[#8a5a00] shadow-[0_0_0_1.5px_#f2c77a]' : menu === 'lock' ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
           {audience === 'management' ? <Lock className="h-[17px] w-[17px] text-[#d98a14]" /> : <Users className="h-[17px] w-[17px] text-[#7c5cf5]" />}
           <span className="max-[560px]:hidden">{audience === 'management' ? 'Só gestão' : 'Todos'}</span>
         </button>
-        <button type="button" data-composer-tool aria-label="Adicionar conteúdo" aria-expanded={menu === 'add'} title="Adicionar conteúdo" onClick={(event) => toggleMenu('add', event)} className={`grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] transition hover:-translate-y-px hover:bg-[#f6f3ff] ${menu === 'add' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
+        <button type="button" data-composer-tool aria-label="Adicionar conteúdo" aria-expanded={menu === 'add'} title="Adicionar conteúdo" onClick={(event) => toggleMenu('add', event)} className={`composer-btn composer-round grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] ${menu === 'add' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
           <Plus className="h-[19px] w-[19px]" strokeWidth={2.2} />
         </button>
-        <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`ml-auto grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full transition ${recording ? 'bg-[#e5484d] text-white shadow-[0_8px_18px_-8px_rgba(229,72,77,.8)] hover:bg-[#cf3a3f]' : 'bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:-translate-y-px hover:bg-[#f6f3ff]'}`}>
+        <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`composer-btn composer-round ml-auto grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full ${recording ? 'bg-[#e5484d] text-white shadow-[0_8px_18px_-8px_rgba(229,72,77,.8)] hover:bg-[#cf3a3f]' : 'bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff]'}`}>
           <Mic className="h-[19px] w-[19px]" />
         </button>
-        <button type="submit" aria-label="Publicar" title="Publicar" aria-busy={sending} disabled={!ready} className="grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] transition hover:-translate-y-px hover:bg-[#4f33b8] disabled:translate-y-0 disabled:cursor-default disabled:bg-[#d9ccff] disabled:shadow-none">
+        <button type="submit" aria-label="Publicar" title="Publicar" aria-busy={sending} disabled={!ready} className="composer-btn grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8] disabled:cursor-default disabled:bg-[#d9ccff] disabled:shadow-none">
           {sending ? <Loader2 className="h-[19px] w-[19px] animate-spin" /> : <Send className="h-[19px] w-[19px]" />}
         </button>
       </div>
         </div>
       </div>
       {menu && anchor ? createPortal(
-          <div data-composer-menu className="fixed z-[80] overflow-auto rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight }}>
+          <div data-composer-menu className="composer-pop fixed z-[80] overflow-auto rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight }}>
             {menu === 'face' ? (
               <div>
                 <div role="tablist" aria-label="Conteúdo da publicação" className="mb-3 flex gap-1.5">
                   {([['emoji', 'Emojis'], ['mood', 'Humor'], ['gif', 'GIFs'], ['sticker', 'Figurinhas']] as const).map(([id, label]) => (
-                    <button key={id} type="button" role="tab" aria-selected={faceTab === id} className={`h-[34px] min-w-0 flex-1 overflow-hidden rounded-full px-1.5 text-[12.5px] font-semibold whitespace-nowrap transition ${faceTab === id ? 'bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,.7)]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`} onClick={() => setFaceTab(id)}>{label}</button>
+                    <button key={id} type="button" role="tab" aria-selected={faceTab === id} className={`composer-tab h-[34px] min-w-0 overflow-hidden rounded-full px-1.5 text-[12.5px] font-semibold whitespace-nowrap ${faceTab === id ? 'bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,.7)]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`} onClick={() => setFaceTab(id)}>{label}</button>
                   ))}
                 </div>
                 {faceTab === 'emoji' ? <ComposerExtras embedded="emoji" onEmoji={insertEmoji} /> : null}
@@ -685,7 +685,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
                   <div>
                     <div role="listbox" aria-label="Humor" className="flex flex-col gap-2">
                       {MOODS.map((mood) => (
-                        <button key={mood.id} type="button" role="option" aria-selected={moodId === mood.id} onClick={() => setMoodId(mood.id)} className={`flex h-10 w-full items-center gap-2.5 rounded-full bg-white px-3.5 text-left text-[13px] font-semibold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${moodId === mood.id ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'text-[#4a4560] hover:-translate-y-0.5 hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
+                        <button key={mood.id} type="button" role="option" aria-selected={moodId === mood.id} onClick={() => setMoodId(mood.id)} className={`composer-mood flex h-10 w-full items-center gap-2.5 rounded-full bg-white px-3.5 text-left text-[13px] font-semibold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${moodId === mood.id ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
                           <Emoji emoji={mood.emoji} className="h-[18px] w-[18px]" />
                           {mood.label}
                         </button>
@@ -712,11 +712,11 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
             ) : null}
             {menu === 'lock' ? (
               <div role="menu" aria-label="Visibilidade da publicação" className="flex flex-col gap-[7px]">
-                <button type="button" role="menuitemradio" aria-checked={audience === 'team'} onClick={() => { setAudience('team'); setMenu(null); }} className={`flex min-h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 py-1.5 text-left text-[13.5px] font-semibold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${audience === 'team' ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
+                <button type="button" role="menuitemradio" aria-checked={audience === 'team'} onClick={() => { setAudience('team'); setMenu(null); }} className={`composer-choice flex min-h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 py-1.5 text-left text-[13.5px] font-semibold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${audience === 'team' ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
                   <Users className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />
                   <span>Todos<small className="mt-px block text-[11px] font-medium text-[#8a85a0]">Toda a equipe vê</small></span>
                 </button>
-                <button type="button" role="menuitemradio" aria-checked={audience === 'management'} onClick={() => { setAudience('management'); setMenu(null); }} className={`flex min-h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 py-1.5 text-left text-[13.5px] font-semibold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${audience === 'management' ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
+                <button type="button" role="menuitemradio" aria-checked={audience === 'management'} onClick={() => { setAudience('management'); setMenu(null); }} className={`composer-choice flex min-h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 py-1.5 text-left text-[13.5px] font-semibold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${audience === 'management' ? 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
                   <Lock className="h-[18px] w-[18px] shrink-0 text-[#d98a14]" />
                   <span>Só gestão<small className="mt-px block text-[11px] font-medium text-[#8a85a0]">Apenas a gestão vê</small></span>
                 </button>
@@ -735,8 +735,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         document.body,
       ) : null}
       {pollDraft ? createPortal(
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-[rgba(31,27,46,.4)] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setPollDraft(null); }}>
-          <form onSubmit={savePoll} className="max-h-[calc(100vh-32px)] w-[min(440px,100%)] overflow-y-auto rounded-[22px] bg-white px-[26px] pt-6 pb-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,.45)] [scrollbar-width:none]" autoComplete="off">
+        <div className="composer-shade fixed inset-0 z-[80] grid place-items-center bg-[rgba(31,27,46,.4)] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setPollDraft(null); }}>
+          <form onSubmit={savePoll} className="composer-sheet max-h-[calc(100vh-32px)] w-[min(440px,100%)] overflow-y-auto rounded-[22px] bg-white px-[26px] pt-6 pb-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,.45)] [scrollbar-width:none]" autoComplete="off">
             <div className="mb-5 flex items-center justify-between">
               <h2 className="flex items-center gap-2.5 text-[18px] font-bold text-[#1f1b2e]"><ListChecks className="h-5 w-5 text-[#6644e0]" />Nova enquete</h2>
               <button type="button" aria-label="Fechar" onClick={() => setPollDraft(null)} className="grid h-[30px] w-[30px] place-items-center rounded-full text-[18px] text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
@@ -775,7 +775,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 };
 
 const MenuAction: FC<{ icon: FC<{ className?: string }>; label: string; onClick: () => void }> = ({ icon: Icon, label, onClick }) => (
-  <button type="button" role="menuitem" onClick={onClick} className="flex h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:translate-x-0.5 hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
+  <button type="button" role="menuitem" onClick={onClick} className="composer-choice flex h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
     <Icon className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />
     {label}
   </button>
