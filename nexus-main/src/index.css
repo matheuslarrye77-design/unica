@@ -357,6 +357,54 @@ button.choice-chip[aria-pressed="true"] {
 button.choice-chip:focus-visible {
   box-shadow: 0 0 0 2px #fff, 0 0 0 4px #9b82ff;
 }
+.activity-field {
+  display: block;
+  width: 100%;
+  background: #f6f5fa;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  padding: 0 14px;
+  font-size: 14px;
+  outline: 0;
+  color: #1f1b2e;
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.activity-field:focus,
+.activity-field:focus-within {
+  background: #fff;
+  border-color: #9b82ff;
+  box-shadow: 0 8px 22px -12px rgba(102, 68, 224, .45);
+}
+.activity-field::placeholder { color: #b4b0c6; }
+textarea.activity-title,
+textarea.activity-desc {
+  resize: none;
+  line-height: 1.45;
+  scrollbar-width: none;
+  transition: height .32s cubic-bezier(.3, 1, .4, 1), background .15s, border-color .15s, box-shadow .15s;
+}
+textarea.activity-title { height: 44px; min-height: 44px; padding: 10px 14px; }
+textarea.activity-title:focus,
+textarea.activity-title.is-open { height: 104px; }
+textarea.activity-desc { height: 52px; min-height: 52px; padding: 12px 14px; }
+textarea.activity-desc:focus,
+textarea.activity-desc.is-open { height: 150px; }
+textarea.activity-title::-webkit-scrollbar,
+textarea.activity-desc::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.activity-sheet { scrollbar-width: thin; scrollbar-color: #d9ccff transparent; }
+.activity-sheet::-webkit-scrollbar { width: 8px; }
+.activity-sheet::-webkit-scrollbar-thumb { background: #d9ccff; border-radius: 8px; }
+.activity-sheet::-webkit-scrollbar-thumb:hover { background: #9b82ff; }
+.activity-sheet::-webkit-scrollbar-track { background: transparent; }
+.activity-sheet::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.activity-mission {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows .35s cubic-bezier(.3, 1, .4, 1), opacity .25s;
+}
+.activity-mission.open { grid-template-rows: 1fr; opacity: 1; }
+.activity-mission > div { min-height: 0; overflow: hidden; }
 textarea.grow-note {
   field-sizing: fixed;
   height: 84px;
@@ -510,6 +558,9 @@ textarea.grow-note.caption:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) {
   button.choice-chip,
+  textarea.activity-title,
+  textarea.activity-desc,
+  .activity-mission,
   textarea.grow-note,
   .grow-desc,
   .journal-title,
