@@ -12,7 +12,7 @@ export const ZoomImage: FC<{ src: string; alt?: string; className?: string }> = 
   }, [open]);
   return (
     <>
-      <button type="button" className="block max-w-full text-left" aria-label={`Ampliar ${alt || 'imagem'}`} onClick={() => setOpen(true)}>
+      <button type="button" className="block w-full min-w-0 max-w-full text-left" aria-label={`Ampliar ${alt || 'imagem'}`} onClick={() => setOpen(true)}>
         <img src={src} alt={alt} className={className} />
       </button>
       {open ? (
@@ -27,14 +27,13 @@ export const ZoomImage: FC<{ src: string; alt?: string; className?: string }> = 
 export const PhotoGallery: FC<{ images: string[] }> = ({ images }) => {
   const [open, setOpen] = useState<number | null>(null);
   if (images.length === 0) return null;
-  const grid = images.length === 1 ? 'grid-cols-1' : 'grid-cols-2';
 
   return (
     <>
-      <div className={`mt-3 grid gap-1 overflow-hidden rounded-[12px] ${grid}`}>
+      <div className={`mt-3 grid gap-1 ${images.length === 1 ? 'grid-cols-1' : 'grid-cols-2 overflow-hidden rounded-[12px]'}`}>
         {images.map((src, index) => (
-          <button key={`${src}-${index}`} type="button" aria-label="Ampliar imagem" className={`relative w-full overflow-hidden bg-[#F6F4FC] ${images.length === 1 ? '' : 'h-40'}`} onClick={() => setOpen(index)}>
-            <img src={src} alt="" className={images.length === 1 ? 'h-auto max-h-[420px] w-full object-contain' : 'h-full w-full object-cover'} />
+          <button key={`${src}-${index}`} type="button" aria-label="Ampliar imagem" className={images.length === 1 ? 'block w-full' : 'relative h-40 w-full overflow-hidden bg-[#F6F4FC]'} onClick={() => setOpen(index)}>
+            <img src={src} alt="" className={images.length === 1 ? 'block h-auto w-full min-w-0 rounded-[12px]' : 'h-full w-full object-cover'} />
           </button>
         ))}
       </div>

@@ -88,4 +88,6 @@ export type SocialPost = {
   eventWhere?: string;
   audience?: 'team' | 'management';
   mood?: string;
+  moodAudience?: 'team' | 'management' | 'self';
+  shareMood?: boolean;
 };

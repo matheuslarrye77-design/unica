@@ -117,7 +117,7 @@ export function createFeedPost(body: { body: string; image?: string; images?: st
   return request<{ post: SocialPost }>('/api/feed', { method: 'POST', body: JSON.stringify(body) });
 }
 
-export function updateFeedPost(id: string, body: { body?: string; bannerTitle?: string; images?: string[]; image?: string; blocks?: SocialPost['blocks'] }) {
+export function updateFeedPost(id: string, body: { body?: string; bannerTitle?: string; images?: string[]; image?: string; blocks?: SocialPost['blocks']; attachments?: SocialPost['attachments']; poll?: SocialPost['poll'] | null; pollMultiple?: boolean; pollShowVoters?: boolean; pollClosesAt?: string | null; audience?: 'team' | 'management'; mood?: string | null; moodAudience?: 'team' | 'management' | 'self'; shareMood?: boolean }) {
   return request<{ post: SocialPost }>(`/api/feed/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
 }
 

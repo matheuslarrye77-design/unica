@@ -238,6 +238,55 @@ function cleanBlocks(value: unknown): FeedPost['blocks'] {
   return blocks;
 }
 
+function fileBlocks(blocks: FeedPost['blocks']) {
+  return (blocks ?? []).flatMap((block) => {
+    if (block.type !== 'video' && block.type !== 'audio' && block.type !== 'document') return [];
+    return [{ type: block.type, name: block.name, url: block.url, ...(block.start !== undefined ? { start: block.start, duration: block.duration } : {}) }];
+  });
+}
+
+function clearPostPoll(post: FeedPost) {
+  post.poll = undefined;
+  post.pollMultiple = undefined;
+  post.pollShowVoters = undefined;
+  post.pollClosesAt = undefined;
+  post.votes = {};
+  post.voteSets = {};
+}
+
+function applyPollUpdate(post: FeedPost, labels: string[], multiple: boolean, showVoters: boolean, closes?: string) {
+  const previous = post.poll ?? [];
+  const used = new Set<string>();
+  const poll = labels.map((label, index) => {
+    const match = previous.find((item) => !used.has(item.id) && item.label.toLowerCase() === label.toLowerCase());
+    if (match) used.add(match.id);
+    return { id: match?.id ?? `opt-${Date.now()}-${index + 1}`, label, votes: 0 };
+  });
+  const allowed = new Set(poll.map((item) => item.id));
+  const voteSets: Record<string, string[]> = {};
+  for (const [userId, picked] of Object.entries(post.voteSets ?? {})) {
+    let next = picked.filter((id) => allowed.has(id));
+    if (!multiple && next.length > 1) next = [next[next.length - 1]];
+    if (next.length) voteSets[userId] = next;
+  }
+  const votes: Record<string, string> = {};
+  for (const [userId, optionId] of Object.entries(post.votes ?? {})) {
+    if (allowed.has(optionId) && !voteSets[userId]) votes[userId] = optionId;
+  }
+  for (const option of poll) {
+    const counted = new Set<string>();
+    for (const [userId, picked] of Object.entries(voteSets)) if (picked.includes(option.id)) counted.add(userId);
+    for (const [userId, optionId] of Object.entries(votes)) if (optionId === option.id) counted.add(userId);
+    option.votes = counted.size;
+  }
+  post.poll = poll;
+  post.pollMultiple = multiple;
+  post.pollShowVoters = showVoters;
+  post.pollClosesAt = closes;
+  post.voteSets = voteSets;
+  post.votes = votes;
+}
+
 function cleanMedia(value: unknown): { kind: 'gif' | 'sticker' | 'image' | 'video' | 'audio' | 'document'; url: string; name?: string } | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const item = value as { kind?: string; url?: string; name?: string };
@@ -646,6 +695,8 @@ export function extraApi(): Connect.NextHandleFunction {
       createdAt: post.createdAt,
       audience: post.audience === 'management' ? 'management' : undefined,
       mood: canSeeMood(post, user) ? post.mood : undefined,
+      moodAudience: post.authorId === user.id ? post.moodAudience : undefined,
+      shareMood: post.authorId === user.id ? post.shareMood : undefined,
     };
   }
 
@@ -1103,25 +1154,64 @@ export function extraApi(): Connect.NextHandleFunction {
             if (written && !placed) next.unshift({ type: 'text', text: written });
             blocks = next;
           }
-          const text = written !== undefined && incoming === undefined && keepsLayout
-            ? written
-            : blocks?.length
-              ? blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n\n')
-              : written !== undefined ? written : post.body;
-          const images = blocks?.length
-            ? blocks.filter((block) => block.type === 'image').map((block) => block.url)
+          const pollValue = (body as { poll?: unknown }).poll;
+          const labels = Array.isArray(pollValue)
+            ? pollValue.map((item) => String((item as { label?: string })?.label ?? '').trim()).filter(Boolean).slice(0, 12)
+            : null;
+          if (labels && (labels.length < 2 || new Set(labels.map((label) => label.toLowerCase())).size !== labels.length)) {
+            return { skip: true, badBody: true, store: feed };
+          }
+          if (pollValue === null || (incoming && !incoming.some((block) => block.type === 'poll'))) clearPostPoll(post);
+          else if (labels && labels.length >= 2) {
+            const closesValue = (body as { pollClosesAt?: unknown }).pollClosesAt;
+            const closes = closesValue === null || closesValue === ''
+              ? undefined
+              : typeof closesValue === 'string' && Number.isFinite(Date.parse(closesValue))
+                ? closesValue
+                : post.pollClosesAt;
+            applyPollUpdate(post, labels, Boolean(body.pollMultiple), Boolean(body.pollShowVoters), closes);
+          }
+          const hasPoll = Boolean(post.poll?.length);
+          const joined = blocks?.length ? blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n\n') : '';
+          const question = hasPoll ? (written ?? post.body).trim() : '';
+          if (hasPoll && !question) return { skip: true, badBody: true, store: feed };
+          const text = hasPoll ? question : blocks?.length ? joined : written !== undefined ? written : post.body;
+          const images = incoming !== undefined
+            ? (blocks ?? []).filter((block) => block.type === 'image').map((block) => block.url)
             : body.images !== undefined || body.image !== undefined
               ? cleanImages(body.images ?? (body.image ? [body.image] : []))
               : (post.images ?? []);
+          const files = incoming !== undefined
+            ? fileBlocks(blocks)
+            : (post.attachments?.length ? post.attachments : post.attachment ? [post.attachment] : []);
           const bannerTitle = body.bannerTitle !== undefined ? String(body.bannerTitle ?? '').trim().slice(0, 180) : post.bannerTitle;
-          if (post.poll && written === '') return { skip: true, badBody: true, store: feed };
-          if (!text.trim() && images.length === 0 && !post.attachment && !post.attachments?.length && !post.poll && post.kind !== 'announcement') {
+          if (!String(text).trim() && images.length === 0 && files.length === 0 && !hasPoll && post.kind !== 'announcement') {
             return { skip: true, badBody: true, store: feed };
           }
-          post.body = written !== undefined ? text.trim() : (text || post.body);
+          post.body = text;
           post.images = images;
           post.image = images[0];
           post.blocks = blocks?.length ? blocks : undefined;
+          if (incoming !== undefined) {
+            post.attachments = files.length ? files : undefined;
+            post.attachment = files[0];
+          }
+          if (post.kind === 'text' || post.kind === 'image' || post.kind === 'poll') {
+            post.kind = hasPoll ? 'poll' : images.length ? 'image' : 'text';
+          }
+          if (body.audience === 'team' || body.audience === 'management') post.audience = cleanAudience(body.audience);
+          if ((body as { mood?: unknown }).mood === null) {
+            post.mood = undefined;
+            post.moodAudience = undefined;
+            post.shareMood = undefined;
+          } else if (typeof body.mood === 'string') {
+            const mood = cleanMood(body.mood);
+            post.mood = mood;
+            if (mood) {
+              post.moodAudience = cleanMoodAudience(body.moodAudience);
+              post.shareMood = body.shareMood !== false;
+            }
+          }
           post.bannerTitle = bannerTitle || undefined;
           post.updatedAt = new Date().toISOString();
           return { store: feed, post };

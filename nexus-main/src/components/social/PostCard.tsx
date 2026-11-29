@@ -12,6 +12,7 @@ import { EventPost } from './EventPost';
 import { PollPost } from './PollPost';
 import { PostActions } from './PostActions';
 import { RecognitionPost } from './RecognitionPost';
+import { CreatePost, type NewPostDraft } from './CreatePost';
 import type { CommentMedia, PostBlock, SocialPost } from './types';
 
 const AudioClip: FC<{ url: string; start: number; duration?: number }> = ({ url, start, duration }) => {
@@ -75,7 +76,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
     }
     flush();
     if (block.type === 'image') {
-      pieces.push(<ZoomImage key={`${postId}-imagem-${index}`} src={block.url} className="block h-auto max-h-[420px] w-full rounded-[12px] bg-[#F6F4FC] object-contain" />);
+      pieces.push(<ZoomImage key={`${postId}-imagem-${index}`} src={block.url} className="block h-auto w-full min-w-0 rounded-[12px]" />);
       return;
     }
     if (block.type === 'video') {
@@ -128,7 +129,7 @@ export const PostCard: FC<{
   onLikeComment: (commentId: string) => void;
   onVote: (optionId: string) => void;
   onDelete?: () => void;
-  onSaveEdit?: (draft: { body: string; bannerTitle?: string }) => void | Promise<void>;
+  onSaveEdit?: (draft: NewPostDraft) => void | Promise<void>;
   canDeleteComment?: (commentId: string) => boolean;
   onDeleteComment?: (commentId: string) => void;
   pendingMedia?: CommentMedia[];
@@ -154,9 +155,6 @@ export const PostCard: FC<{
   const recognition = post.kind === 'recognition';
   const area = [!recognition && kindLabel[post.kind] ? kindLabel[post.kind] : null, post.time].filter(Boolean).join(' · ');
   const [editing, setEditing] = useState(false);
-  const [editBody, setEditBody] = useState(post.body);
-  const [editTitle, setEditTitle] = useState(post.bannerTitle ?? '');
-  const [savingEdit, setSavingEdit] = useState(false);
 
   return (
       <article id={domId} className="unica-surface p-5">
@@ -202,11 +200,7 @@ export const PostCard: FC<{
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={onShare}>Compartilhar</DropdownMenuItem>
             {onSaveEdit && !repost ? (
-              <DropdownMenuItem onSelect={() => {
-                setEditBody(post.body);
-                setEditTitle(post.bannerTitle ?? '');
-                setEditing(true);
-              }}>
+              <DropdownMenuItem onSelect={() => setEditing(true)}>
                 Editar
               </DropdownMenuItem>
             ) : null}
@@ -226,32 +220,25 @@ export const PostCard: FC<{
       </header>
 
       {editing && onSaveEdit ? (
-        <form
-          className="mt-3 space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (savingEdit) return;
-            setSavingEdit(true);
-            void Promise.resolve(onSaveEdit({ body: editBody.trim(), bannerTitle: editTitle.trim() || undefined }))
-              .then(() => setEditing(false))
-              .finally(() => setSavingEdit(false));
+        <CreatePost
+          key={post.id}
+          revision={post}
+          onCancel={() => setEditing(false)}
+          onPublish={async (draft) => {
+            await onSaveEdit(draft);
+            setEditing(false);
           }}
-        >
-          <input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" placeholder="Título (opcional)" />
-          <textarea value={editBody} onChange={(event) => setEditBody(event.target.value)} className="min-h-[88px] w-full rounded-lg border bg-background px-3 py-2 text-sm" />
-          <div className="flex gap-2">
-            <button type="submit" disabled={savingEdit} className="rounded-lg bg-primary px-3 py-1.5 text-sm text-primary-foreground">{savingEdit ? 'Salvando...' : 'Salvar'}</button>
-            <button type="button" className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground" onClick={() => setEditing(false)}>Cancelar</button>
-          </div>
-        </form>
+        />
       ) : !composed && blocks.length > 0 ? (
         <PostFlow blocks={blocks} domId={domId} post={post} onVote={onVote} />
       ) : (
         <>
           {plain && post.body ? <div className="mt-3.5 ml-[62px] max-[520px]:ml-0"><ReadMore id={`${domId}-texto`} text={post.body} className="text-[14.5px] leading-relaxed text-[#3a3552]" /></div> : null}
-          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="mt-3 h-auto max-h-[420px] w-full rounded-[12px] bg-[#F6F4FC] object-contain" /> : null}
+          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="mt-3 h-auto w-full rounded-[12px]" /> : null}
         </>
       )}
+      {editing ? null : (
+      <>
       {decorations.length > 0 && !composed ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {decorations.map((block, index) => (
@@ -289,6 +276,8 @@ export const PostCard: FC<{
       {!inlinePoll && post.kind === 'poll' ? <PollPost post={post} onVote={onVote} expandId={`${domId}-enquete`} /> : null}
       {!inlinePoll && post.kind !== 'poll' && !composed && post.poll && post.poll.length > 0 ? <PollPost post={post} onVote={onVote} optionsOnly expandId={`${domId}-enquete`} /> : null}
       {post.kind === 'event' ? <EventPost post={post} expandId={`${domId}-evento`} /> : null}
+      </>
+      )}
 
       {repost ? (
         <Link to={`/publicacao/${post.id}`} className="mt-3 block text-sm font-medium text-primary">Ver publicação original</Link>
