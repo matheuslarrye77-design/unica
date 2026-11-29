@@ -168,25 +168,27 @@ function CommentBody({ text }: { text: string }) {
 
 function CommentMediaBlock({ media, saveStickers }: { media?: CommentMedia[]; saveStickers: boolean }) {
   if (!media?.length) return null;
-  const audios = media.filter((item) => item.kind === 'audio');
-  const rest = media.filter((item) => item.kind !== 'audio');
+  const files = media.filter((item) => item.kind === 'audio' || item.kind === 'document');
+  const visuals = media.filter((item) => item.kind !== 'audio' && item.kind !== 'document');
   return (
     <>
-      {audios.length ? (
+      {files.length ? (
         <div className="mt-1.5 flex flex-col gap-1.5">
-          {audios.map((item) => <CommentAudio key={item.url} url={item.url} />)}
+          {files.map((item) => item.kind === 'audio'
+            ? <CommentAudio key={item.url} url={item.url} />
+            : <a key={item.url} href={item.url} download={item.name} className="inline-flex w-fit max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm text-[#4a4560] shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{item.name || 'Arquivo'}</a>)}
         </div>
       ) : null}
-      {rest.length ? (
+      {visuals.length ? (
         <div className="mt-1.5 flex flex-wrap gap-2">
-          {rest.map((item) => (
+          {visuals.map((item) => (
             <div key={item.url} className="relative inline-block">
               {item.kind === 'video' ? (
                 <video src={item.url} controls className="max-h-48 max-w-full rounded-xl bg-black" />
-              ) : item.kind === 'document' ? (
-                <a href={item.url} download={item.name} className="inline-flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm text-[#4a4560] shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 text-[#6644e0]" />{item.name || 'Arquivo'}</a>
               ) : (
-                <ZoomImage src={item.url} alt={item.kind === 'gif' ? 'GIF' : item.kind === 'sticker' ? 'Figurinha' : 'Foto'} className={`${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-28 w-28'} rounded-xl bg-[#ece6ff] object-contain`} />
+                <span className={`inline-block overflow-hidden rounded-xl bg-[#ece6ff] ${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-28 w-28'}`}>
+                  <ZoomImage src={item.url} alt={item.kind === 'gif' ? 'GIF' : item.kind === 'sticker' ? 'Figurinha' : 'Foto'} className={`${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-28 w-28'} object-contain`} />
+                </span>
               )}
               {item.kind === 'sticker' && saveStickers ? <SaveSticker url={item.url} /> : null}
             </div>

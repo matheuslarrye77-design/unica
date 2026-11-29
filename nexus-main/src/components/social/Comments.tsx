@@ -1,4 +1,4 @@
-import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
+import { FileText, ImagePlay, Mic, Paperclip, Scissors, Send, Smile, Sticker, X } from 'lucide-react';
 import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent } from 'react';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './CommentThread';
 import { ComposerExtras } from './ComposerExtras';
@@ -21,7 +21,8 @@ export const Comments: FC<{
   onPasteFile?: (file: File) => void;
   onAudioFile?: (file: File) => void;
   onAddMedia?: (media: CommentMedia) => void;
-}> = ({ inputId, comments, draft, onDraft, onSubmit, onLike, canDelete, onDelete, pendingMedia = [], onMedia, onPasteFile, onAudioFile, onFile, onAddMedia }) => {
+  onCropImage?: (url: string) => void;
+}> = ({ inputId, comments, draft, onDraft, onSubmit, onLike, canDelete, onDelete, pendingMedia = [], onMedia, onPasteFile, onAudioFile, onFile, onAddMedia, onCropImage }) => {
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
@@ -147,15 +148,30 @@ export const Comments: FC<{
   return (
     <div className="mt-3 border-t border-border pt-3">
       <CommentThread comments={threads} reveal={reveal} onLike={onLike} onDelete={(id) => onDelete?.(id)} onReply={beginReply} />
-      <form onSubmit={submit} className="mt-2">
+      <form data-comment-chat onSubmit={submit} className="mt-2">
         {pendingMedia.length ? (
-          <div className="flex flex-wrap gap-2">
-            {pendingMedia.map((media) => (
-              <div key={media.url} className="relative inline-block">
-                {media.kind === 'video' ? <video src={media.url} className="h-16 rounded-xl" /> : media.kind === 'audio' ? <audio src={media.url} controls className="h-10" /> : media.kind === 'document' ? <span className="inline-flex items-center gap-1 rounded-xl bg-[#F5F7FC] px-2 py-1 text-xs"><FileText className="h-3.5 w-3.5" />{media.name || 'Arquivo'}</span> : <img src={media.url} alt="" className="h-16 w-16 rounded-xl object-cover" />}
-                <button type="button" aria-label="Remover anexo" className="absolute -right-1 -top-1 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
+          <div className="mb-2 flex flex-col gap-2">
+            {pendingMedia.some((item) => item.kind === 'audio' || item.kind === 'document') ? (
+              <div className="flex flex-col gap-1.5">
+                {pendingMedia.filter((item) => item.kind === 'audio' || item.kind === 'document').map((media) => (
+                  <div key={media.url} className="relative w-fit max-w-full">
+                    {media.kind === 'audio' ? <audio src={media.url} controls className="h-10 max-w-full" /> : <span className="inline-flex items-center gap-1 rounded-xl bg-[#F5F7FC] px-2 py-1 pr-7 text-xs"><FileText className="h-3.5 w-3.5" />{media.name || 'Arquivo'}</span>}
+                    <button type="button" aria-label="Remover anexo" className="absolute -right-1 -top-1 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
+                  </div>
+                ))}
               </div>
-            ))}
+            ) : null}
+            {pendingMedia.some((item) => item.kind !== 'audio' && item.kind !== 'document') ? (
+              <div className="flex flex-wrap gap-2">
+                {pendingMedia.filter((item) => item.kind !== 'audio' && item.kind !== 'document').map((media) => (
+                  <div key={media.url} className="relative inline-block">
+                    {media.kind === 'video' ? <video src={media.url} className="h-16 rounded-xl" /> : <img src={media.url} alt="" className={`${media.kind === 'image' ? 'h-16 w-16 object-cover' : 'h-16 w-16 bg-[#F5F1FF] object-contain'} rounded-xl`} />}
+                    {media.kind === 'image' ? <button type="button" aria-label="Cortar foto" className="absolute bottom-1 left-1 grid h-6 w-6 place-items-center rounded-full bg-white text-[#6644e0] shadow" onClick={() => onCropImage?.(media.url)}><Scissors className="h-3 w-3" /></button> : null}
+                    <button type="button" aria-label="Remover anexo" className="absolute -right-1 -top-1 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : null}
         {reply ? <ReplyChip name={reply.name} onCancel={cancelReply} /> : null}
@@ -163,10 +179,10 @@ export const Comments: FC<{
         <input type="file" multiple className="hidden" id={`${inputId}-arquivo`} accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.slice(0, 8).forEach((file) => onFile?.(file)); }} />
         <div className="flex items-center gap-1 rounded-full border-[1.5px] border-transparent bg-[#f6f5fa] py-[5px] pr-1.5 pl-1.5 transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]">
           <div className="flex shrink-0 items-center gap-0.5">
-            <button type="button" aria-label="Anexar arquivo" onClick={() => document.getElementById(`${inputId}-arquivo`)?.click()} className={commentTool(false)}><Paperclip className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-            <button type="button" aria-label="Emoji" aria-expanded={panel === 'emoji'} onClick={() => setPanel((current) => current === 'emoji' ? null : 'emoji')} className={commentTool(panel === 'emoji')}><Smile className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-            <button type="button" aria-label="Figurinha" aria-expanded={panel === 'sticker'} onClick={() => setPanel((current) => current === 'sticker' ? null : 'sticker')} className={commentTool(panel === 'sticker')}><Sticker className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-            <button type="button" aria-label="GIF ou imagem" aria-expanded={panel === 'gif'} onClick={() => setPanel((current) => current === 'gif' ? null : 'gif')} className={commentTool(panel === 'gif')}><ImagePlay className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+            <button type="button" data-comment-tool aria-label="Anexar arquivo" onClick={() => document.getElementById(`${inputId}-arquivo`)?.click()} className={commentTool(false)}><Paperclip className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+            <button type="button" data-comment-tool aria-label="Emoji" aria-expanded={panel === 'emoji'} onClick={() => setPanel((current) => current === 'emoji' ? null : 'emoji')} className={commentTool(panel === 'emoji')}><Smile className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+            <button type="button" data-comment-tool aria-label="Figurinha" aria-expanded={panel === 'sticker'} onClick={() => setPanel((current) => current === 'sticker' ? null : 'sticker')} className={commentTool(panel === 'sticker')}><Sticker className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+            <button type="button" data-comment-tool aria-label="GIF ou imagem" aria-expanded={panel === 'gif'} onClick={() => setPanel((current) => current === 'gif' ? null : 'gif')} className={commentTool(panel === 'gif')}><ImagePlay className="h-[19px] w-[19px]" strokeWidth={2} /></button>
           </div>
           <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />
           <textarea

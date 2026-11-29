@@ -30,7 +30,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const [feedError, setFeedError] = useState(false);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [sharePost, setSharePost] = useState<SocialPost | null>(null);
-  const [commentCrops, setCommentCrops] = useState<{ postId: string; file: File }[]>([]);
+  const [commentCrop, setCommentCrop] = useState<{ postId: string; url: string; file: File } | null>(null);
   const feedTicket = useRef(0);
   const feedWarned = useRef(false);
   const newsId = mode === 'mural' ? params.get('noticia') : null;
@@ -40,10 +40,6 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     : null;
 
   function stageCommentFile(postId: string, file: File, forced?: CommentMedia['kind']) {
-    if (!forced && file.type.startsWith('image/') && file.type !== 'image/gif') {
-      setCommentCrops((current) => [...current, { postId, file }].slice(0, 8));
-      return;
-    }
     const kind: CommentMedia['kind'] = forced ?? (file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : file.type.startsWith('image/') ? (file.type === 'image/gif' ? 'gif' : 'image') : 'document');
     const local = URL.createObjectURL(file);
     const placeholder: CommentMedia = { kind, url: local, name: file.name };
@@ -223,6 +219,13 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
           onAudioFile={(file) => stageCommentFile(post.id, file, 'audio')}
           onPasteFile={(file) => stageCommentFile(post.id, file)}
           onAddMedia={(media) => setCommentMedia((current) => ({ ...current, [post.id]: [...(current[post.id] ?? []), media].slice(0, 8) }))}
+          onCropImage={(url) => {
+            void fetch(url).then(async (response) => {
+              if (!response.ok) throw new Error('foto');
+              const blob = await response.blob();
+              setCommentCrop({ postId: post.id, url, file: new File([blob], 'foto.jpg', { type: blob.type || 'image/jpeg' }) });
+            }).catch(() => toast.error('Não foi possível abrir a foto.'));
+          }}
           onLikeComment={(commentId) => void likeFeedComment(post.id, commentId).then((result) => replace({ ...result.post, commentsOpen: true })).catch(() => toast.error('Não foi possível curtir o comentário.'))}
           onVote={(optionId) => void voteFeedPost(post.id, optionId).then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar o voto.'))}
           onDelete={!repost && canRemove(post) ? () => void removePost(post) : undefined}
@@ -284,14 +287,32 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
         onClose={() => setSharePost(null)}
         onShared={(id) => { void shareFeedPost(id).then((result) => replace(result.post)).catch(() => undefined); }}
       />
-      {commentCrops[0] ? (
+      {commentCrop ? (
         <ImageCrop
-          file={commentCrops[0].file}
-          onCancel={() => setCommentCrops((current) => current.slice(1))}
+          file={commentCrop.file}
+          onCancel={() => setCommentCrop(null)}
           onConfirm={(ready) => {
-            const postId = commentCrops[0]?.postId;
-            setCommentCrops((current) => current.slice(1));
-            if (postId) stageCommentFile(postId, ready, 'image');
+            const current = commentCrop;
+            setCommentCrop(null);
+            const local = URL.createObjectURL(ready);
+            setCommentMedia((media) => ({
+              ...media,
+              [current.postId]: (media[current.postId] ?? []).map((item) => item.url === current.url ? { ...item, url: local } : item),
+            }));
+            void uploadMedia(ready).then((uploaded) => {
+              URL.revokeObjectURL(local);
+              setCommentMedia((media) => ({
+                ...media,
+                [current.postId]: (media[current.postId] ?? []).map((item) => item.url === local ? { ...item, url: uploaded.url } : item),
+              }));
+            }).catch(() => {
+              URL.revokeObjectURL(local);
+              setCommentMedia((media) => ({
+                ...media,
+                [current.postId]: (media[current.postId] ?? []).map((item) => item.url === local ? { ...item, url: current.url } : item),
+              }));
+              toast.error('Não foi possível enviar a foto.');
+            });
           }}
         />
       ) : null}

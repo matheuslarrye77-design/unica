@@ -1,4 +1,4 @@
-import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Send, Smile, Users, Video, X } from 'lucide-react';
+import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Scissors, Send, Smile, Users, Video, X } from 'lucide-react';
 import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FC, type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -50,15 +50,15 @@ function clipboardFile(data: DataTransfer | null) {
 
 export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise<void>; journal?: JournalShare | null; onClearJournal?: () => void }> = ({ onPublish, journal, onClearJournal }) => {
   const [blocks, setBlocks] = useState<DraftBlock[]>([{ id: 'texto', type: 'text', text: '' }]);
-  const [videoPreview, setVideoPreview] = useState('');
   const [editing, setEditing] = useState<File | null>(null);
-  const [queue, setQueue] = useState<File[]>([]);
+  const [cropId, setCropId] = useState<string | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pollMultiple, setPollMultiple] = useState(false);
   const [pollCloses, setPollCloses] = useState('');
   const [recording, setRecording] = useState(false);
   const [recordedSeconds, setRecordedSeconds] = useState(0);
+  const [waveBars, setWaveBars] = useState(36);
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -95,12 +95,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const videoRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-
-  function openEditor(files: File[]) {
-    const [next, ...rest] = files;
-    setQueue(rest);
-    setEditing(next ?? null);
-  }
+  const formRef = useRef<HTMLFormElement>(null);
+  const waveRef = useRef<HTMLDivElement>(null);
 
   function placeImage(url: string, display?: 'sticker' | 'gif') {
     const imageId = `imagem-${Date.now()}`;
@@ -124,15 +120,12 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   }
 
   function addImages(files: File[]) {
-    const photos = files.filter((file) => file.type !== 'image/gif');
-    const gifs = files.filter((file) => file.type === 'image/gif');
     const count = blocks.filter((block) => block.type === 'image').length;
     if (count + files.length > 10) {
       toast.error('É possível enviar até 10 fotos.');
       return;
     }
-    gifs.forEach((file) => void uploadImage(file));
-    if (photos.length > 0) openEditor(photos);
+    files.forEach((file) => void uploadImage(file));
   }
 
   function readImage(event: ChangeEvent<HTMLInputElement>) {
@@ -154,11 +147,31 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   }
 
   async function confirmImage(file: File) {
+    const target = cropId;
     setEditing(null);
-    await uploadImage(file);
-    const [next, ...rest] = queue;
-    setQueue(rest);
-    setEditing(next ?? null);
+    setCropId(null);
+    try {
+      setProgress(0);
+      const uploaded = await uploadMedia(file, setProgress);
+      if (target) setBlocks((current) => current.map((block) => block.id === target && block.type === 'image' ? { ...block, url: uploaded.url } : block));
+      else placeImage(uploaded.url);
+    } catch {
+      toast.error('Não foi possível enviar a foto.');
+    } finally {
+      setProgress(null);
+    }
+  }
+
+  async function cropPlaced(id: string, url: string) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('foto');
+      const blob = await response.blob();
+      setCropId(id);
+      setEditing(new File([blob], 'foto.jpg', { type: blob.type || 'image/jpeg' }));
+    } catch {
+      toast.error('Não foi possível abrir a foto.');
+    }
   }
 
   async function uploadAttachment(file: File, type: 'video' | 'document' | 'audio', clip?: { start: number; duration: number }) {
@@ -181,11 +194,10 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   }
 
   function clearVideo() {
-    setVideoPreview((current) => {
-      if (current.startsWith('blob:')) URL.revokeObjectURL(current);
-      return '';
+    setAttachments((current) => {
+      current.forEach((item) => { if (item.type === 'video' && item.url?.startsWith('blob:')) URL.revokeObjectURL(item.url); });
+      return current.filter((item) => item.type !== 'video');
     });
-    setAttachments((current) => current.filter((item) => item.type !== 'video' || item.url !== videoPreview));
   }
 
   function takeVideo(file: File) {
@@ -194,16 +206,16 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       return;
     }
     const local = URL.createObjectURL(file);
-    setVideoPreview((current) => {
-      if (current.startsWith('blob:')) URL.revokeObjectURL(current);
-      return local;
-    });
-    void uploadAttachment(file, 'video').then((ok) => {
-      if (!ok) {
-        URL.revokeObjectURL(local);
-        setVideoPreview((current) => current === local ? '' : current);
-      }
-    });
+    setProgress(0);
+    setAttachments((current) => [...current, { type: 'video', name: file.name || 'Vídeo', url: local }]);
+    void uploadMedia(file, setProgress).then((uploaded) => {
+      URL.revokeObjectURL(local);
+      setAttachments((current) => current.map((item) => item.url === local ? { ...item, name: uploaded.name || file.name || 'Vídeo', url: uploaded.url } : item));
+    }).catch(() => {
+      URL.revokeObjectURL(local);
+      setAttachments((current) => current.filter((item) => item.url !== local));
+      toast.error('Não foi possível enviar o arquivo. Tente novamente.');
+    }).finally(() => setProgress(null));
   }
 
   function readVideo(event: ChangeEvent<HTMLInputElement>) {
@@ -319,21 +331,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     if (!file) return;
     event.preventDefault();
     if (file.type.startsWith('video/')) {
-      if (file.size > VIDEO_MAX) {
-        toast.error('O vídeo passa de 200 MB.');
-        return;
-      }
-      const local = URL.createObjectURL(file);
-      setVideoPreview((current) => {
-        if (current.startsWith('blob:')) URL.revokeObjectURL(current);
-        return local;
-      });
-      void uploadAttachment(file, 'video').then((ok) => {
-        if (!ok) {
-          URL.revokeObjectURL(local);
-          setVideoPreview((current) => current === local ? '' : current);
-        }
-      });
+      takeVideo(file);
       return;
     }
     if (blocks.filter((block) => block.type === 'image').length >= 10) {
@@ -345,7 +343,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   async function publish(event: FormEvent) {
     event.preventDefault();
-    if (sending) return;
+    if (sending || pollDraft || editing) return;
     const content: PostBlock[] = [];
     for (const block of blocks) {
       if (block.type === 'image') content.push({ type: 'image', url: block.url, ...(block.display ? { display: block.display } : {}), ...(block.frame ? { frame: block.frame } : {}) });
@@ -483,8 +481,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     setOptions(['', '']);
   }
 
-  function savePoll(event: FormEvent) {
-    event.preventDefault();
+  function savePoll() {
     if (!pollDraft) return;
     const question = pollDraft.question.trim();
     const values = pollDraft.options.map((item) => item.trim());
@@ -513,6 +510,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     function onPointer(event: PointerEvent) {
       const target = event.target as HTMLElement | null;
       if (target?.closest('[data-composer-menu], [data-composer-tool]')) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest('[data-composer-tool]')) active.blur();
       setMenu(null);
     }
     function onScroll(event: Event) {
@@ -521,14 +520,28 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       setMenu(null);
     }
     window.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('pointerdown', onPointer, true);
     window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [menu]);
+
+  useEffect(() => {
+    if (!recording) return;
+    const node = waveRef.current;
+    const fit = () => {
+      const width = node?.clientWidth ?? 0;
+      setWaveBars(Math.max(18, Math.floor((width + 3) / 6)));
+    };
+    fit();
+    if (!node) return;
+    const watch = new ResizeObserver(fit);
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [recording]);
 
   useEffect(() => {
     if (!pollDraft) return;
@@ -555,6 +568,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   return (
     <form
+      ref={formRef}
       onSubmit={publish}
       onDragOver={(event) => {
         if (![...event.dataTransfer.types].includes('Files')) return;
@@ -575,13 +589,13 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
               </button>
               <span className="rec-dot" />
               <span className="rec-time">{Math.floor(recordedSeconds / 60)}:{String(recordedSeconds % 60).padStart(2, '0')}</span>
-              <div className="rec-wave" aria-hidden>{Array.from({ length: 36 }, (_, index) => <i key={index} style={{ animationDelay: `${(index % 9) * 0.11}s` }} />)}</div>
+              <div ref={waveRef} className="rec-wave" aria-hidden>{Array.from({ length: waveBars }, (_, index) => <i key={index} style={{ animationDelay: `${(index % 9) * 0.11}s` }} />)}</div>
               <span className="rec-label">Gravando…</span>
             </div>
           ) : null}
           <div className={`${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}>
             {blocks.map((block, index) => block.type === 'text' ? (
-              <div key={block.id} className={!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 overflow-hidden' : index === 0 ? 'relative min-h-8 text-left' : 'relative mt-2 min-h-8 text-left'}>
+              <div key={block.id} className={`relative text-left ${!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 overflow-hidden' : index === 0 ? 'min-h-8' : 'mt-2 min-h-8'}`}>
                 <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
                   {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
                   {block.text.endsWith('\n') ? <br /> : null}
@@ -607,8 +621,13 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
                 />
               </div>
             ) : (
-              <div key={block.id} className={`relative ${(() => { const previous = blocks[index - 1]; return previous?.type === 'text' && previous.text.trim() ? 'mt-2' : ''; })()} ${block.display ? 'w-24' : 'max-w-md'}`}>
+              <div key={block.id} className={`relative z-10 ${(() => { const previous = blocks[index - 1]; return previous?.type === 'text' && previous.text.trim() ? 'mt-2' : ''; })()} ${block.display ? 'h-24 w-24' : 'max-w-md'}`}>
                 <img src={block.url} alt="" className={block.display ? 'h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'max-h-80 w-full rounded-xl object-contain'} />
+                {block.display ? null : (
+                  <button type="button" onClick={() => void cropPlaced(block.id, block.url)} className="absolute bottom-1 left-1 grid h-7 w-7 place-items-center rounded-full bg-white text-[#6644e0] shadow-[0_2px_8px_rgba(31,27,46,.2)]" aria-label="Cortar foto">
+                    <Scissors className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 <button type="button" onClick={() => removeImage(block.id)} className="absolute right-1 top-1 rounded-full bg-background/90 p-1" aria-label={block.display === 'gif' ? 'Remover GIF' : block.display === 'sticker' ? 'Remover figurinha' : 'Remover foto'}>
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -631,19 +650,11 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
       {progress !== null ? (
         <div className="mt-3">
-          <p className="mb-1 text-xs text-muted-foreground">{progress === 0 && videoPreview ? 'Preparando o vídeo...' : `Enviando ${Math.round(progress * 100)}%`}</p>
+          <p className="mb-1 text-xs text-muted-foreground">{progress === 0 ? 'Preparando o arquivo...' : `Enviando ${Math.round(progress * 100)}%`}</p>
           <div className="h-1 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{ width: `${Math.round(progress * 100)}%` }} /></div>
         </div>
       ) : null}
 
-      {videoPreview ? (
-        <div className="relative mt-3 overflow-hidden rounded-xl bg-black">
-          <video src={videoPreview} controls preload="metadata" playsInline className="max-h-80 w-full" />
-          <button type="button" onClick={clearVideo} className="absolute right-2 top-2 rounded-full bg-background/90 p-1" aria-label="Remover vídeo">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      ) : null}
       {attachments.map((item, index) => (
         <div key={`${item.url}-${index}`} className="mt-3">
           {item.type === 'video' && item.url ? (
@@ -774,7 +785,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       ) : null}
       {pollDraft ? createPortal(
         <div className="composer-shade fixed inset-0 z-[80] grid place-items-center bg-[rgba(31,27,46,.4)] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setPollDraft(null); }}>
-          <form onSubmit={savePoll} className="composer-sheet max-h-[calc(100vh-32px)] w-[min(440px,100%)] overflow-y-auto rounded-[22px] bg-white px-[26px] pt-6 pb-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,.45)] [scrollbar-width:none]" autoComplete="off">
+          <div className="composer-sheet max-h-[calc(100vh-32px)] w-[min(440px,100%)] overflow-y-auto rounded-[22px] bg-white px-[26px] pt-6 pb-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,.45)] [scrollbar-width:none]" onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}>
             <div className="mb-5 flex items-center justify-between">
               <h2 className="flex items-center gap-2.5 text-[18px] font-bold text-[#1f1b2e]"><ListChecks className="h-5 w-5 text-[#6644e0]" />Nova enquete</h2>
               <button type="button" aria-label="Fechar" onClick={() => setPollDraft(null)} className="grid h-[30px] w-[30px] place-items-center rounded-full text-[18px] text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
@@ -800,13 +811,13 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
             <input id="enquete-encerra" type="datetime-local" value={pollDraft.closes} onChange={(event) => setPollDraft({ ...pollDraft, closes: event.target.value })} className="h-11 w-full rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 text-sm outline-none focus:border-[#9b82ff] focus:bg-white" />
             <div className="mt-5 flex justify-end gap-2 border-t border-[#e8e4f4] pt-4">
               <button type="button" onClick={() => setPollDraft(null)} className="rounded-[11px] px-5 py-[11px] text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]">Cancelar</button>
-              <button type="submit" className="rounded-[11px] bg-[#6644e0] px-5 py-[11px] text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8]">Adicionar enquete</button>
+              <button type="button" onClick={savePoll} className="rounded-[11px] bg-[#6644e0] px-5 py-[11px] text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8]">Adicionar enquete</button>
             </div>
-          </form>
+          </div>
         </div>,
         document.body,
       ) : null}
-      {editing ? <ImageAdjust file={editing} onCancel={() => { setEditing(null); setQueue([]); }} onConfirm={(file) => void confirmImage(file)} /> : null}
+      {editing ? <ImageAdjust file={editing} onCancel={() => { setEditing(null); setCropId(null); }} onConfirm={(file) => void confirmImage(file)} /> : null}
       {audioFile ? <AudioTrim file={audioFile} onCancel={() => setAudioFile(null)} onConfirm={(clipFile, clip) => { setAudioFile(null); void uploadAttachment(clipFile, 'audio', clip); }} /> : null}
     </form>
   );

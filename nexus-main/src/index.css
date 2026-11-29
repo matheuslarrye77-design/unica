@@ -462,8 +462,8 @@ textarea.grow-note.caption:focus-visible {
 .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: rec-pulse 1.1s infinite; flex: none; }
 @keyframes rec-pulse { 50% { opacity: .25 } }
 .rec-time { font-weight: 800; font-size: 14px; color: #e5484d; font-variant-numeric: tabular-nums; min-width: 40px; }
-.rec-wave { flex: 1; display: flex; align-items: center; gap: 3px; height: 28px; overflow: hidden; }
-.rec-wave i { display: block; width: 3px; border-radius: 2px; background: #f0a0a3; height: 5px; animation: rec-wv 1s ease-in-out infinite; }
+.rec-wave { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 3px; height: 28px; min-width: 0; overflow: hidden; }
+.rec-wave i { display: block; width: 3px; flex: 1 1 3px; max-width: 3px; border-radius: 2px; background: #f0a0a3; height: 5px; animation: rec-wv 1s ease-in-out infinite; }
 @keyframes rec-wv { 0%, 100% { height: 5px } 50% { height: 24px } }
 .rec-label { font-size: 12.5px; color: #e5484d; font-weight: 600; white-space: nowrap; }
 @media (max-width: 560px) { .rec-label { display: none; } }

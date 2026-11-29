@@ -69,10 +69,11 @@ export const PostCard: FC<{
   onGifFile?: (file: File) => void;
   onAudioFile?: (file: File) => void;
   onAddMedia?: (media: CommentMedia) => void;
+  onCropImage?: (url: string) => void;
   repost?: { name: string; avatar: string; note: string };
   anchorId?: string;
   preview?: boolean;
-}> = ({ post, commentDraft, onCommentDraft, onLike, onReact, onToggleSave, onShare, onToggleComments, onAddComment, onLikeComment, onVote, onDelete, onSaveEdit, canDeleteComment, onDeleteComment, pendingMedia, onMedia, onFile, onGifFile, onPasteFile, onAudioFile, onAddMedia, repost, anchorId }) => {
+}> = ({ post, commentDraft, onCommentDraft, onLike, onReact, onToggleSave, onShare, onToggleComments, onAddComment, onLikeComment, onVote, onDelete, onSaveEdit, canDeleteComment, onDeleteComment, pendingMedia, onMedia, onFile, onGifFile, onPasteFile, onAudioFile, onAddMedia, onCropImage, repost, anchorId }) => {
   const plain = post.kind === 'text' || post.kind === 'image' || post.kind === 'leadership';
   const domId = anchorId ?? post.id;
   const composed = post.kind === 'recognition' || post.kind === 'announcement';
@@ -80,7 +81,7 @@ export const PostCard: FC<{
   const decorations = composed ? blocks.filter((block) => block.type === 'image' && block.display) : [];
   const mood = MOODS.find((item) => item.emoji === post.mood);
   const recognition = post.kind === 'recognition';
-  const area = [post.department, !recognition && kindLabel[post.kind] && kindLabel[post.kind] !== post.department ? kindLabel[post.kind] : null, post.time].filter(Boolean).join(' · ');
+  const area = [!recognition && kindLabel[post.kind] ? kindLabel[post.kind] : null, post.time].filter(Boolean).join(' · ');
   const [editing, setEditing] = useState(false);
   const [editBody, setEditBody] = useState(post.body);
   const [editTitle, setEditTitle] = useState(post.bannerTitle ?? '');
@@ -112,7 +113,7 @@ export const PostCard: FC<{
           {post.audience === 'management' ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">
               <Lock className="h-3.5 w-3.5 text-[#7c5cf5]" />
-              Somente gestão
+              Gestão
             </span>
           ) : null}
           {recognition ? (
@@ -176,7 +177,7 @@ export const PostCard: FC<{
         <div className="mt-2 space-y-2">
           {blocks.map((block, index) => {
             if (block.type === 'text') return <ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={block.text} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />;
-            if (block.display === 'sticker' || block.display === 'gif') return <ZoomImage key={`${post.id}-imagem-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />;
+            if (block.display === 'sticker' || block.display === 'gif') return <span key={`${post.id}-imagem-${index}`} className="inline-block h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[#F5F1FF]"><ZoomImage src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" /></span>;
             return <ZoomImage key={`${post.id}-imagem-${index}`} src={block.url} className={`${block.frame === 'sm' ? 'h-40 max-w-[240px]' : block.frame === 'lg' ? 'h-[640px]' : 'h-80'} w-full rounded-[12px] bg-[#F6F4FC] object-cover`} />;
           })}
         </div>
@@ -243,6 +244,7 @@ export const PostCard: FC<{
           onPasteFile={onPasteFile}
           onAudioFile={onAudioFile}
           onAddMedia={onAddMedia}
+          onCropImage={onCropImage}
           canDelete={canDeleteComment}
           onDelete={onDeleteComment}
         />

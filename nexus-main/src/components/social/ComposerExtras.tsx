@@ -92,7 +92,9 @@ export const ComposerExtras: FC<{
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (barRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest('[data-composer-menu]')) return;
+      if (target instanceof Element && target.closest('[data-composer-menu], [data-comment-tool], [data-comment-chat]')) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest('[data-comment-tool]')) active.blur();
       setPanel(null);
     }
     function close(event: Event) {
@@ -101,11 +103,11 @@ export const ComposerExtras: FC<{
       setPanel(null);
     }
     place();
-    document.addEventListener('mousedown', outside);
+    document.addEventListener('pointerdown', outside, true);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', close, true);
     return () => {
-      document.removeEventListener('mousedown', outside);
+      document.removeEventListener('pointerdown', outside, true);
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', close, true);
     };
@@ -125,10 +127,10 @@ export const ComposerExtras: FC<{
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(event) => { void uploadSticker(event.target.files?.[0]); event.target.value = ''; }} />
           {uploadError ? <p className="mb-2 px-1 text-center text-[12px] text-[#9D174D]">{uploadError}</p> : null}
           <p className="mb-1 px-1 text-[12px] font-medium text-[#3600C2]">Figurinhas</p>
-          <div className="mb-2 grid grid-cols-[repeat(auto-fill,3.5rem)] justify-start gap-1.5">
+          <div className="mb-2 grid grid-cols-4 justify-start gap-1.5">
             {MURAL_FIGURINES.map((item) => (
-              <button key={item.id} type="button" aria-label={item.label} className="h-14 w-14 overflow-hidden rounded-xl bg-[#FBF7FD] p-1" onClick={() => { onSticker?.(item.src); setPanel(null); onPicked?.(); }}>
-                <img src={item.src} alt="" className="h-full w-full object-contain" />
+              <button key={item.id} type="button" aria-label={item.label} className="grid h-14 w-14 place-items-center overflow-hidden rounded-xl bg-[#FBF7FD] p-1" onClick={() => { onSticker?.(item.src); setPanel(null); onPicked?.(); }}>
+                <img src={item.src} alt="" width={48} height={48} className="h-12 w-12 object-contain" />
               </button>
             ))}
           </div>
@@ -141,7 +143,7 @@ export const ComposerExtras: FC<{
             </button>
             {savedStickers.map((item) => (
               <div key={item.id} className="relative h-14 w-14 rounded-xl bg-[#FBF7FD] p-1">
-                <img src={item.url} alt="" className="h-full w-full rounded-lg object-contain" />
+                <img src={item.url} alt="" width={48} height={48} className="h-12 w-12 rounded-lg object-contain" />
                 {editing ? (
                   <>
                     <button type="button" aria-label="Colocar figurinha em primeiro" className="absolute left-1 top-1 z-10 grid h-6 w-6 place-items-center rounded-full bg-white text-[#4600F3] shadow" onClick={() => { void prioritizeSticker(item.url).catch(() => setUploadError('Não foi possível priorizar a figurinha.')); }}>
