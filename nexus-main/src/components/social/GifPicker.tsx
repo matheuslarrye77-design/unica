@@ -43,9 +43,9 @@ export const GifPicker: FC<{ onPick: (url: string) => void }> = ({ onPick }) => 
   }
 
   return (
-    <>
+    <div className="flex h-full min-h-0 flex-col">
       <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar GIF: risada, meme, comemoração" aria-label="Buscar GIF" className="mb-2 h-9 w-full shrink-0 rounded-lg border border-[#EFE6F4] px-2 text-[13px]" />
-      <div className="gif-scroll max-h-52 overflow-y-scroll overscroll-contain pr-1">
+      <div className="gif-scroll min-h-0 flex-1 overflow-y-scroll overscroll-contain pr-1">
         {status === 'loading' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Buscando GIFs...</p> : null}
         {status === 'empty' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Nenhum GIF encontrado.</p> : null}
         {status === 'error' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">{message}</p> : null}
@@ -59,6 +59,6 @@ export const GifPicker: FC<{ onPick: (url: string) => void }> = ({ onPick }) => 
           </div>
         ) : null}
       </div>
-    </>
+    </div>
   );
 };

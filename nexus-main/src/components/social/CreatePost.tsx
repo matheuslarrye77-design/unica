@@ -15,7 +15,11 @@ const VIDEO_MAX = 200 * 1024 * 1024;
 const DOC_MAX = 40 * 1024 * 1024;
 const AUDIO_MAX = 80 * 1024 * 1024;
 
-type DraftBlock = { id: string; type: 'text'; text: string } | { id: string; type: 'image'; url: string; display?: 'sticker' | 'gif'; frame?: 'sm' | 'md' | 'lg' };
+type DraftBlock =
+  | { id: string; type: 'text'; text: string }
+  | { id: string; type: 'image'; url: string; display?: 'sticker' | 'gif'; frame?: 'sm' | 'md' | 'lg' }
+  | { id: string; type: 'video' | 'audio' | 'document'; url: string; name: string; start?: number; duration?: number }
+  | { id: string; type: 'poll' };
 
 export type JournalShare = { id: string; title: string; summary: string; href: string; cover?: string };
 
@@ -54,7 +58,6 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const [editing, setEditing] = useState<File | null>(null);
   const photoQueue = useRef<File[]>([]);
   const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pollMultiple, setPollMultiple] = useState(false);
   const [pollShowVoters, setPollShowVoters] = useState(false);
   const [pollCloses, setPollCloses] = useState('');
@@ -98,15 +101,15 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const fileRef = useRef<HTMLInputElement>(null);
   const videoTickets = useRef(new Set<string>());
 
-  function placeImage(url: string, display?: 'sticker' | 'gif') {
-    const imageId = `imagem-${Date.now()}`;
-    const textId = `texto-${Date.now()}`;
+  function insertPiece(block: DraftBlock) {
+    const textId = `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     let focus = focusId.current;
     setBlocks((current) => {
-      if (current.filter((block) => block.type === 'image').length >= 10) return current;
-      const index = Math.max(0, current.findIndex((block) => block.id === focusId.current));
+      if (block.type === 'image' && current.filter((item) => item.type === 'image').length >= 10) return current;
+      if (block.type === 'poll' && current.some((item) => item.type === 'poll')) return current;
+      const index = Math.max(0, current.findIndex((item) => item.id === focusId.current));
       const next = [...current];
-      next.splice(index + 1, 0, { id: imageId, type: 'image', url, display });
+      next.splice(index + 1, 0, block);
       if (next[index + 2]?.type !== 'text') {
         next.splice(index + 2, 0, { id: textId, type: 'text', text: '' });
         focus = textId;
@@ -117,6 +120,10 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     });
     focusId.current = focus;
     requestAnimationFrame(() => fields.current[focus]?.focus());
+  }
+
+  function placeImage(url: string, display?: 'sticker' | 'gif') {
+    insertPiece({ id: `imagem-${Date.now()}`, type: 'image', url, display });
   }
 
   function enqueuePhotos(files: File[]) {
@@ -183,7 +190,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     try {
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
-      setAttachments((current) => [...current, { type, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), url: uploaded.url, start: clip?.start, duration: clip?.duration }]);
+      insertPiece({ id: `${type}-${Date.now()}`, type, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), url: uploaded.url, start: clip?.start, duration: clip?.duration });
       return true;
     } catch {
       toast.error('Não foi possível enviar o arquivo. Tente novamente.');
@@ -202,15 +209,16 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     if (videoTickets.current.has(ticket)) return;
     videoTickets.current.add(ticket);
     const local = URL.createObjectURL(file);
-    setAttachments((current) => [...current, { type: 'video', name: file.name, url: local }]);
+    const videoId = `video-${Date.now()}`;
+    insertPiece({ id: videoId, type: 'video', name: file.name, url: local });
     try {
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
-      setAttachments((current) => current.map((item) => item.url === local ? { type: 'video', name: uploaded.name || file.name, url: uploaded.url } : item));
+      setBlocks((current) => current.map((item) => item.id === videoId && item.type === 'video' ? { ...item, name: uploaded.name || file.name, url: uploaded.url } : item));
       requestAnimationFrame(() => URL.revokeObjectURL(local));
     } catch {
       URL.revokeObjectURL(local);
-      setAttachments((current) => current.filter((item) => item.url !== local));
+      setBlocks((current) => current.filter((item) => item.id !== videoId));
       toast.error('Não foi possível enviar o arquivo. Tente novamente.');
     } finally {
       videoTickets.current.delete(ticket);
@@ -343,14 +351,23 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     event.preventDefault();
     if (event.target !== event.currentTarget || sending) return;
     const content: PostBlock[] = [];
+    const files: Attachment[] = [];
     for (const block of blocks) {
       if (block.type === 'image') content.push({ type: 'image', url: block.url, ...(block.display ? { display: block.display } : {}), ...(block.frame ? { frame: block.frame } : {}) });
-      else if (block.text.trim()) content.push({ type: 'text', text: block.text.trim() });
-      else if (block.text.includes('\n')) content.push({ type: 'text', text: '\n' });
+      else if (block.type === 'video' || block.type === 'audio' || block.type === 'document') {
+        if (block.url.startsWith('blob:')) {
+          toast.error('Ainda estamos enviando um arquivo.');
+          return;
+        }
+        content.push({ type: block.type, url: block.url, name: block.name, ...(block.start !== undefined ? { start: block.start, duration: block.duration } : {}) });
+        files.push({ type: block.type, name: block.name, url: block.url, start: block.start, duration: block.duration });
+      } else if (block.type === 'poll') content.push({ type: 'poll' });
+      else if (block.type === 'text' && block.text.trim()) content.push({ type: 'text', text: block.text.trim() });
+      else if (block.type === 'text' && block.text.includes('\n')) content.push({ type: 'text', text: '\n' });
     }
     const composed = content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n\n');
     const question = pollQuestion.trim();
-    const body = pollOpen && question ? (composed && composed !== question ? `${composed}\n\n${question}` : question) : composed;
+    const body = pollOpen && question ? question : composed;
     const images = content.flatMap((block) => block.type === 'image' ? [block.url] : []);
     const labels = pollOpen ? options.map((label) => label.trim()).filter(Boolean) : [];
     const poll = labels.map((label, index) => ({ id: `opt-${index}`, label, votes: 0 }));
@@ -358,7 +375,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       toast.error('As opções da enquete não podem se repetir.');
       return;
     }
-    const hasMedia = images.length > 0 || attachments.length > 0 || Boolean(journal);
+    const hasMedia = images.length > 0 || files.length > 0 || Boolean(journal);
     if ((!body && !hasMedia) || (pollOpen && labels.length < 2)) return;
     setSending(true);
     try {
@@ -367,8 +384,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         body,
         images,
         blocks: content,
-        attachment: attachments[0],
-        attachments,
+        attachment: files[0],
+        attachments: files,
         poll: pollOpen ? poll : undefined,
         pollMultiple: pollOpen ? pollMultiple : undefined,
         pollShowVoters: pollOpen ? pollShowVoters : undefined,
@@ -384,8 +401,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       });
       setBlocks([{ id: 'texto', type: 'text', text: '' }]);
       focusId.current = 'texto';
-      attachments.forEach((item) => { if (item.url?.startsWith('blob:')) URL.revokeObjectURL(item.url); });
-      setAttachments([]);
+      blocks.forEach((item) => { if ((item.type === 'video' || item.type === 'audio') && item.url.startsWith('blob:')) URL.revokeObjectURL(item.url); });
       setPollOpen(false);
       setPollQuestion('');
       setPollDraft(null);
@@ -423,24 +439,34 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const atEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
     if ((event.key === 'Backspace' || event.key === 'Delete') && atStart) {
       const previous = blocks[index - 1];
-      if (previous?.type === 'image') {
+      if (previous && previous.type !== 'text') {
         event.preventDefault();
         const earlier = blocks[index - 2];
-        removeImage(previous.id);
+        removeBlock(previous.id);
         if (earlier?.type === 'text') requestAnimationFrame(() => fields.current[earlier.id]?.focus());
         return;
       }
     }
     if (event.key === 'Delete' && atEnd) {
       const next = blocks[index + 1];
-      if (next?.type === 'image') {
+      if (next && next.type !== 'text') {
         event.preventDefault();
-        removeImage(next.id);
+        removeBlock(next.id);
       }
     }
   }
 
-  function removeImage(id: string) {
+  function removeBlock(id: string) {
+    const target = blocks.find((block) => block.id === id);
+    if (target?.type === 'poll') {
+      setPollOpen(false);
+      setPollQuestion('');
+      setPollMultiple(false);
+      setPollShowVoters(false);
+      setPollCloses('');
+      setOptions(['', '']);
+    }
+    if (target && (target.type === 'video' || target.type === 'audio') && target.url.startsWith('blob:')) URL.revokeObjectURL(target.url);
     setBlocks((current) => {
       const next: DraftBlock[] = [];
       for (const block of current) {
@@ -458,9 +484,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   }
 
   const textReady = blocks.some((block) => block.type === 'text' && block.text.trim());
-  const imageReady = blocks.some((block) => block.type === 'image');
+  const mediaReady = blocks.some((block) => block.type !== 'text');
   const pollReady = pollOpen && pollQuestion.trim().length > 0 && options.filter((item) => item.trim()).length >= 2;
-  const ready = !sending && progress === null && (textReady || imageReady || attachments.length > 0 || Boolean(journal) || pollReady) && (!pollOpen || pollReady);
+  const ready = !sending && progress === null && (textReady || mediaReady || Boolean(journal) || pollReady) && (!pollOpen || pollReady);
 
   function openPoll() {
     setMenu(null);
@@ -481,6 +507,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     setPollShowVoters(false);
     setPollCloses('');
     setOptions(['', '']);
+    setBlocks((current) => current.filter((block) => block.type !== 'poll'));
   }
 
   function savePoll(event: FormEvent) {
@@ -502,6 +529,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     setPollCloses(pollDraft.closes);
     setPollOpen(true);
     setPollDraft(null);
+    if (!blocks.some((block) => block.type === 'poll')) insertPiece({ id: `enquete-${Date.now()}`, type: 'poll' });
   }
   const user = actor();
   const feeling = MOODS.find((item) => item.id === moodId);
@@ -542,10 +570,10 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     return () => window.removeEventListener('keydown', onKey);
   }, [pollDraft]);
 
-  function textField(block: Extract<DraftBlock, { type: 'text' }>, index: number, compact: boolean) {
+  function textField(block: Extract<DraftBlock, { type: 'text' }>, index: number, compact: boolean | 'tail') {
     return (
-      <div key={block.id} className={compact ? 'relative h-8 w-4 shrink-0' : 'relative min-h-8 text-left'}>
-        {compact ? null : (
+      <div key={block.id} data-text-field={block.id} className={compact === 'tail' ? 'relative min-h-9 min-w-[8rem] flex-1' : compact ? 'relative h-8 w-4 shrink-0' : 'relative min-h-9 w-full text-left'}>
+        {compact === true ? null : (
           <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
             {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
             {block.text.endsWith('\n') ? <br /> : null}
@@ -554,7 +582,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         <textarea
           ref={(node) => { fields.current[block.id] = node; }}
           id={index === 0 ? 'novo-post' : undefined}
-          aria-label={compact ? 'Quebra de linha' : 'Publicação'}
+          aria-label={compact === true ? 'Quebra de linha' : 'Publicação'}
           value={block.text}
           rows={1}
           onFocus={() => { focusId.current = block.id; }}
@@ -578,9 +606,49 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     return (
       <div key={block.id} className={inline ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
         <img src={block.url} alt={block.display === 'sticker' ? 'Figurinha' : block.display === 'gif' ? 'GIF' : ''} className={inline ? 'block h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'block h-auto max-h-[420px] w-full rounded-xl object-contain'} />
-        <button type="button" onClick={() => removeImage(block.id)} className="absolute right-1 top-1 rounded-full bg-background/90 p-1" aria-label={block.display === 'gif' ? 'Remover GIF' : block.display === 'sticker' ? 'Remover figurinha' : 'Remover foto'}>
+        <button type="button" onClick={() => removeBlock(block.id)} className="absolute right-1 top-1 rounded-full bg-background/90 p-1" aria-label={block.display === 'gif' ? 'Remover GIF' : block.display === 'sticker' ? 'Remover figurinha' : 'Remover foto'}>
           <X className="h-3.5 w-3.5" />
         </button>
+      </div>
+    );
+  }
+
+  function fileChip(block: Extract<DraftBlock, { type: 'video' | 'audio' | 'document' }>) {
+    return (
+      <div key={block.id} className="relative mt-2">
+        {block.type === 'video' ? (
+          <div className="relative overflow-hidden rounded-xl bg-black">
+            <video src={block.url} controls preload="metadata" playsInline className="max-h-[420px] w-full" />
+            <button type="button" onClick={() => removeBlock(block.id)} className="absolute right-2 top-2 rounded-full bg-background/90 p-1" aria-label="Remover vídeo"><X className="h-4 w-4" /></button>
+          </div>
+        ) : null}
+        {block.type === 'audio' ? (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-white px-3 py-2 text-sm">
+            <span className="flex min-w-0 items-center gap-2"><AudioLines className="h-4 w-4 text-primary" />{block.name}</span>
+            <button type="button" onClick={() => removeBlock(block.id)} aria-label="Remover áudio"><X className="h-4 w-4" /></button>
+          </div>
+        ) : null}
+        {block.type === 'document' ? (
+          <div className="flex items-center justify-between rounded-xl border border-border bg-white px-3 py-2 text-sm">
+            <span className="flex items-center gap-2"><FileText className="h-4 w-4 text-primary" />{block.name}</span>
+            <button type="button" onClick={() => removeBlock(block.id)} aria-label="Remover documento"><X className="h-4 w-4" /></button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  function pollChip(id: string) {
+    return (
+      <div key={id} className="mt-2">
+        <span className="relative inline-flex max-w-[280px] items-center gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
+          <button type="button" onClick={openPoll} className="min-w-0 text-left">
+            <span className="block max-w-[170px] truncate">{pollQuestion}</span>
+            <small className="block text-[11px] font-medium text-[#8a85a0]">Enquete · {options.length} opções</small>
+          </button>
+          <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
+        </span>
       </div>
     );
   }
@@ -593,8 +661,13 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       const items = row;
       row = [];
       pieces.push(
-        <div key={items.map((item) => item.id).join('-')} className="mt-2 flex flex-wrap items-end gap-2">
-          {items.map((item) => (item.type === 'image' ? imageChip(item, true) : textField(item, blocks.findIndex((entry) => entry.id === item.id), true)))}
+        <div key={items.map((item) => item.id).join('-')} className="mt-2 flex w-full flex-wrap items-end gap-2">
+          {items.map((item) => {
+            if (item.type === 'image') return imageChip(item, true);
+            if (item.type !== 'text') return null;
+            const last = items[items.length - 1];
+            return textField(item, blocks.findIndex((entry) => entry.id === item.id), last?.id === item.id ? 'tail' : true);
+          })}
         </div>,
       );
     };
@@ -603,14 +676,18 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         row.push(block);
         return;
       }
-      if (block.type === 'text' && index > 0 && !block.text.replace(/\n/g, '').trim()) {
-        if (block.text.includes('\n')) flush();
-        else row.push(block);
-        return;
+      if (block.type === 'text' && index > 0 && !block.text.replace(/\n/g, '').trim() && !block.text.includes('\n')) {
+        const next = blocks[index + 1];
+        if (row.length && next?.type === 'image' && next.display) {
+          row.push(block);
+          return;
+        }
       }
       flush();
       if (block.type === 'text') pieces.push(textField(block, index, false));
-      else pieces.push(<div key={block.id} className="mt-2">{imageChip(block, false)}</div>);
+      else if (block.type === 'image') pieces.push(<div key={block.id} className="mt-2">{imageChip(block, false)}</div>);
+      else if (block.type === 'poll') pieces.push(pollChip(block.id));
+      else pieces.push(fileChip(block));
     });
     flush();
     return pieces;
@@ -656,7 +733,33 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
               <span className="rec-label">Gravando…</span>
             </div>
           ) : null}
-          <div className={`relative ${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}>
+          <div
+            className={`relative ${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}
+            onMouseDown={(event) => {
+              const target = event.target instanceof Element ? event.target : null;
+              if (!target || target.closest('button, textarea, input, video, audio, a')) return;
+              const zone = target.closest('[data-text-field]');
+              if (zone instanceof HTMLElement && zone.dataset.textField) {
+                fields.current[zone.dataset.textField]?.focus();
+                return;
+              }
+              const y = event.clientY;
+              let best = blocks.find((block) => block.type === 'text');
+              let bestDist = Number.POSITIVE_INFINITY;
+              for (const block of blocks) {
+                if (block.type !== 'text') continue;
+                const node = fields.current[block.id];
+                if (!node) continue;
+                const rect = node.getBoundingClientRect();
+                const dist = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  best = block;
+                }
+              }
+              if (best?.type === 'text') fields.current[best.id]?.focus();
+            }}
+          >
             {composerPieces()}
             {journal ? (
               <div className="relative mt-2 overflow-hidden rounded-2xl border border-[#E5DDF8] bg-[#F8F6FF]">
@@ -677,42 +780,6 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         <div className="mt-3">
           <p className="mb-1 text-xs text-muted-foreground">{progress === 0 ? 'Preparando...' : `Enviando ${Math.round(progress * 100)}%`}</p>
           <div className="h-1 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{ width: `${Math.round(progress * 100)}%` }} /></div>
-        </div>
-      ) : null}
-
-      {attachments.map((item, index) => (
-        <div key={`${item.url}-${index}`} className="mt-3">
-          {item.type === 'video' && item.url ? (
-            <div className="relative overflow-hidden rounded-xl bg-black">
-              <video src={item.url} controls preload="metadata" playsInline className="max-h-80 w-full" />
-              <button type="button" onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="absolute right-2 top-2 rounded-full bg-background/90 p-1" aria-label="Remover vídeo"><X className="h-4 w-4" /></button>
-            </div>
-          ) : null}
-          {item.type === 'audio' && item.url ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm">
-              <span className="flex min-w-0 items-center gap-2"><AudioLines className="h-4 w-4 text-primary" />{item.name}</span>
-              <button type="button" onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Remover áudio"><X className="h-4 w-4" /></button>
-            </div>
-          ) : null}
-          {item.type === 'document' ? (
-            <div className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">
-              <span className="flex items-center gap-2"><FileText className="h-4 w-4 text-primary" />{item.name}</span>
-              <button type="button" onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Remover documento"><X className="h-4 w-4" /></button>
-            </div>
-          ) : null}
-        </div>
-      ))}
-
-      {pollOpen ? (
-        <div className="mt-3.5 flex flex-wrap gap-2.5 px-0.5">
-          <span className="relative inline-flex max-w-[280px] items-center gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
-            <button type="button" onClick={openPoll} className="min-w-0 text-left">
-              <span className="block max-w-[170px] truncate">{pollQuestion}</span>
-              <small className="block text-[11px] font-medium text-[#8a85a0]">Enquete · {options.length} opções</small>
-            </button>
-            <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
-          </span>
         </div>
       ) : null}
 
@@ -744,16 +811,16 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         </div>
       </div>
       {menu && anchor ? createPortal(
-          <div data-composer-menu className="composer-pop fixed z-[80] overflow-y-auto overscroll-contain rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight }}>
+          <div data-composer-menu className={`composer-pop fixed z-[80] flex flex-col rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4] ${menu === 'face' && faceTab === 'gif' ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'}`} style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight, height: menu === 'face' && faceTab === 'gif' ? anchor.maxHeight : undefined }}>
             {menu === 'face' ? (
-              <div>
-                <div role="tablist" aria-label="Conteúdo da publicação" className="mb-3 flex gap-1.5">
+              <div className={faceTab === 'gif' ? 'flex min-h-0 flex-1 flex-col' : undefined}>
+                <div role="tablist" aria-label="Conteúdo da publicação" className="mb-3 flex shrink-0 gap-1.5">
                   {([['emoji', 'Emojis'], ['mood', 'Humor'], ['gif', 'GIFs'], ['sticker', 'Figurinhas']] as const).map(([id, label]) => (
                     <button key={id} type="button" role="tab" aria-selected={faceTab === id} className={`composer-tab h-[34px] min-w-0 overflow-hidden rounded-full px-1.5 text-[12.5px] font-semibold whitespace-nowrap ${faceTab === id ? 'bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,.7)]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`} onClick={() => setFaceTab(id)}>{label}</button>
                   ))}
                 </div>
                 {faceTab === 'emoji' ? <ComposerExtras embedded="emoji" onEmoji={insertEmoji} /> : null}
-                {faceTab === 'gif' ? <ComposerExtras embedded="gif" onEmoji={insertEmoji} onGif={(url) => { if (blocks.filter((block) => block.type === 'image').length < 10) placeImage(url, 'gif'); }} onPicked={() => setMenu(null)} /> : null}
+                {faceTab === 'gif' ? <div className="min-h-0 flex-1"><ComposerExtras embedded="gif" onEmoji={insertEmoji} onGif={(url) => { if (blocks.filter((block) => block.type === 'image').length < 10) placeImage(url, 'gif'); }} onPicked={() => setMenu(null)} /></div> : null}
                 {faceTab === 'sticker' ? <ComposerExtras embedded="sticker" onEmoji={insertEmoji} onSticker={(url) => { if (blocks.filter((block) => block.type === 'image').length < 10) placeImage(url, 'sticker'); }} onPicked={() => setMenu(null)} /> : null}
                 {faceTab === 'mood' ? (
                   <div>
@@ -835,7 +902,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
             <label className="mt-3 flex w-fit cursor-pointer items-center gap-[9px] text-[13px] text-[#4a4560] select-none">
               <input type="checkbox" checked={pollDraft.showVoters} onChange={(event) => setPollDraft({ ...pollDraft, showVoters: event.target.checked })} className="peer sr-only" />
               <span className="relative h-5 w-[34px] shrink-0 rounded-full bg-[#d9d5e8] transition peer-checked:bg-[#7c5cf5] after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(0,0,0,.2)] after:transition peer-checked:after:translate-x-[14px]" />
-              Mostrar quem votou
+              Mostrar usuários
             </label>
             <label className="mt-4 mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase" htmlFor="enquete-encerra">Encerra</label>
             <input id="enquete-encerra" type="datetime-local" value={pollDraft.closes} onChange={(event) => setPollDraft({ ...pollDraft, closes: event.target.value })} className="h-11 w-full rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 text-sm outline-none focus:border-[#9b82ff] focus:bg-white" />

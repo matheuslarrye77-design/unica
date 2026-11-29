@@ -13,7 +13,11 @@ export function commentMediaList(media?: CommentMedia | CommentMedia[]): Comment
   return Array.isArray(media) ? media : [media];
 }
 
-export type PostBlock = { type: 'text'; text: string } | { type: 'image'; url: string; display?: 'sticker' | 'gif'; frame?: 'sm' | 'md' | 'lg' };
+export type PostBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; url: string; display?: 'sticker' | 'gif'; frame?: 'sm' | 'md' | 'lg' }
+  | { type: 'video' | 'audio' | 'document'; url: string; name: string; start?: number; duration?: number }
+  | { type: 'poll' };
 
 export type SocialComment = {
   id: string;
@@ -75,7 +79,7 @@ export type SocialPost = {
   poll?: PollOption[];
   pollMultiple?: boolean;
   pollShowVoters?: boolean;
-  pollVoters?: { optionId: string; name: string }[];
+  pollVoters?: { optionId: string; name: string; avatar?: string }[];
   pollClosesAt?: string;
   pollClosed?: boolean;
   votedId?: string | null;

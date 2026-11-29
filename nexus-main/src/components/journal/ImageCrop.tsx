@@ -25,6 +25,8 @@ type Editor = {
   drag: boolean;
   hd: string | null;
   crop: boolean;
+  viewW: number;
+  viewH: number;
 };
 
 const TOOLS: { id: Tool; name: string; icon: typeof Search }[] = [
@@ -98,6 +100,13 @@ function dimensions(editor: Editor) {
 }
 
 function clampPan(editor: Editor) {
+  if (!editor.crop && editor.viewW && editor.viewH) {
+    const maxX = Math.max(0, (editor.viewW * (editor.z - 1)) / 2);
+    const maxY = Math.max(0, (editor.viewH * (editor.z - 1)) / 2);
+    editor.tx = Math.min(maxX, Math.max(-maxX, editor.tx));
+    editor.ty = Math.min(maxY, Math.max(-maxY, editor.ty));
+    return;
+  }
   const size = dimensions(editor);
   const maxX = Math.max(0, (size.w - editor.C) / 2);
   const maxY = Math.max(0, (size.h - editor.C) / 2);
@@ -160,7 +169,11 @@ function drawHandles(context: CanvasRenderingContext2D, box: Box) {
 }
 
 function draw(editor: Editor, context: CanvasRenderingContext2D, darken: boolean) {
-  if (!editor.img || !editor.S) return;
+  if (!editor.img || !editor.S && !editor.viewW) return;
+  if (!editor.crop && editor.viewW && editor.viewH) {
+    paintFitted(context, editor);
+    return;
+  }
   if (!editor.crop) {
     context.clearRect(0, 0, editor.S, editor.S);
     context.save();
@@ -218,7 +231,26 @@ function draw(editor: Editor, context: CanvasRenderingContext2D, darken: boolean
 }
 
 function blankEditor(shape: Shape): Editor {
-  return { img: null, S: 0, M: 0, C: 0, z: 1, tx: 0, ty: 0, rot: 0, fx: 1, fy: 1, op: 1, shape, locked: shape === 'circle' || shape === 'banner', R: { x: 0, y: 0, w: 0, h: 0 }, drag: false, hd: null, crop: true };
+  return { img: null, S: 0, M: 0, C: 0, z: 1, tx: 0, ty: 0, rot: 0, fx: 1, fy: 1, op: 1, shape, locked: shape === 'circle' || shape === 'banner', R: { x: 0, y: 0, w: 0, h: 0 }, drag: false, hd: null, crop: true, viewW: 0, viewH: 0 };
+}
+
+function paintFitted(context: CanvasRenderingContext2D, editor: Editor) {
+  const image = editor.img;
+  if (!image || !editor.viewW || !editor.viewH) return;
+  context.clearRect(0, 0, editor.viewW, editor.viewH);
+  const turned = editor.rot % 2 === 1;
+  const sourceWidth = turned ? image.naturalHeight : image.naturalWidth;
+  const sourceHeight = turned ? image.naturalWidth : image.naturalHeight;
+  const fit = Math.min(editor.viewW / sourceWidth, editor.viewH / sourceHeight) * editor.z;
+  context.save();
+  context.globalAlpha = editor.op;
+  context.translate(editor.viewW / 2 + editor.tx, editor.viewH / 2 + editor.ty);
+  context.scale(editor.fx, editor.fy);
+  context.rotate((editor.rot * Math.PI) / 2);
+  context.scale(fit, fit);
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+  context.restore();
 }
 
 function exportPlain(current: Editor, file: File, onConfirm: (file: File) => void, darken: boolean) {
@@ -266,7 +298,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
   const pinch = useRef(0);
   const zoomTimer = useRef<number>(0);
   const [tool, setTool] = useState<Tool>('zoom');
-  const [view, setView] = useState({ z: 1, shape: forced ?? 'free' as Shape, fx: 1, fy: 1, op: 1, dragging: false });
+  const [view, setView] = useState({ z: 1, shape: forced ?? 'free' as Shape, fx: 1, fy: 1, op: 1, dragging: false, preview: holdCrop });
 
   function paint() {
     const canvas = canvasRef.current;
@@ -277,7 +309,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
 
   function publish() {
     const current = editor.current;
-    setView({ z: current.z, shape: current.shape, fx: current.fx, fy: current.fy, op: current.op, dragging: current.drag });
+    setView({ z: current.z, shape: current.shape, fx: current.fx, fy: current.fy, op: current.op, dragging: current.drag, preview: holdCrop && !current.crop });
   }
 
   function applyZoom(next: number) {
@@ -289,9 +321,36 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
 
   function layout() {
     const canvas = canvasRef.current;
+    const stage = stageRef.current;
     const current = editor.current;
     if (!canvas || !current.img) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    if (holdCrop && !current.crop && stage) {
+      const turned = current.rot % 2 === 1;
+      const sourceWidth = turned ? current.img.naturalHeight : current.img.naturalWidth;
+      const sourceHeight = turned ? current.img.naturalWidth : current.img.naturalHeight;
+      const maxW = Math.min(340, Math.max(200, window.innerWidth - 88));
+      const maxH = Math.min(460, Math.max(180, window.innerHeight - 385));
+      const scale = Math.min(maxW / sourceWidth, maxH / sourceHeight);
+      const width = Math.max(80, Math.round(sourceWidth * scale));
+      const height = Math.max(80, Math.round(sourceHeight * scale));
+      stage.style.width = `${width}px`;
+      stage.style.height = `${height}px`;
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      canvas.getContext('2d')?.setTransform(ratio, 0, 0, ratio, 0, 0);
+      current.viewW = width;
+      current.viewH = height;
+      clampPan(current);
+      paint();
+      return;
+    }
+    if (stage) {
+      stage.style.width = '';
+      stage.style.height = '';
+    }
+    current.viewW = 0;
+    current.viewH = 0;
     const previous = current.S;
     const size = canvas.clientWidth;
     if (!size) return;
@@ -331,7 +390,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
     clampPan(current);
     setTool('zoom');
     publish();
-    paint();
+    requestAnimationFrame(layout);
   }
 
   useEffect(() => {
@@ -373,7 +432,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
       clampPan(current);
       const context = canvas?.getContext('2d');
       if (context) draw(current, context, darken);
-      setView({ z: current.z, shape: current.shape, fx: current.fx, fy: current.fy, op: current.op, dragging: current.drag });
+      setView({ z: current.z, shape: current.shape, fx: current.fx, fy: current.fy, op: current.op, dragging: current.drag, preview: holdCrop && !current.crop });
     };
     canvas?.addEventListener('wheel', onWheel, { passive: false });
     return () => {
@@ -401,7 +460,9 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
   function point(event: ReactPointerEvent<HTMLCanvasElement>) {
     const bounds = canvasRef.current?.getBoundingClientRect();
     if (!bounds?.width) return { x: 0, y: 0 };
-    return { x: ((event.clientX - bounds.left) * editor.current.S) / bounds.width, y: ((event.clientY - bounds.top) * editor.current.S) / bounds.height };
+    const width = editor.current.viewW || editor.current.S;
+    const height = editor.current.viewH || editor.current.S;
+    return { x: ((event.clientX - bounds.left) * width) / bounds.width, y: ((event.clientY - bounds.top) * height) / bounds.height };
   }
 
   function hitHandle(x: number, y: number) {
@@ -574,7 +635,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
         </div>
         <div
           ref={stageRef}
-          className={`relative mx-auto aspect-square w-[min(100%,340px,max(200px,calc(100dvh-385px)))] touch-none overflow-hidden rounded-[18px] bg-[linear-gradient(45deg,#e9e6f3_25%,#fff_0_50%,#e9e6f3_0_75%,#fff_0)] bg-[length:16px_16px] shadow-[0_0_0_1px_#e8e4f4] ${view.dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          className={`${view.preview ? 'relative mx-auto min-h-[80px] w-max max-w-full' : 'relative mx-auto aspect-square w-[min(100%,340px,max(200px,calc(100dvh-385px)))]'} touch-none overflow-hidden rounded-[18px] bg-[linear-gradient(45deg,#e9e6f3_25%,#fff_0_50%,#e9e6f3_0_75%,#fff_0)] bg-[length:16px_16px] shadow-[0_0_0_1px_#e8e4f4] ${view.dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
         >
           <canvas
             ref={canvasRef}
@@ -591,7 +652,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
             const Icon = item.icon;
             const active = tool === item.id;
             return (
-              <button key={item.id} type="button" className={`flex flex-col items-center gap-1.5 bg-transparent p-[3px] text-[11.5px] font-semibold ${active ? 'text-[#4f33b8]' : 'text-[#8a85a0]'}`} onClick={() => { if (item.id === 'crop') editor.current.crop = true; setTool(item.id); paint(); }}>
+              <button key={item.id} type="button" className={`flex flex-col items-center gap-1.5 bg-transparent p-[3px] text-[11.5px] font-semibold ${active ? 'text-[#4f33b8]' : 'text-[#8a85a0]'}`} onClick={() => { if (item.id === 'crop') editor.current.crop = true; setTool(item.id); publish(); requestAnimationFrame(layout); }}>
                 <span className={`grid h-[46px] w-[46px] place-items-center rounded-full ${active ? 'bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#6644e0]'}`}><Icon className="h-5 w-5" /></span>
                 {item.name}
               </button>
@@ -620,8 +681,8 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
           )) : null}
           {tool === 'rot' ? (
             <>
-              <button type="button" className="inline-flex h-[38px] items-center rounded-full border border-[#e8e4f4] bg-white px-2.5 text-[12.5px] font-semibold text-[#4a4560] hover:bg-[#f6f3ff]" onClick={() => { editor.current.rot = (editor.current.rot + 3) % 4; clampPan(editor.current); paint(); }}>↺ Girar à esquerda</button>
-              <button type="button" className="inline-flex h-[38px] items-center rounded-full border border-[#e8e4f4] bg-white px-2.5 text-[12.5px] font-semibold text-[#4a4560] hover:bg-[#f6f3ff]" onClick={() => { editor.current.rot = (editor.current.rot + 1) % 4; clampPan(editor.current); paint(); }}>↻ Girar à direita</button>
+              <button type="button" className="inline-flex h-[38px] items-center rounded-full border border-[#e8e4f4] bg-white px-2.5 text-[12.5px] font-semibold text-[#4a4560] hover:bg-[#f6f3ff]" onClick={() => { editor.current.rot = (editor.current.rot + 3) % 4; requestAnimationFrame(layout); }}>↺ Girar à esquerda</button>
+              <button type="button" className="inline-flex h-[38px] items-center rounded-full border border-[#e8e4f4] bg-white px-2.5 text-[12.5px] font-semibold text-[#4a4560] hover:bg-[#f6f3ff]" onClick={() => { editor.current.rot = (editor.current.rot + 1) % 4; requestAnimationFrame(layout); }}>↻ Girar à direita</button>
             </>
           ) : null}
           {tool === 'flip' ? (

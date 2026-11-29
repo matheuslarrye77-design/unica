@@ -38,7 +38,8 @@ const AudioClip: FC<{ url: string; start: number; duration?: number }> = ({ url,
   return <audio ref={ref} src={url} controls preload="metadata" className="w-full" />;
 };
 
-const PostFlow: FC<{ blocks: PostBlock[]; domId: string; postId: string }> = ({ blocks, domId, postId }) => {
+const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVote: (optionId: string) => void }> = ({ blocks, domId, post, onVote }) => {
+  const postId = post.id;
   const pieces: ReactElement[] = [];
   let row: { url: string; display: 'sticker' | 'gif'; index: number }[] = [];
   const flush = () => {
@@ -65,12 +66,39 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; postId: string }> = ({ 
       pieces.push(<ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={block.text} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />);
       return;
     }
-    if (block.display === 'sticker' || block.display === 'gif') {
+    if (block.type === 'image' && (block.display === 'sticker' || block.display === 'gif')) {
       row.push({ url: block.url, display: block.display, index });
       return;
     }
     flush();
-    pieces.push(<ZoomImage key={`${postId}-imagem-${index}`} src={block.url} className="block h-auto max-h-[420px] w-full rounded-[12px] bg-[#F6F4FC] object-contain" />);
+    if (block.type === 'image') {
+      pieces.push(<ZoomImage key={`${postId}-imagem-${index}`} src={block.url} className="block h-auto max-h-[420px] w-full rounded-[12px] bg-[#F6F4FC] object-contain" />);
+      return;
+    }
+    if (block.type === 'video') {
+      pieces.push(<video key={`${postId}-video-${index}`} src={block.url} controls preload="metadata" playsInline className="max-h-[420px] w-full rounded-xl bg-black" />);
+      return;
+    }
+    if (block.type === 'audio') {
+      pieces.push(
+        <div key={`${postId}-audio-${index}`} className="rounded-xl border border-border px-3 py-2">
+          <AudioClip url={block.url} start={block.start ?? 0} duration={block.duration} />
+        </div>,
+      );
+      return;
+    }
+    if (block.type === 'document') {
+      pieces.push(
+        <a key={`${postId}-arquivo-${index}`} href={block.url} download={block.name} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm text-foreground">
+          <FileText className="h-4 w-4 text-primary" />
+          {block.name}
+        </a>,
+      );
+      return;
+    }
+    if (block.type === 'poll') {
+      pieces.push(<PollPost key={`${postId}-enquete-${index}`} post={post} onVote={onVote} expandId={`${domId}-enquete`} />);
+    }
   });
   flush();
   return <div className="mt-2 space-y-2">{pieces}</div>;
@@ -114,7 +142,10 @@ export const PostCard: FC<{
   const plain = post.kind === 'text' || post.kind === 'image' || post.kind === 'leadership';
   const domId = anchorId ?? post.id;
   const composed = post.kind === 'recognition' || post.kind === 'announcement';
-  const blocks = (post.blocks ?? []).filter((block) => !(post.kind === 'poll' && block.type === 'text'));
+  const rawBlocks = post.blocks ?? [];
+  const inlinePoll = rawBlocks.some((block) => block.type === 'poll');
+  const blocks = inlinePoll ? rawBlocks : rawBlocks.filter((block) => !(post.kind === 'poll' && block.type === 'text'));
+  const blockUrls = new Set(rawBlocks.flatMap((block) => block.type === 'video' || block.type === 'audio' || block.type === 'document' ? [block.url] : []));
   const decorations = composed ? blocks.filter((block) => block.type === 'image' && block.display) : [];
   const mood = MOODS.find((item) => item.emoji === post.mood);
   const recognition = post.kind === 'recognition';
@@ -211,7 +242,7 @@ export const PostCard: FC<{
           </div>
         </form>
       ) : !composed && blocks.length > 0 ? (
-        <PostFlow blocks={blocks} domId={domId} postId={post.id} />
+        <PostFlow blocks={blocks} domId={domId} post={post} onVote={onVote} />
       ) : (
         <>
           {plain && post.body ? <div className="mt-3.5 ml-[62px] max-[520px]:ml-0"><ReadMore id={`${domId}-texto`} text={post.body} className="text-[14.5px] leading-relaxed text-[#3a3552]" /></div> : null}
@@ -226,7 +257,7 @@ export const PostCard: FC<{
         </div>
       ) : null}
       {post.kind === 'leadership' && post.image ? <ZoomImage src={post.image} className="mt-3 max-h-80 w-full rounded-[12px] object-cover" /> : null}
-      {!composed ? (post.attachments?.length ? post.attachments : post.attachment ? [post.attachment] : []).map((item, index) => (
+      {!composed ? (post.attachments?.length ? post.attachments : post.attachment ? [post.attachment] : []).filter((item) => !item.url || !blockUrls.has(item.url)).map((item, index) => (
         <div key={`${item.url ?? item.name}-${index}`}>
           {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" className="mt-3 max-h-[420px] w-full rounded-xl bg-black" /> : null}
           {item.type === 'audio' && item.url ? (
@@ -252,8 +283,8 @@ export const PostCard: FC<{
 
       {post.kind === 'announcement' ? <AnnouncementPost post={post} expandId={`${domId}-noticia`} onVote={onVote} /> : null}
       {post.kind === 'recognition' ? <RecognitionPost post={post} expandId={`${domId}-reconhecimento`} onVote={onVote} /> : null}
-      {post.kind === 'poll' ? <PollPost post={post} onVote={onVote} expandId={`${domId}-enquete`} /> : null}
-      {post.kind !== 'poll' && !composed && post.poll && post.poll.length > 0 ? <PollPost post={post} onVote={onVote} optionsOnly expandId={`${domId}-enquete`} /> : null}
+      {!inlinePoll && post.kind === 'poll' ? <PollPost post={post} onVote={onVote} expandId={`${domId}-enquete`} /> : null}
+      {!inlinePoll && post.kind !== 'poll' && !composed && post.poll && post.poll.length > 0 ? <PollPost post={post} onVote={onVote} optionsOnly expandId={`${domId}-enquete`} /> : null}
       {post.kind === 'event' ? <EventPost post={post} expandId={`${domId}-evento`} /> : null}
 
       {repost ? (

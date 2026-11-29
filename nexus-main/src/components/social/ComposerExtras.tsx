@@ -162,7 +162,7 @@ export const ComposerExtras: FC<{
     </>
   );
 
-  if (embedded) return <div className="min-w-0">{body}</div>;
+  if (embedded) return <div className={embedded === 'gif' ? 'flex h-full min-h-0 flex-col' : 'min-w-0'}>{body}</div>;
 
   return (
     <div className="min-w-0" ref={barRef}>

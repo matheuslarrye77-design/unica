@@ -58,7 +58,12 @@ type FeedPost = {
   body: string;
   image?: string;
   images?: string[];
-  blocks?: ({ type: 'text'; text: string } | { type: 'image'; url: string; display?: 'sticker' | 'gif'; frame?: 'sm' | 'md' | 'lg' })[];
+  blocks?: (
+    | { type: 'text'; text: string }
+    | { type: 'image'; url: string; display?: 'sticker' | 'gif'; frame?: 'sm' | 'md' | 'lg' }
+    | { type: 'video' | 'audio' | 'document'; url: string; name: string; start?: number; duration?: number }
+    | { type: 'poll' }
+  )[];
   attachment?: { type: 'video' | 'document' | 'audio'; name: string; url?: string; start?: number; duration?: number };
   attachments?: { type: 'video' | 'document' | 'audio'; name: string; url?: string; start?: number; duration?: number }[];
   likes: number;
@@ -83,6 +88,8 @@ type FeedPost = {
   votes?: Record<string, string>;
   voteSets?: Record<string, string[]>;
   voteNames?: Record<string, string>;
+  voteAvatars?: Record<string, string>;
+  voteOrder?: string[];
   eventWhen?: string;
   eventWhere?: string;
   audience?: 'team' | 'management';
@@ -221,6 +228,11 @@ function cleanBlocks(value: unknown): FeedPost['blocks'] {
       const frame = block.frame === 'sm' || block.frame === 'md' || block.frame === 'lg' ? block.frame : undefined;
       if (url) blocks.push({ type: 'image', url, ...(display ? { display } : {}), ...(frame ? { frame } : {}) });
     }
+    if (block.type === 'video' || block.type === 'audio' || block.type === 'document') {
+      const file = cleanAttachment(block);
+      if (file?.url) blocks.push({ type: file.type, url: file.url, name: file.name, ...(file.start !== undefined ? { start: file.start, duration: file.duration } : {}) });
+    }
+    if (block.type === 'poll') blocks.push({ type: 'poll' });
     if (blocks.length >= 20) break;
   }
   return blocks;
@@ -530,17 +542,43 @@ export function extraApi(): Connect.NextHandleFunction {
     fs.writeFileSync(file, JSON.stringify(store, null, 2));
   }
 
+  function avatarFor(userId: string, stored?: string) {
+    if (stored) return stored;
+    return accounts.find((item) => item.id === userId)?.avatar ?? '';
+  }
+
+  function rememberVoter(post: FeedPost, user: Account, active: boolean) {
+    post.voteNames = post.voteNames ?? {};
+    post.voteAvatars = post.voteAvatars ?? {};
+    post.voteOrder = (post.voteOrder ?? []).filter((id) => id !== user.id);
+    if (!active) {
+      delete post.voteNames[user.id];
+      delete post.voteAvatars[user.id];
+      return;
+    }
+    post.voteNames[user.id] = user.name;
+    post.voteAvatars[user.id] = user.avatar;
+    post.voteOrder.push(user.id);
+  }
+
   function voterRows(post: FeedPost) {
     const names = post.voteNames ?? {};
-    const rows: { optionId: string; name: string }[] = [];
+    const avatars = post.voteAvatars ?? {};
+    const rows: { optionId: string; name: string; avatar: string; userId: string }[] = [];
     if (post.pollMultiple) {
       for (const [userId, picked] of Object.entries(post.voteSets ?? {})) {
-        for (const optionId of picked) rows.push({ optionId, name: names[userId] || 'Alguém' });
+        for (const optionId of picked) rows.push({ optionId, userId, name: names[userId] || 'Alguém', avatar: avatarFor(userId, avatars[userId]) });
       }
-      return rows;
+    } else {
+      for (const [userId, optionId] of Object.entries(post.votes ?? {})) rows.push({ optionId, userId, name: names[userId] || 'Alguém', avatar: avatarFor(userId, avatars[userId]) });
     }
-    for (const [userId, optionId] of Object.entries(post.votes ?? {})) rows.push({ optionId, name: names[userId] || 'Alguém' });
-    return rows;
+    const order = post.voteOrder ?? [];
+    rows.sort((a, b) => {
+      const left = order.indexOf(a.userId);
+      const right = order.indexOf(b.userId);
+      return (left < 0 ? 0 : left) - (right < 0 ? 0 : right);
+    });
+    return rows.map(({ optionId, name, avatar }) => ({ optionId, name, avatar }));
   }
 
   function publicPost(post: FeedPost, user: Account, savedIds: string[]) {
@@ -893,9 +931,7 @@ export function extraApi(): Connect.NextHandleFunction {
               option.votes += 1;
             }
             post.voteSets[user.id] = [...picked];
-            post.voteNames = post.voteNames ?? {};
-            if (post.voteSets[user.id].length) post.voteNames[user.id] = user.name;
-            else delete post.voteNames[user.id];
+            rememberVoter(post, user, post.voteSets[user.id].length > 0);
             post.updatedAt = new Date().toISOString();
             return { store: feed, post };
           }
@@ -903,7 +939,7 @@ export function extraApi(): Connect.NextHandleFunction {
           const previous = post.votes[user.id];
           if (previous === optionId) {
             delete post.votes[user.id];
-            if (post.voteNames) delete post.voteNames[user.id];
+            rememberVoter(post, user, false);
             const current = post.poll.find((item) => item.id === optionId);
             if (current) current.votes = Math.max(0, current.votes - 1);
           } else {
@@ -912,8 +948,7 @@ export function extraApi(): Connect.NextHandleFunction {
               if (old) old.votes = Math.max(0, old.votes - 1);
             }
             post.votes[user.id] = optionId;
-            post.voteNames = post.voteNames ?? {};
-            post.voteNames[user.id] = user.name;
+            rememberVoter(post, user, true);
             const next = post.poll.find((item) => item.id === optionId);
             if (next) next.votes += 1;
           }
