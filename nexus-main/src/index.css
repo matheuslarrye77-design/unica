@@ -354,6 +354,9 @@ button.choice-chip[aria-pressed="true"] {
   font-size: 13.5px;
   font-weight: 600;
 }
+button.choice-chip:focus-visible {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #9b82ff;
+}
 textarea.grow-note {
   field-sizing: fixed;
   height: 84px;

@@ -15,7 +15,7 @@ import {
   ACTIVITY_STATUSES,
   CHANNEL_LABEL,
   PRIORITY_LABEL,
-  missionChannel,
+  missionChannels,
   STATUS_LABEL,
   type Activity,
   type ActivityStatus,
@@ -130,7 +130,7 @@ export const ActivityCardView: FC<{
             <p className={cn('mt-3 text-sm leading-6 text-gray-500', reading ? 'whitespace-pre-wrap' : 'line-clamp-2 h-12')}>{detail || ' '}</p>
 
             <div className="mt-5 flex flex-wrap gap-2">
-              {leadership && missionChannel(activity) ? <span className="rounded-full bg-[#EDE7FE] px-3 py-1 text-xs font-semibold text-[#4600F3]">{CHANNEL_LABEL[missionChannel(activity)!]}</span> : null}
+              {leadership ? missionChannels(activity).map((channel) => <span key={channel} className="rounded-full bg-[#EDE7FE] px-3 py-1 text-xs font-semibold text-[#4600F3]">{CHANNEL_LABEL[channel]}</span>) : null}
               {leadership ? <span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-semibold text-violet-700">Missão</span> : null}
               <span className={cn('inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold', tone.pill)}>
                 <Flag className={cn('h-3 w-3', tone.icon)} />

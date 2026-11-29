@@ -14,7 +14,7 @@ export default defineConfig({
   },
   server: {
     watch: {
-      ignored: ['**/data/**'],
+      ignored: [path.resolve(__dirname, 'data')],
     },
   },
   resolve: {

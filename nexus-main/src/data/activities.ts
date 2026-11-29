@@ -26,6 +26,7 @@ export type Activity = {
   source: string;
   origin: ActivityOrigin;
   channel?: MissionChannel | null;
+  channels?: MissionChannel[] | null;
   assignee: string;
   dueDate: string | null;
   completedOn: string | null;
@@ -43,6 +44,7 @@ export type ActivityDraft = {
   source?: string;
   origin?: ActivityOrigin;
   channel?: MissionChannel | null;
+  channels?: MissionChannel[] | null;
   assignee: string;
   dueDate: string | null;
   completedOn?: string | null;
@@ -223,28 +225,39 @@ export type ActivityStore = {
   categories: string[];
 };
 
-export function missionChannel(activity: Pick<Activity, 'origin' | 'source' | 'category' | 'channel'>): MissionChannel | null {
-  if (activity.channel === 'email' || activity.channel === 'ligacao' || activity.channel === 'chat') return activity.channel;
-  if (activity.origin !== 'leadership') return null;
+/** Canal de uma missão: e-mail, ligação ou chat. */
+function isMissionChannel(value: unknown): value is MissionChannel {
+  return value === 'email' || value === 'ligacao' || value === 'chat';
+}
+
+export function missionChannels(activity: Pick<Activity, 'origin' | 'source' | 'category' | 'channel' | 'channels'>): MissionChannel[] {
+  const listed = (activity.channels ?? []).filter(isMissionChannel);
+  if (listed.length) return [...new Set(listed)];
+  if (isMissionChannel(activity.channel)) return [activity.channel];
+  if (activity.origin !== 'leadership') return [];
   const hint = `${activity.source} ${activity.category}`;
-  if (/e-?mail/i.test(hint)) return 'email';
-  if (/chat/i.test(hint)) return 'chat';
-  if (/liga|atendimento/i.test(hint)) return 'ligacao';
-  return null;
+  if (/e-?mail/i.test(hint)) return ['email'];
+  if (/chat/i.test(hint)) return ['chat'];
+  if (/liga|atendimento/i.test(hint)) return ['ligacao'];
+  return [];
+}
+
+export function missionChannel(activity: Pick<Activity, 'origin' | 'source' | 'category' | 'channel' | 'channels'>): MissionChannel | null {
+  return missionChannels(activity)[0] ?? null;
 }
 
 export function canSeeMission(activity: Activity) {
   if (activity.origin !== 'leadership') return true;
-  const channel = missionChannel(activity);
-  if (!channel) return true;
+  const channels = missionChannels(activity);
+  if (!channels.length) return true;
   const user = actor();
   if (isLeader(user)) return true;
   const demo = DEMO_PROFILES.find((item) => item.userId === user.id) as { funcao?: string } | undefined;
   const funcao = demo?.funcao ?? teamRoster.find((person) => person.name === user.name)?.funcao;
   if (funcao === 'Líder' || funcao === 'Supervisor') return true;
-  if (funcao === 'E-mail') return channel === 'email';
-  if (funcao === 'Ligação') return channel === 'ligacao';
-  if (funcao === 'Chat') return channel === 'chat';
+  if (funcao === 'E-mail') return channels.includes('email');
+  if (funcao === 'Ligação') return channels.includes('ligacao');
+  if (funcao === 'Chat') return channels.includes('chat');
   return false;
 }
 
@@ -385,7 +398,8 @@ export function createActivity(activities: Activity[], draft: ActivityDraft): Ac
     assignee: draft.assignee,
     dueDate: draft.dueDate,
     completedOn: draft.completedOn ?? null,
-    channel: draft.channel ?? null,
+    channel: draft.channel ?? draft.channels?.[0] ?? null,
+    channels: draft.channels ?? null,
     position: column.length,
     createdAt: now,
     updatedAt: now,
@@ -407,7 +421,8 @@ export function updateActivity(activities: Activity[], id: string, draft: Activi
           category: draft.category.trim(),
           source: draft.source?.trim() || item.source,
           origin: draft.origin ?? item.origin,
-          channel: draft.channel ?? null,
+          channel: draft.channel ?? draft.channels?.[0] ?? null,
+          channels: draft.channels ?? null,
           assignee: draft.assignee,
           dueDate: draft.dueDate,
           completedOn: draft.completedOn ?? item.completedOn,
@@ -424,7 +439,8 @@ export function updateActivity(activities: Activity[], id: string, draft: Activi
         category: draft.category.trim(),
         source: draft.source?.trim() || item.source,
         origin: draft.origin ?? item.origin,
-        channel: draft.channel ?? null,
+        channel: draft.channel ?? draft.channels?.[0] ?? null,
+        channels: draft.channels ?? null,
         assignee: draft.assignee,
         dueDate: draft.dueDate,
         completedOn: draft.completedOn ?? item.completedOn,

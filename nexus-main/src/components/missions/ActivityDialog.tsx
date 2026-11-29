@@ -1,10 +1,10 @@
 import { type FC, type FormEvent, useEffect, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Calendar, ChevronDown } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { ACTIVITY_ASSIGNEES, CHANNEL_LABEL, PRIORITY_LABEL, missionChannel, type Activity, type ActivityDraft, type ActivityPriority, type ActivityStatus, type MissionChannel } from '@/data/activities';
+import { ACTIVITY_ASSIGNEES, CHANNEL_LABEL, PRIORITY_LABEL, missionChannels, type Activity, type ActivityDraft, type ActivityPriority, type ActivityStatus, type MissionChannel } from '@/data/activities';
 
 const priorities: ActivityPriority[] = ['high', 'medium', 'low'];
 
@@ -23,9 +23,8 @@ export const ActivityDialog: FC<{
   const [assignee, setAssignee] = useState(ACTIVITY_ASSIGNEES[0]);
   const [priority, setPriority] = useState<ActivityPriority>('medium');
   const [category, setCategory] = useState(categories[0] ?? 'Geral');
-  const [customCategory, setCustomCategory] = useState('');
   const [dueDate, setDueDate] = useState('');
-  const [channel, setChannel] = useState<MissionChannel>('chat');
+  const [channels, setChannels] = useState<MissionChannel[]>(['chat']);
   const [error, setError] = useState('');
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const assigneeRef = useRef<HTMLDivElement>(null);
@@ -37,9 +36,8 @@ export const ActivityDialog: FC<{
     setAssignee(activity?.assignee ?? ACTIVITY_ASSIGNEES[0]);
     setPriority(activity?.priority ?? 'medium');
     setCategory(activity?.category ?? categories[0] ?? 'Geral');
-    setCustomCategory('');
     setDueDate(activity?.dueDate ?? '');
-    setChannel(activity ? (missionChannel(activity) ?? 'chat') : 'chat');
+    setChannels(activity ? (missionChannels(activity).length ? missionChannels(activity) : ['chat']) : ['chat']);
     setError('');
     setAssigneeOpen(false);
   }, [open, activity, categories]);
@@ -53,39 +51,52 @@ export const ActivityDialog: FC<{
     return () => document.removeEventListener('mousedown', close);
   }, [assigneeOpen]);
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  function toggleChannel(item: MissionChannel) {
+    setChannels((current) => current.includes(item) ? current.filter((channel) => channel !== item) : [...current, item]);
+  }
+
+  function submit(event: FormEvent | null, kind: 'activity' | 'mission') {
+    event?.preventDefault();
     if (!title.trim()) {
       setError('Informe o título da atividade.');
       return;
     }
-    const nextCategory = leadership ? CHANNEL_LABEL[channel] : (customCategory.trim() || category || 'Pessoal');
+    const mission = kind === 'mission' || (mode === 'edit' && (activity?.origin === 'leadership' || leadership));
+    if (mission && channels.length === 0) {
+      setError('Escolha quem vê a missão.');
+      return;
+    }
+    const audience = mission ? channels : [];
     onSubmit({
       title,
       description,
       assignee,
       priority,
-      category: nextCategory,
-      channel: leadership ? channel : null,
+      category: mission ? audience.map((item) => CHANNEL_LABEL[item]).join(', ') : (category || 'Pessoal'),
+      source: mission ? 'Missão da liderança' : 'Pessoal',
+      origin: mission ? 'leadership' : 'mine',
+      channel: audience[0] ?? null,
+      channels: audience.length ? audience : null,
       dueDate: dueDate || null,
       status: activity?.status ?? status,
     });
   }
 
-  const field = 'h-[42px] w-full rounded-[11px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 text-sm shadow-none outline-none focus:border-[#9b82ff] focus:bg-white';
-  const legend = 'mb-1.5 text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase';
+  const field = 'h-11 w-full rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 text-sm shadow-none outline-none focus:border-[#9b82ff] focus:bg-white focus:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]';
+  const legend = 'mb-1.5 text-[11.5px] font-bold tracking-[0.06em] text-[#8a85a0] uppercase';
+  const showAudience = mode === 'create' || activity?.origin === 'leadership' || leadership;
   const initials = assignee.split(' ').map((part) => part[0]).slice(0, 2).join('');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent overlayClassName="bg-slate-900/25 backdrop-blur-md" className="rounded-[22px] border-0 p-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35),0_2px_6px_rgba(31,27,46,0.06)] sm:max-w-[520px]">
+      <DialogContent overlayClassName="bg-slate-900/25 backdrop-blur-md" className="rounded-[28px] border-0 p-6 shadow-[0_30px_70px_-20px_rgba(31,27,46,0.45),0_0_0_1px_#e8e4f4] sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle className="text-lg font-bold tracking-tight">{mode === 'create' ? 'Nova atividade' : 'Editar atividade'}</DialogTitle>
+          <DialogTitle className="text-[21px] font-bold tracking-[-0.015em]">{mode === 'create' ? 'Nova atividade' : 'Editar atividade'}</DialogTitle>
           <DialogDescription className="text-[13px] text-[#8a85a0]">
             {mode === 'create' ? 'A atividade entra na coluna escolhida.' : 'Atualize os dados desta atividade.'}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid gap-3.5">
+        <form onSubmit={(event) => submit(event, 'activity')} className="grid gap-3.5">
           <div>
             <Label htmlFor="atividade-titulo" className={legend}>Título</Label>
             <Input id="atividade-titulo" value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} placeholder="Nome da atividade" className={field} />
@@ -93,7 +104,7 @@ export const ActivityDialog: FC<{
           </div>
           <div>
             <Label htmlFor="atividade-descricao" className={legend}>Descrição</Label>
-            <Textarea id="atividade-descricao" value={description} maxLength={1000} onChange={(event) => setDescription(event.target.value)} placeholder="Descreva o que precisa ser feito" className="grow-note short rounded-[11px] border-[1.5px] border-transparent bg-[#f6f5fa] text-sm focus:border-[#9b82ff] focus:bg-white" />
+            <Textarea id="atividade-descricao" value={description} maxLength={1000} onChange={(event) => setDescription(event.target.value)} placeholder="Descreva o que precisa ser feito" className="h-[76px] min-h-[76px] resize-none rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 py-3 text-sm leading-normal focus:border-[#9b82ff] focus:bg-white focus:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]" />
           </div>
           <div ref={assigneeRef} className="relative">
             <span className={legend}>Responsável</span>
@@ -121,10 +132,10 @@ export const ActivityDialog: FC<{
             <span className={legend}>Prioridade</span>
             <div className="flex items-center gap-1.5">
               {priorities.map((item) => {
-                const dot = item === 'high' ? '#e5484d' : item === 'medium' ? '#f5a524' : '#4cb782';
+                const dot = item === 'high' ? '#e5484d' : item === 'medium' ? '#f5a524' : '#2fb37c';
                 const on = priority === item;
                 return (
-                  <button key={item} type="button" aria-pressed={on} onClick={() => setPriority(item)} className={`choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[13px] outline-none ${on ? 'bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]'}`}>
+                  <button key={item} type="button" aria-pressed={on} onClick={() => setPriority(item)} className={`choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[13px] outline-none ${on ? 'border-transparent bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]'}`}>
                     <span className="h-1.5 w-1.5 rounded-full" style={{ background: on ? '#fff' : dot }} />
                     {PRIORITY_LABEL[item]}
                   </button>
@@ -132,25 +143,34 @@ export const ActivityDialog: FC<{
               })}
             </div>
           </div>
-          {leadership ? (
+          {showAudience ? (
             <div>
               <span className={legend}>Quem vê a missão</span>
-              <div className="flex flex-wrap gap-2">
-                {(Object.keys(CHANNEL_LABEL) as MissionChannel[]).map((item) => (
-                  <button key={item} type="button" aria-pressed={channel === item} onClick={() => setChannel(item)} className={`h-11 rounded-2xl px-4 text-base font-semibold ${channel === item ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)]'}`}>
-                    {CHANNEL_LABEL[item]}
-                  </button>
-                ))}
+              <div className="flex min-h-[46px] items-center gap-1.5" role="group" aria-label="Quem vê a missão">
+                {(Object.keys(CHANNEL_LABEL) as MissionChannel[]).map((item) => {
+                  const on = channels.includes(item);
+                  return (
+                    <button key={item} type="button" aria-pressed={on} onClick={() => toggleChannel(item)} className={`choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[13px] outline-none ${on ? 'border-transparent bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]'}`}>
+                      {CHANNEL_LABEL[item]}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : null}
           <div>
             <Label htmlFor="atividade-prazo" className={legend}>Prazo</Label>
-            <Input id="atividade-prazo" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} className={field} />
+            <div className="relative">
+              <Input id="atividade-prazo" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} className={`${field} pr-11 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`} />
+              <Calendar className="pointer-events-none absolute top-1/2 right-3.5 h-[18px] w-[18px] -translate-y-1/2 text-[#6644e0]" />
+            </div>
           </div>
-          <div className="mt-1 flex justify-end gap-2 border-t border-[#e8e4f4] pt-3.5">
-            <button type="button" onClick={() => onOpenChange(false)} className="rounded-[11px] px-5 py-2.5 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff]">Cancelar</button>
-            <button type="submit" className="rounded-[11px] bg-[#6644e0] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]">{mode === 'create' ? 'Criar atividade' : 'Salvar'}</button>
+          <div className="mt-1 flex items-center justify-end gap-2.5 border-t border-[#e8e4f4] pt-4">
+            <button type="button" onClick={() => onOpenChange(false)} className="h-11 rounded-full px-[18px] text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Cancelar</button>
+            {mode === 'create' ? (
+              <button type="button" onClick={() => submit(null, 'mission')} className="h-11 rounded-full border border-[#d9ccff] bg-white px-5 text-sm font-semibold text-[#4f33b8] hover:bg-[#f6f3ff]">Criar missão</button>
+            ) : null}
+            <button type="submit" className="h-11 rounded-full bg-[#6644e0] px-6 text-[14.5px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]">{mode === 'create' ? 'Criar atividade' : 'Salvar'}</button>
           </div>
         </form>
       </DialogContent>

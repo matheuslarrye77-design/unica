@@ -144,7 +144,7 @@ export const ActivityBoard: FC = () => {
     const next: ActivityDraft = {
       ...draft,
       source: editing?.source ?? draft.source ?? 'Pessoal',
-      origin: editing?.origin ?? (tab === 'leadership' ? 'leadership' : 'mine'),
+      origin: draft.origin ?? editing?.origin ?? 'mine',
       completedOn: (editing?.status ?? createStatus) === 'done' ? editing?.completedOn ?? today : editing?.completedOn ?? null,
     };
     setCategories((current) => current.includes(next.category) ? current : [...current, next.category]);

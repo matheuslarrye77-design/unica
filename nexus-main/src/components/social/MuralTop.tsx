@@ -2,7 +2,7 @@ import { NotificationDropdown } from '@/components/NotificationDropdown';
 import { MOODS } from '@/components/shell/TeamMood';
 import { calendarEvents } from '@/data/mockData';
 import { teamRoster, type TeamMember } from '@/data/team';
-import { CHANNEL_LABEL, STATUS_LABEL, canSeeMission, loadActivityStore, missionChannel, type Activity } from '@/data/activities';
+import { CHANNEL_LABEL, STATUS_LABEL, canSeeMission, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
 import { parseAgendaDate, useAgendaEvents } from '@/lib/events';
 import { saveMood, useInstitution } from '@/lib/institution';
 import { actor } from '@/lib/session';
@@ -400,12 +400,12 @@ const MissionMenu: FC<{ count: number; items: Activity[] }> = ({ count, items })
         {items.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-gray-500">Você está em dia.</p>
         ) : items.map((item) => {
-          const channel = missionChannel(item);
+          const channels = missionChannels(item).map((channel) => CHANNEL_LABEL[channel]).join(', ');
           const when = missionWhen(item);
           return (
             <div key={item.id} className="border-b border-gray-100 px-4 py-3 last:border-0">
               <p className="text-sm font-semibold leading-5 text-gray-800">{item.title}</p>
-              <p className="mt-1 text-xs text-gray-500">{[channel ? CHANNEL_LABEL[channel] : 'Missão', STATUS_LABEL[item.status], when].filter(Boolean).join(' · ')}</p>
+              <p className="mt-1 text-xs text-gray-500">{[channels || 'Missão', STATUS_LABEL[item.status], when].filter(Boolean).join(' · ')}</p>
             </div>
           );
         })}
