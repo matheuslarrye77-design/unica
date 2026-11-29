@@ -451,6 +451,14 @@ textarea.grow-note.caption:focus-visible {
   transform-origin: top left;
   animation: composer-pop .18s ease;
 }
+.gif-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #d9ccff transparent;
+}
+.gif-scroll::-webkit-scrollbar { width: 8px; }
+.gif-scroll::-webkit-scrollbar-thumb { background: #d9ccff; border-radius: 8px; }
+.gif-scroll::-webkit-scrollbar-thumb:hover { background: #9b82ff; }
+.gif-scroll::-webkit-scrollbar-track { background: transparent; }
 @keyframes composer-pop {
   from { opacity: 0; transform: translateY(-8px) scale(.97); }
   to { opacity: 1; transform: none; }

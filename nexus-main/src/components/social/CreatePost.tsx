@@ -1,5 +1,5 @@
-import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Scissors, Send, Smile, Users, Video, X } from 'lucide-react';
-import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FC, type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
+import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Send, Smile, Users, Video, X } from 'lucide-react';
+import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FC, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { Emoji, EmojiText } from '@/components/Emoji';
@@ -27,6 +27,7 @@ export type NewPostDraft = {
   attachments?: Attachment[];
   poll?: PollOption[];
   pollMultiple?: boolean;
+  pollShowVoters?: boolean;
   pollClosesAt?: string;
   audience?: 'team' | 'management';
   mood?: string;
@@ -51,10 +52,11 @@ function clipboardFile(data: DataTransfer | null) {
 export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise<void>; journal?: JournalShare | null; onClearJournal?: () => void }> = ({ onPublish, journal, onClearJournal }) => {
   const [blocks, setBlocks] = useState<DraftBlock[]>([{ id: 'texto', type: 'text', text: '' }]);
   const [editing, setEditing] = useState<File | null>(null);
-  const [cropId, setCropId] = useState<string | null>(null);
+  const photoQueue = useRef<File[]>([]);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pollMultiple, setPollMultiple] = useState(false);
+  const [pollShowVoters, setPollShowVoters] = useState(false);
   const [pollCloses, setPollCloses] = useState('');
   const [recording, setRecording] = useState(false);
   const [recordedSeconds, setRecordedSeconds] = useState(0);
@@ -77,7 +79,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const [sending, setSending] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
-  const [pollDraft, setPollDraft] = useState<{ question: string; options: string[]; multiple: boolean; closes: string } | null>(null);
+  const [pollDraft, setPollDraft] = useState<{ question: string; options: string[]; multiple: boolean; showVoters: boolean; closes: string } | null>(null);
   const [pollTried, setPollTried] = useState(false);
   const [options, setOptions] = useState(['', '']);
   const [over, setOver] = useState(false);
@@ -117,19 +119,29 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     requestAnimationFrame(() => fields.current[focus]?.focus());
   }
 
-  function addImages(files: File[]) {
-    const count = blocks.filter((block) => block.type === 'image').length;
-    if (count + files.length > 10) {
+  function enqueuePhotos(files: File[]) {
+    const photos = files.filter((file) => file.type.startsWith('image/') && file.type !== 'image/gif');
+    const gifs = files.filter((file) => file.type === 'image/gif');
+    const count = blocks.filter((block) => block.type === 'image').length + photoQueue.current.length + (editing ? 1 : 0);
+    if (count + photos.length + gifs.length > 10) {
       toast.error('É possível enviar até 10 fotos.');
       return;
     }
-    files.forEach((file) => void uploadImage(file, file.type === 'image/gif' ? 'gif' : undefined));
+    gifs.forEach((file) => void uploadImage(file, 'gif'));
+    if (!photos.length) return;
+    if (editing) {
+      photoQueue.current.push(...photos);
+      return;
+    }
+    const [first, ...rest] = photos;
+    photoQueue.current = rest;
+    setEditing(first);
   }
 
   function readImage(event: ChangeEvent<HTMLInputElement>) {
     const files = [...(event.target.files ?? [])].filter((file) => file.type.startsWith('image/'));
     event.target.value = '';
-    addImages(files);
+    enqueuePhotos(files);
   }
 
   async function uploadImage(file: File, display?: 'gif') {
@@ -144,27 +156,17 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     }
   }
 
-  async function openCrop(id: string, url: string) {
-    try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('foto');
-      const blob = await response.blob();
-      setCropId(id);
-      setEditing(new File([blob], 'foto.jpg', { type: blob.type || 'image/jpeg' }));
-    } catch {
-      toast.error('Não foi possível abrir a foto para cortar.');
-    }
+  function finishPhoto() {
+    const next = photoQueue.current.shift() ?? null;
+    setEditing(next);
   }
 
   async function confirmImage(file: File) {
-    const target = cropId;
-    setEditing(null);
-    setCropId(null);
+    finishPhoto();
     try {
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
-      if (target) setBlocks((current) => current.map((item) => item.id === target && item.type === 'image' ? { ...item, url: uploaded.url } : item));
-      else placeImage(uploaded.url);
+      placeImage(uploaded.url);
     } catch {
       toast.error('Não foi possível enviar a foto.');
     } finally {
@@ -245,7 +247,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   function receiveFiles(files: File[]) {
     const images = files.filter((file) => fileKind(file) === 'image');
-    if (images.length > 0) addImages(images);
+    if (images.length > 0) enqueuePhotos(images);
     files.filter((file) => fileKind(file) === 'video').forEach((file) => takeVideo(file));
     files.filter((file) => fileKind(file) === 'audio').forEach((file) => takeAudio(file));
     files.filter((file) => fileKind(file) === 'document').forEach((file) => { void uploadAttachment(file, 'document'); });
@@ -260,10 +262,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   function readFile(event: ChangeEvent<HTMLInputElement>) {
     const files = [...(event.target.files ?? [])];
     event.target.value = '';
-    const images = files.filter((file) => file.type.startsWith('image/') && file.type !== 'image/gif');
-    const gifs = files.filter((file) => file.type === 'image/gif');
-    if (images.length) addImages(images);
-    gifs.forEach((file) => { void uploadImage(file, 'gif'); });
+    const images = files.filter((file) => file.type.startsWith('image/'));
+    if (images.length) enqueuePhotos(images);
     files.filter((file) => !file.type.startsWith('image/')).forEach((file) => { void uploadAttachment(file, 'document'); });
   }
 
@@ -332,11 +332,11 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       void takeVideo(file);
       return;
     }
-    if (blocks.filter((block) => block.type === 'image').length >= 10) {
-      toast.error('É possível enviar até 10 fotos.');
+    if (file.type === 'image/gif') {
+      void uploadImage(file, 'gif');
       return;
     }
-    void uploadImage(file);
+    enqueuePhotos([file]);
   }
 
   async function publish(event: FormEvent) {
@@ -346,6 +346,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     for (const block of blocks) {
       if (block.type === 'image') content.push({ type: 'image', url: block.url, ...(block.display ? { display: block.display } : {}), ...(block.frame ? { frame: block.frame } : {}) });
       else if (block.text.trim()) content.push({ type: 'text', text: block.text.trim() });
+      else if (block.text.includes('\n')) content.push({ type: 'text', text: '\n' });
     }
     const composed = content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n\n');
     const question = pollQuestion.trim();
@@ -370,6 +371,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         attachments,
         poll: pollOpen ? poll : undefined,
         pollMultiple: pollOpen ? pollMultiple : undefined,
+        pollShowVoters: pollOpen ? pollShowVoters : undefined,
         pollClosesAt: pollOpen && pollCloses ? new Date(pollCloses).toISOString() : undefined,
         audience,
         mood: feeling?.emoji,
@@ -467,6 +469,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       question: pollQuestion,
       options: options.length >= 2 ? [...options] : ['', ''],
       multiple: pollMultiple,
+      showVoters: pollShowVoters,
       closes: pollCloses,
     });
   }
@@ -475,6 +478,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     setPollOpen(false);
     setPollQuestion('');
     setPollMultiple(false);
+    setPollShowVoters(false);
     setPollCloses('');
     setOptions(['', '']);
   }
@@ -494,6 +498,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     setPollQuestion(question);
     setOptions(values);
     setPollMultiple(pollDraft.multiple);
+    setPollShowVoters(pollDraft.showVoters);
     setPollCloses(pollDraft.closes);
     setPollOpen(true);
     setPollDraft(null);
@@ -537,6 +542,80 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     return () => window.removeEventListener('keydown', onKey);
   }, [pollDraft]);
 
+  function textField(block: Extract<DraftBlock, { type: 'text' }>, index: number, compact: boolean) {
+    return (
+      <div key={block.id} className={compact ? 'relative h-8 w-4 shrink-0' : 'relative min-h-8 text-left'}>
+        {compact ? null : (
+          <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
+            {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
+            {block.text.endsWith('\n') ? <br /> : null}
+          </div>
+        )}
+        <textarea
+          ref={(node) => { fields.current[block.id] = node; }}
+          id={index === 0 ? 'novo-post' : undefined}
+          aria-label={compact ? 'Quebra de linha' : 'Publicação'}
+          value={block.text}
+          rows={1}
+          onFocus={() => { focusId.current = block.id; }}
+          onPaste={pasteMedia}
+          onKeyDown={(event) => onBlockKey(event, index)}
+          onScroll={(event) => {
+            const mirror = event.currentTarget.previousElementSibling;
+            if (mirror instanceof HTMLElement) mirror.scrollTop = event.currentTarget.scrollTop;
+          }}
+          onChange={(event) => {
+            const value = event.target.value;
+            setBlocks((current) => current.map((item) => item.id === block.id && item.type === 'text' ? { ...item, text: value } : item));
+          }}
+          className="absolute inset-0 h-full w-full resize-none overflow-y-auto bg-transparent text-left text-[14.5px] leading-normal text-transparent caret-[#1f1b2e] outline-none [-webkit-text-fill-color:transparent]"
+        />
+      </div>
+    );
+  }
+
+  function imageChip(block: Extract<DraftBlock, { type: 'image' }>, inline: boolean) {
+    return (
+      <div key={block.id} className={inline ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
+        <img src={block.url} alt={block.display === 'sticker' ? 'Figurinha' : block.display === 'gif' ? 'GIF' : ''} className={inline ? 'block h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'block h-auto max-h-[420px] w-full rounded-xl object-contain'} />
+        <button type="button" onClick={() => removeImage(block.id)} className="absolute right-1 top-1 rounded-full bg-background/90 p-1" aria-label={block.display === 'gif' ? 'Remover GIF' : block.display === 'sticker' ? 'Remover figurinha' : 'Remover foto'}>
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    );
+  }
+
+  function composerPieces() {
+    const pieces: ReactElement[] = [];
+    let row: DraftBlock[] = [];
+    const flush = () => {
+      if (!row.length) return;
+      const items = row;
+      row = [];
+      pieces.push(
+        <div key={items.map((item) => item.id).join('-')} className="mt-2 flex flex-wrap items-end gap-2">
+          {items.map((item) => (item.type === 'image' ? imageChip(item, true) : textField(item, blocks.findIndex((entry) => entry.id === item.id), true)))}
+        </div>,
+      );
+    };
+    blocks.forEach((block, index) => {
+      if (block.type === 'image' && block.display) {
+        row.push(block);
+        return;
+      }
+      if (block.type === 'text' && index > 0 && !block.text.replace(/\n/g, '').trim()) {
+        if (block.text.includes('\n')) flush();
+        else row.push(block);
+        return;
+      }
+      flush();
+      if (block.type === 'text') pieces.push(textField(block, index, false));
+      else pieces.push(<div key={block.id} className="mt-2">{imageChip(block, false)}</div>);
+    });
+    flush();
+    return pieces;
+  }
+
   function toggleMenu(next: 'face' | 'lock' | 'add', event: MouseEvent<HTMLButtonElement>) {
     if (menu === next) {
       setMenu(null);
@@ -577,42 +656,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
               <span className="rec-label">Gravando…</span>
             </div>
           ) : null}
-          <div className={`${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}>
-            {blocks.map((block, index) => block.type === 'text' ? (
-              <div key={block.id} className={!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 overflow-hidden' : index === 0 ? 'relative min-h-8 text-left' : 'relative mt-2 min-h-8 text-left'}>
-                <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
-                  {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
-                  {block.text.endsWith('\n') ? <br /> : null}
-                </div>
-                <textarea
-                  ref={(node) => { fields.current[block.id] = node; }}
-                  id={index === 0 ? 'novo-post' : undefined}
-                  aria-label="Publicação"
-                  value={block.text}
-                  rows={1}
-                  onFocus={() => { focusId.current = block.id; }}
-                  onPaste={pasteMedia}
-                  onKeyDown={(event) => onBlockKey(event, index)}
-                  onScroll={(event) => {
-                    const mirror = event.currentTarget.previousElementSibling;
-                    if (mirror instanceof HTMLElement) mirror.scrollTop = event.currentTarget.scrollTop;
-                  }}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setBlocks((current) => current.map((item) => item.id === block.id && item.type === 'text' ? { ...item, text: value } : item));
-                  }}
-                  className="absolute inset-0 h-full w-full resize-none overflow-y-auto bg-transparent text-left text-[14.5px] leading-normal text-transparent caret-[#1f1b2e] outline-none [-webkit-text-fill-color:transparent]"
-                />
-              </div>
-            ) : (
-              <div key={block.id} className={`relative ${(() => { const previous = blocks[index - 1]; return previous?.type === 'text' && previous.text.trim() ? 'mt-2' : ''; })()} ${block.display ? 'w-24' : 'max-w-md'}`}>
-                <img src={block.url} alt={block.display === 'sticker' ? 'Figurinha' : block.display === 'gif' ? 'GIF' : ''} className={block.display ? 'block h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'max-h-80 w-full rounded-xl object-contain'} />
-                {block.display ? null : <button type="button" onClick={() => void openCrop(block.id, block.url)} className="absolute left-1 top-1 rounded-full bg-background/90 p-1" aria-label="Cortar foto" title="Cortar foto"><Scissors className="h-3.5 w-3.5" /></button>}
-                <button type="button" onClick={() => removeImage(block.id)} className="absolute right-1 top-1 rounded-full bg-background/90 p-1" aria-label={block.display === 'gif' ? 'Remover GIF' : block.display === 'sticker' ? 'Remover figurinha' : 'Remover foto'}>
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
+          <div className={`relative ${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}>
+            {composerPieces()}
             {journal ? (
               <div className="relative mt-2 overflow-hidden rounded-2xl border border-[#E5DDF8] bg-[#F8F6FF]">
                 {journal.cover ? <img src={journal.cover} alt="" className="h-28 w-full object-cover" /> : null}
@@ -787,6 +832,11 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
               <span className="relative h-5 w-[34px] shrink-0 rounded-full bg-[#d9d5e8] transition peer-checked:bg-[#7c5cf5] after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(0,0,0,.2)] after:transition peer-checked:after:translate-x-[14px]" />
               Permitir várias respostas
             </label>
+            <label className="mt-3 flex w-fit cursor-pointer items-center gap-[9px] text-[13px] text-[#4a4560] select-none">
+              <input type="checkbox" checked={pollDraft.showVoters} onChange={(event) => setPollDraft({ ...pollDraft, showVoters: event.target.checked })} className="peer sr-only" />
+              <span className="relative h-5 w-[34px] shrink-0 rounded-full bg-[#d9d5e8] transition peer-checked:bg-[#7c5cf5] after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(0,0,0,.2)] after:transition peer-checked:after:translate-x-[14px]" />
+              Mostrar quem votou
+            </label>
             <label className="mt-4 mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase" htmlFor="enquete-encerra">Encerra</label>
             <input id="enquete-encerra" type="datetime-local" value={pollDraft.closes} onChange={(event) => setPollDraft({ ...pollDraft, closes: event.target.value })} className="h-11 w-full rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 text-sm outline-none focus:border-[#9b82ff] focus:bg-white" />
             <div className="mt-5 flex justify-end gap-2 border-t border-[#e8e4f4] pt-4">
@@ -797,7 +847,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         </div>,
         document.body,
       ) : null}
-      {editing ? <ImageAdjust file={editing} onCancel={() => { setEditing(null); setCropId(null); }} onConfirm={(file) => void confirmImage(file)} /> : null}
+      {editing ? <ImageAdjust holdCrop file={editing} onCancel={() => { photoQueue.current = []; setEditing(null); }} onConfirm={(file) => void confirmImage(file)} /> : null}
       {audioFile ? <AudioTrim file={audioFile} onCancel={() => setAudioFile(null)} onConfirm={(clipFile, clip) => { setAudioFile(null); void uploadAttachment(clipFile, 'audio', clip); }} /> : null}
     </form>
   );

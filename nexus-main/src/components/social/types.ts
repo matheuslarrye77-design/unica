@@ -74,6 +74,8 @@ export type SocialPost = {
   tag?: string;
   poll?: PollOption[];
   pollMultiple?: boolean;
+  pollShowVoters?: boolean;
+  pollVoters?: { optionId: string; name: string }[];
   pollClosesAt?: string;
   pollClosed?: boolean;
   votedId?: string | null;

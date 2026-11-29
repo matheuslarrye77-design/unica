@@ -1,4 +1,4 @@
-import { FileText, ImagePlay, Mic, Paperclip, Scissors, Send, Smile, Sticker, X } from 'lucide-react';
+import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
 import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent } from 'react';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './CommentThread';
 import { ComposerExtras } from './ComposerExtras';
@@ -21,8 +21,7 @@ export const Comments: FC<{
   onPasteFile?: (file: File) => void;
   onAudioFile?: (file: File) => void;
   onAddMedia?: (media: CommentMedia) => void;
-  onCropImage?: (url: string) => void;
-}> = ({ inputId, comments, draft, onDraft, onSubmit, onLike, canDelete, onDelete, pendingMedia = [], onMedia, onPasteFile, onAudioFile, onFile, onAddMedia, onCropImage }) => {
+}> = ({ inputId, comments, draft, onDraft, onSubmit, onLike, canDelete, onDelete, pendingMedia = [], onMedia, onPasteFile, onAudioFile, onFile, onAddMedia }) => {
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
@@ -166,7 +165,6 @@ export const Comments: FC<{
                 {pendingMedia.filter((item) => item.kind !== 'audio' && item.kind !== 'document').map((media) => (
                   <div key={media.url} className="relative inline-block">
                     {media.kind === 'video' ? <video src={media.url} className="h-16 rounded-xl" /> : <img src={media.url} alt="" className={`${media.kind === 'image' ? 'h-16 w-16 object-cover' : 'h-16 w-16 bg-[#F5F1FF] object-contain'} rounded-xl`} />}
-                    {media.kind === 'image' ? <button type="button" aria-label="Cortar foto" className="absolute bottom-1 left-1 grid h-6 w-6 place-items-center rounded-full bg-white text-[#6644e0] shadow" onClick={() => onCropImage?.(media.url)}><Scissors className="h-3 w-3" /></button> : null}
                     <button type="button" aria-label="Remover anexo" className="absolute -right-1 -top-1 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
                   </div>
                 ))}

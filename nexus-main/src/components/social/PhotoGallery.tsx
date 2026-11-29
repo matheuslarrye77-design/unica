@@ -33,8 +33,8 @@ export const PhotoGallery: FC<{ images: string[] }> = ({ images }) => {
     <>
       <div className={`mt-3 grid gap-1 overflow-hidden rounded-[12px] ${grid}`}>
         {images.map((src, index) => (
-          <button key={`${src}-${index}`} type="button" aria-label="Ampliar imagem" className={`relative overflow-hidden bg-[#F6F4FC] ${images.length === 1 ? 'h-80' : 'h-40'}`} onClick={() => setOpen(index)}>
-            <img src={src} alt="" className="h-full w-full object-cover" />
+          <button key={`${src}-${index}`} type="button" aria-label="Ampliar imagem" className={`relative w-full overflow-hidden bg-[#F6F4FC] ${images.length === 1 ? '' : 'h-40'}`} onClick={() => setOpen(index)}>
+            <img src={src} alt="" className={images.length === 1 ? 'h-auto max-h-[420px] w-full object-contain' : 'h-full w-full object-cover'} />
           </button>
         ))}
       </div>

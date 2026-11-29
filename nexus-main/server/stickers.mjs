@@ -92,12 +92,14 @@ async function storeBytes(dir, id, bytes, mime) {
 
 async function loadBytes(dir, id) {
   const remote = await readStickerFile(id);
-  if (remote.ok && remote.bytes?.length) return remote.bytes;
+  if (remote.ok && remote.bytes?.length && detectImage(remote.bytes)) return remote.bytes;
   try {
-    return fs.readFileSync(imageFile(dir, id));
+    const local = fs.readFileSync(imageFile(dir, id));
+    if (detectImage(local)) return local;
   } catch {
-    return null;
+    /* o arquivo local não está neste servidor */
   }
+  return null;
 }
 
 function compareStickers(a, b) {
@@ -334,10 +336,9 @@ export async function handleStickerRequest(req, res, url, dir, user) {
 
 export async function stickerBytes(dir, id) {
   if (!ID.test(id)) return null;
-  const library = await loadLibrary(dir);
-  if (!library?.items.some((item) => item.id === id)) return null;
   const bytes = await loadBytes(dir, id);
   if (!bytes) return null;
-  const mime = library.items.find((item) => item.id === id)?.mime || detectImage(bytes) || 'application/octet-stream';
+  const mime = detectImage(bytes);
+  if (!mime) return null;
   return { bytes, mime };
 }

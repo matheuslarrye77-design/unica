@@ -12,20 +12,13 @@ function messageFor(error: unknown) {
 export const GifPicker: FC<{ onPick: (url: string) => void }> = ({ onPick }) => {
   const [query, setQuery] = useState('');
   const [gifs, setGifs] = useState<GifHit[]>([]);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'empty' | 'error'>('idle');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
   const [message, setMessage] = useState('');
   const requestId = useRef(0);
   const [picking, setPicking] = useState(false);
 
   useEffect(() => {
     const term = query.trim();
-    if (!term) {
-      requestId.current += 1;
-      setGifs([]);
-      setStatus('idle');
-      setMessage('');
-      return;
-    }
     const ticket = ++requestId.current;
     const handle = window.setTimeout(() => {
       setStatus('loading');
@@ -39,7 +32,7 @@ export const GifPicker: FC<{ onPick: (url: string) => void }> = ({ onPick }) => 
         setStatus('error');
         setMessage(messageFor(error));
       });
-    }, 350);
+    }, term ? 350 : 0);
     return () => window.clearTimeout(handle);
   }, [query]);
 
@@ -52,19 +45,20 @@ export const GifPicker: FC<{ onPick: (url: string) => void }> = ({ onPick }) => 
   return (
     <>
       <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar GIF: risada, meme, comemoração" aria-label="Buscar GIF" className="mb-2 h-9 w-full shrink-0 rounded-lg border border-[#EFE6F4] px-2 text-[13px]" />
-      {status === 'idle' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Busque um GIF pelo nome.</p> : null}
-      {status === 'loading' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Buscando GIFs...</p> : null}
-      {status === 'empty' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Nenhum GIF encontrado.</p> : null}
-      {status === 'error' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">{message}</p> : null}
-      {status === 'ready' ? (
-        <div className="grid grid-cols-[repeat(auto-fill,3.5rem)] justify-start gap-1.5">
-          {gifs.map((item) => (
-            <button key={item.id} type="button" className="h-14 w-14 overflow-hidden rounded-xl bg-[#FBF7FD] disabled:opacity-60" disabled={picking} onClick={() => choose(item)} aria-label={item.title}>
-              <img src={item.preview} alt={item.title} className="h-full w-full object-contain" />
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <div className="gif-scroll max-h-52 overflow-y-scroll overscroll-contain pr-1">
+        {status === 'loading' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Buscando GIFs...</p> : null}
+        {status === 'empty' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Nenhum GIF encontrado.</p> : null}
+        {status === 'error' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">{message}</p> : null}
+        {status === 'ready' ? (
+          <div className="grid grid-cols-[repeat(auto-fill,3.5rem)] justify-start gap-1.5">
+            {gifs.map((item) => (
+              <button key={item.id} type="button" className="h-14 w-14 overflow-hidden rounded-xl bg-[#FBF7FD] disabled:opacity-60" disabled={picking} onClick={() => choose(item)} aria-label={item.title}>
+                <img src={item.preview} alt={item.title} className="h-full w-full object-contain" />
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
     </>
   );
 };

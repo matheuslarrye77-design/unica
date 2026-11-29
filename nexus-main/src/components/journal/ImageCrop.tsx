@@ -24,6 +24,7 @@ type Editor = {
   R: Box;
   drag: boolean;
   hd: string | null;
+  crop: boolean;
 };
 
 const TOOLS: { id: Tool; name: string; icon: typeof Search }[] = [
@@ -160,6 +161,14 @@ function drawHandles(context: CanvasRenderingContext2D, box: Box) {
 
 function draw(editor: Editor, context: CanvasRenderingContext2D, darken: boolean) {
   if (!editor.img || !editor.S) return;
+  if (!editor.crop) {
+    context.clearRect(0, 0, editor.S, editor.S);
+    context.save();
+    context.globalAlpha = darken ? 1 : editor.op;
+    paintImage(context, editor, editor.S / 2 + editor.tx, editor.S / 2 + editor.ty, 1);
+    context.restore();
+    return;
+  }
   const box = editor.R;
   const cx = editor.S / 2 + editor.tx;
   const cy = editor.S / 2 + editor.ty;
@@ -209,10 +218,46 @@ function draw(editor: Editor, context: CanvasRenderingContext2D, darken: boolean
 }
 
 function blankEditor(shape: Shape): Editor {
-  return { img: null, S: 0, M: 0, C: 0, z: 1, tx: 0, ty: 0, rot: 0, fx: 1, fy: 1, op: 1, shape, locked: shape === 'circle' || shape === 'banner', R: { x: 0, y: 0, w: 0, h: 0 }, drag: false, hd: null };
+  return { img: null, S: 0, M: 0, C: 0, z: 1, tx: 0, ty: 0, rot: 0, fx: 1, fy: 1, op: 1, shape, locked: shape === 'circle' || shape === 'banner', R: { x: 0, y: 0, w: 0, h: 0 }, drag: false, hd: null, crop: true };
 }
 
-export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file: File) => void; banner?: boolean; darken?: boolean; lock?: string }> = ({ file, onCancel, onConfirm, banner, darken = false, lock }) => {
+function exportPlain(current: Editor, file: File, onConfirm: (file: File) => void, darken: boolean) {
+  const image = current.img;
+  if (!image) return;
+  const untouched = current.rot === 0 && current.fx === 1 && current.fy === 1 && current.op === 1;
+  if (untouched) {
+    onConfirm(file);
+    return;
+  }
+  const turned = current.rot % 2 === 1;
+  const sourceWidth = turned ? image.naturalHeight : image.naturalWidth;
+  const sourceHeight = turned ? image.naturalWidth : image.naturalHeight;
+  const scale = Math.min(1, 1600 / Math.max(sourceWidth, sourceHeight));
+  const width = Math.max(1, Math.round(sourceWidth * scale));
+  const height = Math.max(1, Math.round(sourceHeight * scale));
+  const output = document.createElement('canvas');
+  output.width = width;
+  output.height = height;
+  const context = output.getContext('2d');
+  if (!context) return;
+  context.translate(width / 2, height / 2);
+  context.scale(current.fx, current.fy);
+  context.rotate((current.rot * Math.PI) / 2);
+  context.globalAlpha = darken ? 1 : current.op;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(image, (-image.naturalWidth * scale) / 2, (-image.naturalHeight * scale) / 2, image.naturalWidth * scale, image.naturalHeight * scale);
+  const type = current.op < 1 ? 'image/png' : 'image/jpeg';
+  output.toBlob((blob) => {
+    if (!blob) {
+      toast.error('Não foi possível guardar o ajuste.');
+      return;
+    }
+    const extension = type === 'image/png' ? '.png' : '.jpg';
+    onConfirm(new File([blob], file.name.replace(/\.\w+$/, '') + extension, { type }));
+  }, type, 0.92);
+}
+
+export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file: File) => void; banner?: boolean; darken?: boolean; lock?: string; holdCrop?: boolean }> = ({ file, onCancel, onConfirm, banner, darken = false, lock, holdCrop = false }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const forced = lockedShape(lock, banner);
@@ -281,6 +326,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
     current.op = 1;
     current.shape = forced ?? 'free';
     current.hd = null;
+    current.crop = !holdCrop;
     if (current.S) current.R = frameFor(current);
     clampPan(current);
     setTool('zoom');
@@ -306,6 +352,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
       current.fx = 1;
       current.fy = 1;
       current.op = 1;
+      current.crop = !holdCrop;
       setTool('zoom');
       publish();
       requestAnimationFrame(layout);
@@ -475,6 +522,10 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
   function confirm() {
     const current = editor.current;
     if (!current.img || !current.S) return;
+    if (!current.crop) {
+      exportPlain(current, file, onConfirm, darken);
+      return;
+    }
     const box = current.R;
     const aspect = box.w / box.h;
     const longest = current.shape === 'circle' ? 512 : current.shape === 'banner' ? 1400 : 1600;
@@ -540,7 +591,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
             const Icon = item.icon;
             const active = tool === item.id;
             return (
-              <button key={item.id} type="button" className={`flex flex-col items-center gap-1.5 bg-transparent p-[3px] text-[11.5px] font-semibold ${active ? 'text-[#4f33b8]' : 'text-[#8a85a0]'}`} onClick={() => setTool(item.id)}>
+              <button key={item.id} type="button" className={`flex flex-col items-center gap-1.5 bg-transparent p-[3px] text-[11.5px] font-semibold ${active ? 'text-[#4f33b8]' : 'text-[#8a85a0]'}`} onClick={() => { if (item.id === 'crop') editor.current.crop = true; setTool(item.id); paint(); }}>
                 <span className={`grid h-[46px] w-[46px] place-items-center rounded-full ${active ? 'bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#6644e0]'}`}><Icon className="h-5 w-5" /></span>
                 {item.name}
               </button>

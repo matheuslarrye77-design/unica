@@ -144,17 +144,15 @@ export const ComposerExtras: FC<{
               <div key={item.id} className="relative h-14 w-14 rounded-xl bg-[#FBF7FD] p-1">
                 <img src={item.url} alt="" className="pointer-events-none h-12 w-12 rounded-lg object-contain" draggable={false} />
                 {editing ? (
-                  <>
-                    <button type="button" aria-label="Colocar figurinha em primeiro" className="absolute left-1 top-1 z-10 grid h-6 w-6 place-items-center rounded-full bg-white text-[#4600F3] shadow" onClick={() => { void prioritizeSticker(item.url).catch(() => setUploadError('Não foi possível priorizar a figurinha.')); }}>
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button type="button" aria-label="Remover figurinha" className="absolute right-1 top-1 z-10 grid h-6 w-6 place-items-center rounded-full bg-white text-[#9D174D] shadow" onClick={() => { void forgetSticker(item.url).catch(() => setUploadError('Não foi possível remover a figurinha.')); }}>
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </>
+                  <button type="button" aria-label="Colocar figurinha em primeiro" className="absolute left-0.5 top-0.5 z-20 grid h-5 w-5 place-items-center rounded-full bg-white text-[#4600F3] shadow" onClick={() => { void prioritizeSticker(item.url).catch(() => setUploadError('Não foi possível priorizar a figurinha.')); }}>
+                    <ArrowUp className="h-3 w-3" />
+                  </button>
                 ) : (
                   <button type="button" className="absolute inset-0 z-10" aria-label="Minha figurinha" onClick={() => { void useSticker(item.url).catch(() => undefined); onSticker?.(item.url); setPanel(null); onPicked?.(); }} />
                 )}
+                <button type="button" aria-label="Excluir figurinha" className="absolute right-0.5 top-0.5 z-20 grid h-5 w-5 place-items-center rounded-full bg-white text-[#9D174D] shadow" onClick={() => { void forgetSticker(item.url).then(() => setSavedStickers((current) => current.filter((entry) => entry.url !== item.url))).catch(() => setUploadError('Não foi possível remover a figurinha.')); }}>
+                  <X className="h-3 w-3" />
+                </button>
               </div>
             ))}
           </div>

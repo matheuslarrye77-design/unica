@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Award, FileText, Lock, MoreHorizontal } from 'lucide-react';
 import { PhotoGallery, ZoomImage } from './PhotoGallery';
 import { ReadMore } from './ReadMore';
-import { useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useRef, useState, type FC, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { AnnouncementPost } from './AnnouncementPost';
 import { Comments } from './Comments';
@@ -12,7 +12,7 @@ import { EventPost } from './EventPost';
 import { PollPost } from './PollPost';
 import { PostActions } from './PostActions';
 import { RecognitionPost } from './RecognitionPost';
-import type { CommentMedia, SocialPost } from './types';
+import type { CommentMedia, PostBlock, SocialPost } from './types';
 
 const AudioClip: FC<{ url: string; start: number; duration?: number }> = ({ url, start, duration }) => {
   const ref = useRef<HTMLAudioElement>(null);
@@ -36,6 +36,44 @@ const AudioClip: FC<{ url: string; start: number; duration?: number }> = ({ url,
     };
   }, [start, duration]);
   return <audio ref={ref} src={url} controls preload="metadata" className="w-full" />;
+};
+
+const PostFlow: FC<{ blocks: PostBlock[]; domId: string; postId: string }> = ({ blocks, domId, postId }) => {
+  const pieces: ReactElement[] = [];
+  let row: { url: string; display: 'sticker' | 'gif'; index: number }[] = [];
+  const flush = () => {
+    if (!row.length) return;
+    const items = row;
+    row = [];
+    pieces.push(
+      <div key={`${domId}-linha-${pieces.length}`} className="flex flex-wrap items-end gap-2">
+        {items.map((item) => (
+          <span key={`${postId}-imagem-${item.index}`} className="inline-grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F5F1FF]">
+            <ZoomImage src={item.url} alt={item.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" />
+          </span>
+        ))}
+      </div>,
+    );
+  };
+  blocks.forEach((block, index) => {
+    if (block.type === 'text') {
+      if (!block.text.trim()) {
+        if (block.text.includes('\n')) flush();
+        return;
+      }
+      flush();
+      pieces.push(<ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={block.text} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />);
+      return;
+    }
+    if (block.display === 'sticker' || block.display === 'gif') {
+      row.push({ url: block.url, display: block.display, index });
+      return;
+    }
+    flush();
+    pieces.push(<ZoomImage key={`${postId}-imagem-${index}`} src={block.url} className="block h-auto max-h-[420px] w-full rounded-[12px] bg-[#F6F4FC] object-contain" />);
+  });
+  flush();
+  return <div className="mt-2 space-y-2">{pieces}</div>;
 };
 
 const kindLabel: Partial<Record<SocialPost['kind'], string>> = {
@@ -69,11 +107,10 @@ export const PostCard: FC<{
   onGifFile?: (file: File) => void;
   onAudioFile?: (file: File) => void;
   onAddMedia?: (media: CommentMedia) => void;
-  onCropImage?: (url: string) => void;
   repost?: { name: string; avatar: string; note: string };
   anchorId?: string;
   preview?: boolean;
-}> = ({ post, commentDraft, onCommentDraft, onLike, onReact, onToggleSave, onShare, onToggleComments, onAddComment, onLikeComment, onVote, onDelete, onSaveEdit, canDeleteComment, onDeleteComment, pendingMedia, onMedia, onFile, onGifFile, onPasteFile, onAudioFile, onAddMedia, onCropImage, repost, anchorId }) => {
+}> = ({ post, commentDraft, onCommentDraft, onLike, onReact, onToggleSave, onShare, onToggleComments, onAddComment, onLikeComment, onVote, onDelete, onSaveEdit, canDeleteComment, onDeleteComment, pendingMedia, onMedia, onFile, onGifFile, onPasteFile, onAudioFile, onAddMedia, repost, anchorId }) => {
   const plain = post.kind === 'text' || post.kind === 'image' || post.kind === 'leadership';
   const domId = anchorId ?? post.id;
   const composed = post.kind === 'recognition' || post.kind === 'announcement';
@@ -174,17 +211,11 @@ export const PostCard: FC<{
           </div>
         </form>
       ) : !composed && blocks.length > 0 ? (
-        <div className="mt-2 space-y-2">
-          {blocks.map((block, index) => {
-            if (block.type === 'text') return <ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={block.text} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />;
-            if (block.display === 'sticker' || block.display === 'gif') return <span key={`${post.id}-imagem-${index}`} className="inline-grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F5F1FF]"><ZoomImage src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" /></span>;
-            return <ZoomImage key={`${post.id}-imagem-${index}`} src={block.url} className={`${block.frame === 'sm' ? 'h-40 max-w-[240px]' : block.frame === 'lg' ? 'h-[640px]' : 'h-80'} w-full rounded-[12px] bg-[#F6F4FC] object-cover`} />;
-          })}
-        </div>
+        <PostFlow blocks={blocks} domId={domId} postId={post.id} />
       ) : (
         <>
           {plain && post.body ? <div className="mt-3.5 ml-[62px] max-[520px]:ml-0"><ReadMore id={`${domId}-texto`} text={post.body} className="text-[14.5px] leading-relaxed text-[#3a3552]" /></div> : null}
-          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="mt-3 h-80 w-full rounded-[12px] object-cover bg-[#F6F4FC]" /> : null}
+          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="mt-3 h-auto max-h-[420px] w-full rounded-[12px] bg-[#F6F4FC] object-contain" /> : null}
         </>
       )}
       {decorations.length > 0 && !composed ? (
@@ -244,7 +275,6 @@ export const PostCard: FC<{
           onPasteFile={onPasteFile}
           onAudioFile={onAudioFile}
           onAddMedia={onAddMedia}
-          onCropImage={onCropImage}
           canDelete={canDeleteComment}
           onDelete={onDeleteComment}
         />

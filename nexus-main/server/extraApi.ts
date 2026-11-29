@@ -78,9 +78,11 @@ type FeedPost = {
   nonce?: string;
   poll?: { id: string; label: string; votes: number }[];
   pollMultiple?: boolean;
+  pollShowVoters?: boolean;
   pollClosesAt?: string;
   votes?: Record<string, string>;
   voteSets?: Record<string, string[]>;
+  voteNames?: Record<string, string>;
   eventWhen?: string;
   eventWhere?: string;
   audience?: 'team' | 'management';
@@ -208,8 +210,10 @@ function cleanBlocks(value: unknown): FeedPost['blocks'] {
     if (!entry || typeof entry !== 'object') continue;
     const block = entry as { type?: string; text?: string; url?: string; display?: string; frame?: string };
     if (block.type === 'text') {
-      const text = String(block.text ?? '').trim().slice(0, 4000);
+      const raw = String(block.text ?? '');
+      const text = raw.trim().slice(0, 4000);
       if (text) blocks.push({ type: 'text', text });
+      else if (raw.includes('\n')) blocks.push({ type: 'text', text: '\n' });
     }
     if (block.type === 'image') {
       const url = cleanImage(block.url);
@@ -526,6 +530,19 @@ export function extraApi(): Connect.NextHandleFunction {
     fs.writeFileSync(file, JSON.stringify(store, null, 2));
   }
 
+  function voterRows(post: FeedPost) {
+    const names = post.voteNames ?? {};
+    const rows: { optionId: string; name: string }[] = [];
+    if (post.pollMultiple) {
+      for (const [userId, picked] of Object.entries(post.voteSets ?? {})) {
+        for (const optionId of picked) rows.push({ optionId, name: names[userId] || 'Alguém' });
+      }
+      return rows;
+    }
+    for (const [userId, optionId] of Object.entries(post.votes ?? {})) rows.push({ optionId, name: names[userId] || 'Alguém' });
+    return rows;
+  }
+
   function publicPost(post: FeedPost, user: Account, savedIds: string[]) {
     const userId = user.id;
     const reactions = reactionsOf(post);
@@ -579,6 +596,8 @@ export function extraApi(): Connect.NextHandleFunction {
       tag: post.tag,
       poll: post.poll,
       pollMultiple: Boolean(post.pollMultiple),
+      pollShowVoters: Boolean(post.pollShowVoters),
+      pollVoters: post.pollShowVoters ? voterRows(post) : undefined,
       pollClosesAt: post.pollClosesAt,
       pollClosed: Boolean(post.pollClosesAt && Date.parse(post.pollClosesAt) <= Date.now()),
       votedId: post.votes?.[userId] ?? null,
@@ -779,6 +798,8 @@ export function extraApi(): Connect.NextHandleFunction {
             comments: [],
             poll,
             pollMultiple: Boolean(poll && body.pollMultiple),
+            pollShowVoters: Boolean(poll && body.pollShowVoters),
+            voteNames: {},
             pollClosesAt: poll && typeof body.pollClosesAt === 'string' && Number.isFinite(Date.parse(body.pollClosesAt)) ? body.pollClosesAt : undefined,
             votes: {},
             voteSets: {},
@@ -872,6 +893,9 @@ export function extraApi(): Connect.NextHandleFunction {
               option.votes += 1;
             }
             post.voteSets[user.id] = [...picked];
+            post.voteNames = post.voteNames ?? {};
+            if (post.voteSets[user.id].length) post.voteNames[user.id] = user.name;
+            else delete post.voteNames[user.id];
             post.updatedAt = new Date().toISOString();
             return { store: feed, post };
           }
@@ -879,6 +903,7 @@ export function extraApi(): Connect.NextHandleFunction {
           const previous = post.votes[user.id];
           if (previous === optionId) {
             delete post.votes[user.id];
+            if (post.voteNames) delete post.voteNames[user.id];
             const current = post.poll.find((item) => item.id === optionId);
             if (current) current.votes = Math.max(0, current.votes - 1);
           } else {
@@ -887,6 +912,8 @@ export function extraApi(): Connect.NextHandleFunction {
               if (old) old.votes = Math.max(0, old.votes - 1);
             }
             post.votes[user.id] = optionId;
+            post.voteNames = post.voteNames ?? {};
+            post.voteNames[user.id] = user.name;
             const next = post.poll.find((item) => item.id === optionId);
             if (next) next.votes += 1;
           }

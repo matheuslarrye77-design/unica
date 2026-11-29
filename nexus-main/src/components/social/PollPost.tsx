@@ -15,7 +15,7 @@ export const PollPost: FC<{ post: SocialPost; onVote: (optionId: string) => void
     post.pollClosed ? 'Encerrada' : '',
   ].filter(Boolean).join(' · ');
   return (
-    <div className="mt-3 w-[min(380px,100%)] rounded-[20px] bg-white px-4 pt-4 pb-2.5 shadow-[6px_6px_14px_#d8d2ee,-4px_-4px_12px_#fff,0_0_0_1px_#e8e4f4]">
+    <div className="mt-3 w-full rounded-[20px] bg-white px-4 pt-4 pb-2.5 shadow-[6px_6px_14px_#d8d2ee,-4px_-4px_12px_#fff,0_0_0_1px_#e8e4f4]">
       {optionsOnly ? null : (
         <div className="mb-3 flex items-start gap-2 text-[14.5px] font-bold text-[#1f1b2e]">
           <ListChecks className="mt-0.5 h-[17px] w-[17px] shrink-0 text-[#7c5cf5]" />
@@ -38,6 +38,9 @@ export const PollPost: FC<{ post: SocialPost; onVote: (optionId: string) => void
                 <span className="relative">{option.label}</span>
                 {revealed ? <em className="relative shrink-0 text-[12px] font-semibold text-[#8a85a0] not-italic">{percent}%</em> : null}
               </button>
+              {post.pollShowVoters && (post.pollVoters ?? []).some((voter) => voter.optionId === option.id) ? (
+                <p className="-mt-1 mb-2 px-1 text-[11.5px] text-[#8a85a0]">{(post.pollVoters ?? []).filter((voter) => voter.optionId === option.id).map((voter) => voter.name).join(', ')}</p>
+              ) : null}
             </li>
           );
         })}
