@@ -86,7 +86,9 @@ function bannerBox(editor: Editor): Box {
 }
 
 function frameFor(editor: Editor) {
-  return editor.shape === 'banner' ? bannerBox(editor) : square(editor);
+  if (editor.shape === 'banner') return bannerBox(editor);
+  if (editor.shape === 'free' && editor.viewW && editor.viewH) return { x: 0, y: 0, w: editor.viewW, h: editor.viewH };
+  return square(editor);
 }
 
 function dimensions(editor: Editor) {
@@ -100,7 +102,7 @@ function dimensions(editor: Editor) {
 }
 
 function clampPan(editor: Editor) {
-  if (!editor.crop && editor.viewW && editor.viewH) {
+  if (editor.viewW && editor.viewH && (!editor.crop || editor.shape === 'free')) {
     const maxX = Math.max(0, (editor.viewW * (editor.z - 1)) / 2);
     const maxY = Math.max(0, (editor.viewH * (editor.z - 1)) / 2);
     editor.tx = Math.min(maxX, Math.max(-maxX, editor.tx));
@@ -172,6 +174,24 @@ function draw(editor: Editor, context: CanvasRenderingContext2D, darken: boolean
   if (!editor.img || !editor.S && !editor.viewW) return;
   if (!editor.crop && editor.viewW && editor.viewH) {
     paintFitted(context, editor);
+    return;
+  }
+  if (editor.crop && editor.shape === 'free' && editor.viewW && editor.viewH) {
+    paintFitted(context, editor);
+    const box = editor.R.w > 1 ? editor.R : { x: 0, y: 0, w: editor.viewW, h: editor.viewH };
+    context.fillStyle = 'rgba(31,27,46,.62)';
+    context.beginPath();
+    context.rect(0, 0, editor.viewW, editor.viewH);
+    context.rect(box.x, box.y, box.w, box.h);
+    context.fill('evenodd');
+    context.save();
+    context.beginPath();
+    context.rect(box.x, box.y, box.w, box.h);
+    context.strokeStyle = 'rgba(255,255,255,.95)';
+    context.lineWidth = 1.5;
+    context.stroke();
+    context.restore();
+    drawHandles(context, box);
     return;
   }
   if (!editor.crop) {
@@ -253,6 +273,38 @@ function paintFitted(context: CanvasRenderingContext2D, editor: Editor) {
   context.restore();
 }
 
+function exportFree(current: Editor, file: File, onConfirm: (file: File) => void) {
+  const box = current.R.w > 1 ? current.R : { x: 0, y: 0, w: current.viewW, h: current.viewH };
+  const full = box.x <= 1 && box.y <= 1 && box.w >= current.viewW - 2 && box.h >= current.viewH - 2;
+  const untouched = current.z === 1 && current.tx === 0 && current.ty === 0 && current.rot === 0 && current.fx === 1 && current.fy === 1 && current.op === 1;
+  if (full && untouched) {
+    exportPlain(current, file, onConfirm, false);
+    return;
+  }
+  const factor = 1600 / Math.max(box.w, box.h);
+  const view = document.createElement('canvas');
+  view.width = Math.max(1, Math.round(current.viewW * factor));
+  view.height = Math.max(1, Math.round(current.viewH * factor));
+  const viewContext = view.getContext('2d');
+  if (!viewContext) return;
+  viewContext.setTransform(factor, 0, 0, factor, 0, 0);
+  paintFitted(viewContext, current);
+  const output = document.createElement('canvas');
+  output.width = Math.max(1, Math.round(box.w * factor));
+  output.height = Math.max(1, Math.round(box.h * factor));
+  const context = output.getContext('2d');
+  if (!context) return;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(view, box.x * factor, box.y * factor, box.w * factor, box.h * factor, 0, 0, output.width, output.height);
+  output.toBlob((blob) => {
+    if (!blob) {
+      toast.error('Não foi possível guardar o ajuste.');
+      return;
+    }
+    onConfirm(new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }));
+  }, 'image/jpeg', 0.92);
+}
+
 function exportPlain(current: Editor, file: File, onConfirm: (file: File) => void, darken: boolean) {
   const image = current.img;
   if (!image) return;
@@ -309,7 +361,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
 
   function publish() {
     const current = editor.current;
-    setView({ z: current.z, shape: current.shape, fx: current.fx, fy: current.fy, op: current.op, dragging: current.drag, preview: holdCrop && !current.crop });
+    setView({ z: current.z, shape: current.shape, fx: current.fx, fy: current.fy, op: current.op, dragging: current.drag, preview: (holdCrop && !current.crop) || (current.crop && current.shape === 'free' && current.viewW > 0) });
   }
 
   function applyZoom(next: number) {
@@ -325,7 +377,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
     const current = editor.current;
     if (!canvas || !current.img) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    if (holdCrop && !current.crop && stage) {
+    if (stage && ((holdCrop && !current.crop) || current.shape === 'free')) {
       const turned = current.rot % 2 === 1;
       const sourceWidth = turned ? current.img.naturalHeight : current.img.naturalWidth;
       const sourceHeight = turned ? current.img.naturalWidth : current.img.naturalHeight;
@@ -339,20 +391,31 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       canvas.getContext('2d')?.setTransform(ratio, 0, 0, ratio, 0, 0);
+      const previousWidth = current.viewW;
+      const previousHeight = current.viewH;
       current.viewW = width;
       current.viewH = height;
+      if (current.crop && current.shape === 'free') {
+        if (current.R.w < 2 || !previousWidth || !previousHeight) current.R = { x: 0, y: 0, w: width, h: height };
+        else if (previousWidth !== width || previousHeight !== height) {
+          const scaleX = width / previousWidth;
+          const scaleY = height / previousHeight;
+          current.R = { x: current.R.x * scaleX, y: current.R.y * scaleY, w: current.R.w * scaleX, h: current.R.h * scaleY };
+        }
+      }
       clampPan(current);
       paint();
       return;
     }
     if (stage) {
-      stage.style.width = '';
-      stage.style.height = '';
+      const side = Math.min(340, Math.max(200, window.innerWidth - 88));
+      stage.style.width = `${side}px`;
+      stage.style.height = `${side}px`;
     }
     current.viewW = 0;
     current.viewH = 0;
     const previous = current.S;
-    const size = canvas.clientWidth;
+    const size = canvas.clientWidth || stage?.clientWidth || 0;
     if (!size) return;
     canvas.width = Math.round(size * ratio);
     canvas.height = Math.round(size * ratio);
@@ -432,7 +495,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
       clampPan(current);
       const context = canvas?.getContext('2d');
       if (context) draw(current, context, darken);
-      setView({ z: current.z, shape: current.shape, fx: current.fx, fy: current.fy, op: current.op, dragging: current.drag, preview: holdCrop && !current.crop });
+      setView({ z: current.z, shape: current.shape, fx: current.fx, fy: current.fy, op: current.op, dragging: current.drag, preview: (holdCrop && !current.crop) || (current.crop && current.shape === 'free' && current.viewW > 0) });
     };
     canvas?.addEventListener('wheel', onWheel, { passive: false });
     return () => {
@@ -490,9 +553,10 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
   function resize(handle: string, x: number, y: number) {
     const current = editor.current;
     const min = 44;
-    const limit = current.M;
-    const rightLimit = current.M + current.C;
-    const bottomLimit = current.M + current.C;
+    const fitted = current.shape === 'free' && current.viewW > 0 && current.viewH > 0;
+    const limit = fitted ? 0 : current.M;
+    const rightLimit = fitted ? current.viewW : current.M + current.C;
+    const bottomLimit = fitted ? current.viewH : current.M + current.C;
     let left = current.R.x;
     let top = current.R.y;
     let right = left + current.R.w;
@@ -582,11 +646,16 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
 
   function confirm() {
     const current = editor.current;
-    if (!current.img || !current.S) return;
+    if (!current.img) return;
     if (!current.crop) {
       exportPlain(current, file, onConfirm, darken);
       return;
     }
+    if (current.shape === 'free' && current.viewW && current.viewH) {
+      exportFree(current, file, onConfirm);
+      return;
+    }
+    if (!current.S) return;
     const box = current.R;
     const aspect = box.w / box.h;
     const longest = current.shape === 'circle' ? 512 : current.shape === 'banner' ? 1400 : 1600;
@@ -674,7 +743,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
             </>
           ) : null}
           {tool === 'crop' && !forced ? SHAPES.map((item) => (
-            <button key={item.id} type="button" className={`inline-flex h-[38px] items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] font-semibold ${view.shape === item.id ? 'border-[#6644e0] bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border-[#e8e4f4] bg-white text-[#4a4560] hover:border-[#d9ccff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`} onClick={() => { editor.current.shape = item.id; editor.current.R = frameFor(editor.current); publish(); paint(); }}>
+            <button key={item.id} type="button" className={`inline-flex h-[38px] items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] font-semibold ${view.shape === item.id ? 'border-[#6644e0] bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border-[#e8e4f4] bg-white text-[#4a4560] hover:border-[#d9ccff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`} onClick={() => { editor.current.shape = item.id; if (item.id !== 'free') editor.current.viewW = 0; editor.current.R = { x: 0, y: 0, w: 0, h: 0 }; publish(); requestAnimationFrame(layout); }}>
               <span className="inline-block h-[13px] w-[13px] border-2 border-current" style={{ borderRadius: item.radius, borderStyle: item.dashed ? 'dashed' : 'solid' }} />
               {item.name}
             </button>

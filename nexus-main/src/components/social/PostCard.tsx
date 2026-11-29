@@ -59,7 +59,10 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
   blocks.forEach((block, index) => {
     if (block.type === 'text') {
       if (!block.text.trim()) {
-        if (block.text.includes('\n')) flush();
+        const breaks = block.text.match(/\n/g)?.length ?? 0;
+        const blanks = Math.max(0, breaks - 1);
+        flush();
+        if (blanks > 0) pieces.push(<div key={`${domId}-vazio-${index}`} style={{ height: blanks * 22 }} />);
         return;
       }
       flush();
@@ -101,7 +104,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
     }
   });
   flush();
-  return <div className="mt-2 space-y-2">{pieces}</div>;
+  return <div className="mt-2 flex flex-col gap-1">{pieces}</div>;
 };
 
 const kindLabel: Partial<Record<SocialPost['kind'], string>> = {

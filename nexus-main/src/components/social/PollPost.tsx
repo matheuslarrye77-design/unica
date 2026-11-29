@@ -1,14 +1,28 @@
 import { ListChecks } from 'lucide-react';
-import { useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useRef, useState, type FC, type MouseEvent } from 'react';
 import { ReadMore } from './ReadMore';
 import type { SocialPost } from './types';
 
+const FACE = ['#f6d7b8', '#f6c9d8', '#d9ccff', '#c9e4f6', '#d7f0d4', '#f8e3b0'];
+
+function faceTone(name: string) {
+  let hash = 0;
+  for (const char of name) hash = (hash + char.charCodeAt(0)) % FACE.length;
+  return FACE[hash];
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : (parts[0]?.slice(0, 2) ?? '');
+  return letters.toUpperCase();
+}
+
 const VoterFaces: FC<{ people: { name: string; avatar?: string }[] }> = ({ people }) => {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent) => {
+    const close = (event: globalThis.MouseEvent) => {
       const target = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null;
       if (!target || !box.current?.contains(target)) setOpen(false);
     };
@@ -16,30 +30,35 @@ const VoterFaces: FC<{ people: { name: string; avatar?: string }[] }> = ({ peopl
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
   if (!people.length) return null;
-  const last = people.slice(-2);
+  const shown = people.slice(-3);
+  const extra = people.length - shown.length;
+  const stop = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
   return (
-    <div ref={box} className="relative -mt-1 mb-2 flex items-center gap-1.5 px-1">
-      <span className="flex -space-x-2">
-        {last.map((person, index) => (
+    <span ref={box} className="relative flex items-center">
+      <button type="button" aria-label="Ver quem votou" aria-expanded={open} className="flex items-center -space-x-2" onMouseDown={stop} onClick={(event) => { stop(event); setOpen((value) => !value); }}>
+        {shown.map((person, index) => (
           person.avatar ? (
             <img key={`${person.name}-${index}`} src={person.avatar} alt="" className="h-6 w-6 rounded-full border-2 border-white object-cover" />
           ) : (
-            <span key={`${person.name}-${index}`} className="grid h-6 w-6 place-items-center rounded-full border-2 border-white bg-[#ece6ff] text-[10px] font-bold text-[#4f33b8]">{person.name.slice(0, 1).toUpperCase()}</span>
+            <span key={`${person.name}-${index}`} className="grid h-6 w-6 place-items-center rounded-full border-2 border-white text-[8px] font-bold text-[#4a4560]" style={{ background: faceTone(person.name) }}>{initials(person.name)}</span>
           )
         ))}
-      </span>
-      <button type="button" aria-label="Ver quem votou" aria-expanded={open} className="grid h-6 min-w-6 place-items-center rounded-full bg-[#ece6ff] px-1.5 text-[13px] font-bold leading-none text-[#4f33b8]" onClick={() => setOpen((value) => !value)}>+</button>
+        {extra > 0 ? <span className="grid h-6 min-w-6 place-items-center rounded-full border-2 border-white bg-[#ece6ff] px-1 text-[10px] font-bold text-[#4f33b8]">+{extra}</span> : null}
+      </button>
       {open ? (
-        <div className="absolute top-8 left-0 z-20 max-h-52 w-56 overflow-y-auto rounded-2xl bg-white p-1.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+        <span className="absolute top-8 right-0 z-30 max-h-52 w-56 overflow-y-auto rounded-2xl bg-white p-1.5 text-left shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" onMouseDown={stop} onClick={stop}>
           {people.map((person, index) => (
-            <div key={`${person.name}-${index}`} className="flex items-center gap-2 rounded-xl px-2 py-1.5">
-              {person.avatar ? <img src={person.avatar} alt="" className="h-8 w-8 rounded-full object-cover" /> : <span className="grid h-8 w-8 place-items-center rounded-full bg-[#ece6ff] text-[12px] font-bold text-[#4f33b8]">{person.name.slice(0, 1).toUpperCase()}</span>}
+            <span key={`${person.name}-${index}`} className="flex items-center gap-2 rounded-xl px-2 py-1.5">
+              {person.avatar ? <img src={person.avatar} alt="" className="h-8 w-8 rounded-full object-cover" /> : <span className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-bold text-[#4a4560]" style={{ background: faceTone(person.name) }}>{initials(person.name)}</span>}
               <span className="min-w-0 truncate text-[13px] font-medium text-[#1f1b2e]">{person.name}</span>
-            </div>
+            </span>
           ))}
-        </div>
+        </span>
       ) : null}
-    </div>
+    </span>
   );
 };
 
@@ -68,17 +87,16 @@ export const PollPost: FC<{ post: SocialPost; onVote: (optionId: string) => void
           const selected = picked.has(option.id);
           return (
             <li key={option.id}>
-              <button
-                type="button"
-                disabled={post.pollClosed}
-                onClick={() => onVote(option.id)}
-                className={`relative mb-2 flex w-full items-center justify-between gap-2.5 overflow-hidden rounded-xl bg-[#f6f5fa] px-3.5 py-[11px] text-left text-[13px] font-medium disabled:cursor-default ${selected ? 'font-semibold text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'hover:shadow-[0_0_0_1.5px_#d9ccff]'}`}
-              >
-                <i className="absolute inset-y-0 left-0 bg-[#ece6ff] transition-[width] duration-300" style={{ width: `${revealed ? percent : 0}%` }} />
-                <span className="relative">{option.label}</span>
-                {revealed ? <em className="relative shrink-0 text-[12px] font-semibold text-[#8a85a0] not-italic">{percent}%</em> : null}
-              </button>
-              {post.pollShowVoters ? <VoterFaces people={(post.pollVoters ?? []).filter((voter) => voter.optionId === option.id)} /> : null}
+              <div className={`relative mb-2 flex w-full items-center gap-2.5 overflow-visible rounded-xl bg-[#f6f5fa] py-[11px] pl-3.5 text-left text-[13px] font-medium ${selected ? 'font-semibold text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'hover:shadow-[0_0_0_1.5px_#d9ccff]'}`}>
+                <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
+                  <i className="absolute inset-y-0 left-0 bg-[#ece6ff] transition-[width] duration-300" style={{ width: `${revealed ? percent : 0}%` }} />
+                </span>
+                <button type="button" disabled={post.pollClosed} onClick={() => onVote(option.id)} className="relative min-w-0 flex-1 truncate text-left disabled:cursor-default">{option.label}</button>
+                <span className="relative flex shrink-0 items-center gap-2 pr-3.5">
+                  {post.pollShowVoters ? <VoterFaces people={(post.pollVoters ?? []).filter((voter) => voter.optionId === option.id)} /> : null}
+                  {revealed ? <em className="shrink-0 text-[12px] font-semibold text-[#8a85a0] not-italic">{option.votes}</em> : null}
+                </span>
+              </div>
             </li>
           );
         })}

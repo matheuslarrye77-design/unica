@@ -570,6 +570,31 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     return () => window.removeEventListener('keydown', onKey);
   }, [pollDraft]);
 
+  function breakField(block: Extract<DraftBlock, { type: 'text' }>, index: number) {
+    const breaks = block.text.match(/\n/g)?.length ?? 0;
+    const blanks = Math.max(0, breaks - 1);
+    const last = index === blocks.length - 1;
+    const height = blanks * 22 + (last ? 22 : 14);
+    return (
+      <div key={block.id} data-text-field={block.id} className="relative w-full" style={{ height }}>
+        <textarea
+          ref={(node) => { fields.current[block.id] = node; }}
+          aria-label="Publicação"
+          value={block.text}
+          rows={1}
+          onFocus={() => { focusId.current = block.id; }}
+          onPaste={pasteMedia}
+          onKeyDown={(event) => onBlockKey(event, index)}
+          onChange={(event) => {
+            const value = event.target.value;
+            setBlocks((current) => current.map((item) => item.id === block.id && item.type === 'text' ? { ...item, text: value } : item));
+          }}
+          className="absolute inset-0 h-full w-full resize-none bg-transparent text-[14.5px] leading-[22px] text-transparent caret-[#1f1b2e] outline-none [-webkit-text-fill-color:transparent]"
+        />
+      </div>
+    );
+  }
+
   function textField(block: Extract<DraftBlock, { type: 'text' }>, index: number, compact: boolean | 'tail') {
     return (
       <div key={block.id} data-text-field={block.id} className={compact === 'tail' ? 'relative min-h-9 min-w-[8rem] flex-1' : compact ? 'relative h-8 w-4 shrink-0' : 'relative min-h-9 w-full text-left'}>
@@ -615,7 +640,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   function fileChip(block: Extract<DraftBlock, { type: 'video' | 'audio' | 'document' }>) {
     return (
-      <div key={block.id} className="relative mt-2">
+      <div key={block.id} className="relative">
         {block.type === 'video' ? (
           <div className="relative overflow-hidden rounded-xl bg-black">
             <video src={block.url} controls preload="metadata" playsInline className="max-h-[420px] w-full" />
@@ -640,7 +665,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   function pollChip(id: string) {
     return (
-      <div key={id} className="mt-2">
+      <div key={id}>
         <span className="relative inline-flex max-w-[280px] items-center gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
           <button type="button" onClick={openPoll} className="min-w-0 text-left">
@@ -661,7 +686,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       const items = row;
       row = [];
       pieces.push(
-        <div key={items.map((item) => item.id).join('-')} className="mt-2 flex w-full flex-wrap items-end gap-2">
+        <div key={items.map((item) => item.id).join('-')} className="flex w-full flex-wrap items-end gap-2">
           {items.map((item) => {
             if (item.type === 'image') return imageChip(item, true);
             if (item.type !== 'text') return null;
@@ -676,21 +701,27 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         row.push(block);
         return;
       }
-      if (block.type === 'text' && index > 0 && !block.text.replace(/\n/g, '').trim() && !block.text.includes('\n')) {
+      if (block.type === 'text' && index > 0 && !block.text.replace(/\n/g, '')) {
         const next = blocks[index + 1];
-        if (row.length && next?.type === 'image' && next.display) {
+        if (!block.text.includes('\n') && row.length && next?.type === 'image' && next.display) {
           row.push(block);
+          return;
+        }
+        flush();
+        const last = index === blocks.length - 1;
+        if (!last || block.text.includes('\n')) {
+          pieces.push(breakField(block, index));
           return;
         }
       }
       flush();
       if (block.type === 'text') pieces.push(textField(block, index, false));
-      else if (block.type === 'image') pieces.push(<div key={block.id} className="mt-2">{imageChip(block, false)}</div>);
+      else if (block.type === 'image') pieces.push(imageChip(block, false));
       else if (block.type === 'poll') pieces.push(pollChip(block.id));
       else pieces.push(fileChip(block));
     });
     flush();
-    return pieces;
+    return <div key="pecas" className="flex flex-col gap-1">{pieces}</div>;
   }
 
   function toggleMenu(next: 'face' | 'lock' | 'add', event: MouseEvent<HTMLButtonElement>) {
