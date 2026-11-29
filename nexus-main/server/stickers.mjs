@@ -79,19 +79,20 @@ async function storeLibrary(dir, items, gifs) {
 
 async function storeBytes(dir, id, bytes, mime) {
   const remote = await writeStickerFile(id, bytes, mime);
-  if (remote) return true;
+  let local = false;
   try {
     fs.mkdirSync(path.join(dir, 'stickers'), { recursive: true });
     fs.writeFileSync(imageFile(dir, id), bytes);
-    return true;
+    local = true;
   } catch {
-    return false;
+    local = false;
   }
+  return remote || local;
 }
 
 async function loadBytes(dir, id) {
   const remote = await readStickerFile(id);
-  if (remote.mode === 'blob') return remote.ok ? remote.bytes : null;
+  if (remote.ok && remote.bytes?.length) return remote.bytes;
   try {
     return fs.readFileSync(imageFile(dir, id));
   } catch {

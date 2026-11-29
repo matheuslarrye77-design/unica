@@ -3,7 +3,7 @@ import { ArrowUp, ImagePlay, Plus, Smile, Sticker, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { MURAL_FIGURINES } from '@/data/muralStickers';
-import { fitPhoto } from '@/lib/cutout';
+import { fitSticker } from '@/lib/cutout';
 import { forgetSticker, listStickers, prioritizeSticker, saveSticker, subscribeStickerLibrary, useSticker, type SavedSticker } from '@/lib/stickers';
 import { GifPicker } from './GifPicker';
 import { EMOJI_GROUPS } from './mediaCatalog';
@@ -57,7 +57,7 @@ export const ComposerExtras: FC<{
     }
     setUploading(true);
     try {
-      const ready = await fitPhoto(file).catch(() => file);
+      const ready = await fitSticker(file).catch(() => file);
       const sticker = await saveSticker(ready);
       setSavedStickers((current) => [sticker, ...current.filter((item) => item.id !== sticker.id)]);
       onSticker?.(sticker.url);
@@ -89,12 +89,11 @@ export const ComposerExtras: FC<{
       placeBox();
     }
     function outside(event: MouseEvent) {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
+      const target = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null;
+      if (!target) return;
       if (barRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest('[data-composer-menu], [data-comment-tool], [data-comment-chat]')) return;
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && active.closest('[data-comment-tool]')) active.blur();
+      if (target.closest('[data-composer-menu], [data-composer-tool], [data-comment-tool], [data-comment-chat]')) return;
+      if (document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-composer-tool], [data-comment-tool]')) document.activeElement.blur();
       setPanel(null);
     }
     function close(event: Event) {
@@ -103,11 +102,11 @@ export const ComposerExtras: FC<{
       setPanel(null);
     }
     place();
-    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('mousedown', outside);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', close, true);
     return () => {
-      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('mousedown', outside);
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', close, true);
     };
@@ -116,7 +115,7 @@ export const ComposerExtras: FC<{
   const body = (
     <>
       {active === 'emoji' ? (
-        <div className="grid max-h-52 grid-cols-8 gap-0.5 overflow-y-auto">
+        <div className="grid grid-cols-8 gap-0.5">
           {emojis.map((emoji) => (
             <button key={emoji} type="button" className="grid h-8 place-items-center rounded-lg hover:bg-[#F5F1FF]" onClick={() => onEmoji(emoji)}><Emoji emoji={emoji} className="h-5 w-5" /></button>
           ))}
@@ -127,23 +126,23 @@ export const ComposerExtras: FC<{
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(event) => { void uploadSticker(event.target.files?.[0]); event.target.value = ''; }} />
           {uploadError ? <p className="mb-2 px-1 text-center text-[12px] text-[#9D174D]">{uploadError}</p> : null}
           <p className="mb-1 px-1 text-[12px] font-medium text-[#3600C2]">Figurinhas</p>
-          <div className="mb-2 grid grid-cols-4 justify-start gap-1.5">
+          <div className="mb-2 grid grid-cols-[repeat(auto-fill,3.5rem)] justify-start gap-1.5">
             {MURAL_FIGURINES.map((item) => (
-              <button key={item.id} type="button" aria-label={item.label} className="grid h-14 w-14 place-items-center overflow-hidden rounded-xl bg-[#FBF7FD] p-1" onClick={() => { onSticker?.(item.src); setPanel(null); onPicked?.(); }}>
-                <img src={item.src} alt="" width={48} height={48} className="h-12 w-12 object-contain" />
+              <button key={item.id} type="button" aria-label={item.label} className="h-14 w-14 overflow-hidden rounded-xl bg-[#FBF7FD] p-1" onClick={() => { onSticker?.(item.src); setPanel(null); onPicked?.(); }}>
+                <img src={item.src} alt="" className="h-12 w-12 object-contain" draggable={false} />
               </button>
             ))}
           </div>
           <div className="mb-2 flex justify-end px-1">
             <button type="button" className="text-[12px] font-semibold text-[#4600F3]" aria-pressed={editing} onClick={() => setEditing((current) => !current)}>{editing ? 'Concluir' : 'Editar'}</button>
           </div>
-          <div className="grid max-h-48 grid-cols-[repeat(auto-fill,3.5rem)] justify-start gap-1.5 overflow-y-auto">
+          <div className="grid grid-cols-[repeat(auto-fill,3.5rem)] justify-start gap-1.5">
             <button type="button" disabled={uploading} aria-label="Enviar figurinha" className="grid h-14 w-14 place-items-center rounded-xl border border-dashed border-[#D4C8FC] bg-[#FBF7FD] text-[#4600F3] disabled:opacity-50" onClick={() => fileRef.current?.click()}>
               <Plus className="h-4 w-4" />
             </button>
             {savedStickers.map((item) => (
               <div key={item.id} className="relative h-14 w-14 rounded-xl bg-[#FBF7FD] p-1">
-                <img src={item.url} alt="" width={48} height={48} className="h-12 w-12 rounded-lg object-contain" />
+                <img src={item.url} alt="" className="pointer-events-none h-12 w-12 rounded-lg object-contain" draggable={false} />
                 {editing ? (
                   <>
                     <button type="button" aria-label="Colocar figurinha em primeiro" className="absolute left-1 top-1 z-10 grid h-6 w-6 place-items-center rounded-full bg-white text-[#4600F3] shadow" onClick={() => { void prioritizeSticker(item.url).catch(() => setUploadError('Não foi possível priorizar a figurinha.')); }}>
@@ -177,7 +176,7 @@ export const ComposerExtras: FC<{
       </div>
       )}
       {panel && box ? createPortal(
-        <div data-composer-menu className="fixed z-[80] max-h-72 overflow-y-auto rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg" style={{ top: Math.max(8, box.top - 8), left: box.left, width: box.width, transform: 'translateY(-100%)' }}>
+        <div data-composer-menu className="fixed z-[80] max-h-72 overflow-y-auto overscroll-contain rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg" style={{ top: Math.max(8, box.top - 8), left: box.left, width: box.width, transform: 'translateY(-100%)' }}>
           {body}
         </div>,
         document.body,

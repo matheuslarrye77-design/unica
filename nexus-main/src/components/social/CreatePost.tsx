@@ -58,7 +58,6 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const [pollCloses, setPollCloses] = useState('');
   const [recording, setRecording] = useState(false);
   const [recordedSeconds, setRecordedSeconds] = useState(0);
-  const [waveBars, setWaveBars] = useState(36);
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -95,8 +94,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const videoRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const waveRef = useRef<HTMLDivElement>(null);
+  const videoTickets = useRef(new Set<string>());
 
   function placeImage(url: string, display?: 'sticker' | 'gif') {
     const imageId = `imagem-${Date.now()}`;
@@ -125,7 +123,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       toast.error('É possível enviar até 10 fotos.');
       return;
     }
-    files.forEach((file) => void uploadImage(file));
+    files.forEach((file) => void uploadImage(file, file.type === 'image/gif' ? 'gif' : undefined));
   }
 
   function readImage(event: ChangeEvent<HTMLInputElement>) {
@@ -134,15 +132,27 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     addImages(files);
   }
 
-  async function uploadImage(file: File) {
+  async function uploadImage(file: File, display?: 'gif') {
     try {
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
-      placeImage(uploaded.url);
+      placeImage(uploaded.url, display);
     } catch {
       toast.error('Não foi possível enviar a foto.');
     } finally {
       setProgress(null);
+    }
+  }
+
+  async function openCrop(id: string, url: string) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('foto');
+      const blob = await response.blob();
+      setCropId(id);
+      setEditing(new File([blob], 'foto.jpg', { type: blob.type || 'image/jpeg' }));
+    } catch {
+      toast.error('Não foi possível abrir a foto para cortar.');
     }
   }
 
@@ -153,24 +163,12 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     try {
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
-      if (target) setBlocks((current) => current.map((block) => block.id === target && block.type === 'image' ? { ...block, url: uploaded.url } : block));
+      if (target) setBlocks((current) => current.map((item) => item.id === target && item.type === 'image' ? { ...item, url: uploaded.url } : item));
       else placeImage(uploaded.url);
     } catch {
       toast.error('Não foi possível enviar a foto.');
     } finally {
       setProgress(null);
-    }
-  }
-
-  async function cropPlaced(id: string, url: string) {
-    try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('foto');
-      const blob = await response.blob();
-      setCropId(id);
-      setEditing(new File([blob], 'foto.jpg', { type: blob.type || 'image/jpeg' }));
-    } catch {
-      toast.error('Não foi possível abrir a foto.');
     }
   }
 
@@ -193,29 +191,29 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     }
   }
 
-  function clearVideo() {
-    setAttachments((current) => {
-      current.forEach((item) => { if (item.type === 'video' && item.url?.startsWith('blob:')) URL.revokeObjectURL(item.url); });
-      return current.filter((item) => item.type !== 'video');
-    });
-  }
-
-  function takeVideo(file: File) {
+  async function takeVideo(file: File) {
     if (file.size > VIDEO_MAX) {
       toast.error('O vídeo passa de 200 MB.');
       return;
     }
+    const ticket = `${file.name}:${file.size}:${file.lastModified}`;
+    if (videoTickets.current.has(ticket)) return;
+    videoTickets.current.add(ticket);
     const local = URL.createObjectURL(file);
-    setProgress(0);
-    setAttachments((current) => [...current, { type: 'video', name: file.name || 'Vídeo', url: local }]);
-    void uploadMedia(file, setProgress).then((uploaded) => {
-      URL.revokeObjectURL(local);
-      setAttachments((current) => current.map((item) => item.url === local ? { ...item, name: uploaded.name || file.name || 'Vídeo', url: uploaded.url } : item));
-    }).catch(() => {
+    setAttachments((current) => [...current, { type: 'video', name: file.name, url: local }]);
+    try {
+      setProgress(0);
+      const uploaded = await uploadMedia(file, setProgress);
+      setAttachments((current) => current.map((item) => item.url === local ? { type: 'video', name: uploaded.name || file.name, url: uploaded.url } : item));
+      requestAnimationFrame(() => URL.revokeObjectURL(local));
+    } catch {
       URL.revokeObjectURL(local);
       setAttachments((current) => current.filter((item) => item.url !== local));
       toast.error('Não foi possível enviar o arquivo. Tente novamente.');
-    }).finally(() => setProgress(null));
+    } finally {
+      videoTickets.current.delete(ticket);
+      setProgress(null);
+    }
   }
 
   function readVideo(event: ChangeEvent<HTMLInputElement>) {
@@ -265,7 +263,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const images = files.filter((file) => file.type.startsWith('image/') && file.type !== 'image/gif');
     const gifs = files.filter((file) => file.type === 'image/gif');
     if (images.length) addImages(images);
-    gifs.forEach((file) => { void uploadImage(file); });
+    gifs.forEach((file) => { void uploadImage(file, 'gif'); });
     files.filter((file) => !file.type.startsWith('image/')).forEach((file) => { void uploadAttachment(file, 'document'); });
   }
 
@@ -331,7 +329,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     if (!file) return;
     event.preventDefault();
     if (file.type.startsWith('video/')) {
-      takeVideo(file);
+      void takeVideo(file);
       return;
     }
     if (blocks.filter((block) => block.type === 'image').length >= 10) {
@@ -343,7 +341,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   async function publish(event: FormEvent) {
     event.preventDefault();
-    if (sending || pollDraft || editing) return;
+    if (event.target !== event.currentTarget || sending) return;
     const content: PostBlock[] = [];
     for (const block of blocks) {
       if (block.type === 'image') content.push({ type: 'image', url: block.url, ...(block.display ? { display: block.display } : {}), ...(block.frame ? { frame: block.frame } : {}) });
@@ -384,7 +382,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       });
       setBlocks([{ id: 'texto', type: 'text', text: '' }]);
       focusId.current = 'texto';
-      clearVideo();
+      attachments.forEach((item) => { if (item.url?.startsWith('blob:')) URL.revokeObjectURL(item.url); });
       setAttachments([]);
       setPollOpen(false);
       setPollQuestion('');
@@ -481,7 +479,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     setOptions(['', '']);
   }
 
-  function savePoll() {
+  function savePoll(event: FormEvent) {
+    event.preventDefault();
+    event.stopPropagation();
     if (!pollDraft) return;
     const question = pollDraft.question.trim();
     const values = pollDraft.options.map((item) => item.trim());
@@ -508,10 +508,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       if (event.key === 'Escape') setMenu(null);
     }
     function onPointer(event: PointerEvent) {
-      const target = event.target as HTMLElement | null;
+      const target = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null;
       if (target?.closest('[data-composer-menu], [data-composer-tool]')) return;
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && active.closest('[data-composer-tool]')) active.blur();
+      if (document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-composer-tool]')) document.activeElement.blur();
       setMenu(null);
     }
     function onScroll(event: Event) {
@@ -520,28 +519,14 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       setMenu(null);
     }
     window.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('pointerdown', onPointer);
     window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('pointerdown', onPointer);
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [menu]);
-
-  useEffect(() => {
-    if (!recording) return;
-    const node = waveRef.current;
-    const fit = () => {
-      const width = node?.clientWidth ?? 0;
-      setWaveBars(Math.max(18, Math.floor((width + 3) / 6)));
-    };
-    fit();
-    if (!node) return;
-    const watch = new ResizeObserver(fit);
-    watch.observe(node);
-    return () => watch.disconnect();
-  }, [recording]);
 
   useEffect(() => {
     if (!pollDraft) return;
@@ -568,7 +553,6 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   return (
     <form
-      ref={formRef}
       onSubmit={publish}
       onDragOver={(event) => {
         if (![...event.dataTransfer.types].includes('Files')) return;
@@ -589,13 +573,13 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
               </button>
               <span className="rec-dot" />
               <span className="rec-time">{Math.floor(recordedSeconds / 60)}:{String(recordedSeconds % 60).padStart(2, '0')}</span>
-              <div ref={waveRef} className="rec-wave" aria-hidden>{Array.from({ length: waveBars }, (_, index) => <i key={index} style={{ animationDelay: `${(index % 9) * 0.11}s` }} />)}</div>
+              <div className="rec-wave" aria-hidden>{Array.from({ length: 72 }, (_, index) => <i key={index} style={{ animationDelay: `${(index % 9) * 0.11}s` }} />)}</div>
               <span className="rec-label">Gravando…</span>
             </div>
           ) : null}
           <div className={`${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}>
             {blocks.map((block, index) => block.type === 'text' ? (
-              <div key={block.id} className={`relative text-left ${!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 overflow-hidden' : index === 0 ? 'min-h-8' : 'mt-2 min-h-8'}`}>
+              <div key={block.id} className={!block.text && blocks[index + 1]?.type === 'image' ? 'h-0 overflow-hidden' : index === 0 ? 'relative min-h-8 text-left' : 'relative mt-2 min-h-8 text-left'}>
                 <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
                   {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
                   {block.text.endsWith('\n') ? <br /> : null}
@@ -621,13 +605,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
                 />
               </div>
             ) : (
-              <div key={block.id} className={`relative z-10 ${(() => { const previous = blocks[index - 1]; return previous?.type === 'text' && previous.text.trim() ? 'mt-2' : ''; })()} ${block.display ? 'h-24 w-24' : 'max-w-md'}`}>
-                <img src={block.url} alt="" className={block.display ? 'h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'max-h-80 w-full rounded-xl object-contain'} />
-                {block.display ? null : (
-                  <button type="button" onClick={() => void cropPlaced(block.id, block.url)} className="absolute bottom-1 left-1 grid h-7 w-7 place-items-center rounded-full bg-white text-[#6644e0] shadow-[0_2px_8px_rgba(31,27,46,.2)]" aria-label="Cortar foto">
-                    <Scissors className="h-3.5 w-3.5" />
-                  </button>
-                )}
+              <div key={block.id} className={`relative ${(() => { const previous = blocks[index - 1]; return previous?.type === 'text' && previous.text.trim() ? 'mt-2' : ''; })()} ${block.display ? 'w-24' : 'max-w-md'}`}>
+                <img src={block.url} alt={block.display === 'sticker' ? 'Figurinha' : block.display === 'gif' ? 'GIF' : ''} className={block.display ? 'block h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'max-h-80 w-full rounded-xl object-contain'} />
+                {block.display ? null : <button type="button" onClick={() => void openCrop(block.id, block.url)} className="absolute left-1 top-1 rounded-full bg-background/90 p-1" aria-label="Cortar foto" title="Cortar foto"><Scissors className="h-3.5 w-3.5" /></button>}
                 <button type="button" onClick={() => removeImage(block.id)} className="absolute right-1 top-1 rounded-full bg-background/90 p-1" aria-label={block.display === 'gif' ? 'Remover GIF' : block.display === 'sticker' ? 'Remover figurinha' : 'Remover foto'}>
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -650,7 +630,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
       {progress !== null ? (
         <div className="mt-3">
-          <p className="mb-1 text-xs text-muted-foreground">{progress === 0 ? 'Preparando o arquivo...' : `Enviando ${Math.round(progress * 100)}%`}</p>
+          <p className="mb-1 text-xs text-muted-foreground">{progress === 0 ? 'Preparando...' : `Enviando ${Math.round(progress * 100)}%`}</p>
           <div className="h-1 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{ width: `${Math.round(progress * 100)}%` }} /></div>
         </div>
       ) : null}
@@ -719,7 +699,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         </div>
       </div>
       {menu && anchor ? createPortal(
-          <div data-composer-menu className="composer-pop fixed z-[80] overflow-auto rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight }}>
+          <div data-composer-menu className="composer-pop fixed z-[80] overflow-y-auto overscroll-contain rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight }}>
             {menu === 'face' ? (
               <div>
                 <div role="tablist" aria-label="Conteúdo da publicação" className="mb-3 flex gap-1.5">
@@ -785,7 +765,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       ) : null}
       {pollDraft ? createPortal(
         <div className="composer-shade fixed inset-0 z-[80] grid place-items-center bg-[rgba(31,27,46,.4)] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setPollDraft(null); }}>
-          <div className="composer-sheet max-h-[calc(100vh-32px)] w-[min(440px,100%)] overflow-y-auto rounded-[22px] bg-white px-[26px] pt-6 pb-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,.45)] [scrollbar-width:none]" onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}>
+          <form onSubmit={savePoll} className="composer-sheet max-h-[calc(100vh-32px)] w-[min(440px,100%)] overflow-y-auto rounded-[22px] bg-white px-[26px] pt-6 pb-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,.45)] [scrollbar-width:none]" autoComplete="off">
             <div className="mb-5 flex items-center justify-between">
               <h2 className="flex items-center gap-2.5 text-[18px] font-bold text-[#1f1b2e]"><ListChecks className="h-5 w-5 text-[#6644e0]" />Nova enquete</h2>
               <button type="button" aria-label="Fechar" onClick={() => setPollDraft(null)} className="grid h-[30px] w-[30px] place-items-center rounded-full text-[18px] text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
@@ -811,9 +791,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
             <input id="enquete-encerra" type="datetime-local" value={pollDraft.closes} onChange={(event) => setPollDraft({ ...pollDraft, closes: event.target.value })} className="h-11 w-full rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 text-sm outline-none focus:border-[#9b82ff] focus:bg-white" />
             <div className="mt-5 flex justify-end gap-2 border-t border-[#e8e4f4] pt-4">
               <button type="button" onClick={() => setPollDraft(null)} className="rounded-[11px] px-5 py-[11px] text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]">Cancelar</button>
-              <button type="button" onClick={savePoll} className="rounded-[11px] bg-[#6644e0] px-5 py-[11px] text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8]">Adicionar enquete</button>
+              <button type="submit" className="rounded-[11px] bg-[#6644e0] px-5 py-[11px] text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8]">Adicionar enquete</button>
             </div>
-          </div>
+          </form>
         </div>,
         document.body,
       ) : null}

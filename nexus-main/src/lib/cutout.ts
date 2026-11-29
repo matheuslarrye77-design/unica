@@ -81,6 +81,22 @@ export async function fitPhoto(file: File) {
   return jpegFile(canvas);
 }
 
+export async function fitSticker(file: File) {
+  if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) return file;
+  const drawn = await drawFile(file, 960);
+  let canvas = drawn.canvas;
+  let blob = await blobOf(canvas, 'image/png');
+  if (blob.size > 900_000) {
+    const smaller = document.createElement('canvas');
+    smaller.width = Math.max(1, Math.round(canvas.width * 0.6));
+    smaller.height = Math.max(1, Math.round(canvas.height * 0.6));
+    smaller.getContext('2d')?.drawImage(canvas, 0, 0, smaller.width, smaller.height);
+    canvas = smaller;
+    blob = await blobOf(canvas, 'image/png');
+  }
+  return new File([blob], 'figurinha.png', { type: 'image/png' });
+}
+
 export async function removePhotoBackground(file: File) {
   const { canvas, context, width, height } = await drawFile(file, 640);
   const image = context.getImageData(0, 0, width, height);

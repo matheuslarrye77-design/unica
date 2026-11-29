@@ -177,7 +177,7 @@ export const PostCard: FC<{
         <div className="mt-2 space-y-2">
           {blocks.map((block, index) => {
             if (block.type === 'text') return <ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={block.text} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />;
-            if (block.display === 'sticker' || block.display === 'gif') return <span key={`${post.id}-imagem-${index}`} className="inline-block h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[#F5F1FF]"><ZoomImage src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" /></span>;
+            if (block.display === 'sticker' || block.display === 'gif') return <span key={`${post.id}-imagem-${index}`} className="inline-grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F5F1FF]"><ZoomImage src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" /></span>;
             return <ZoomImage key={`${post.id}-imagem-${index}`} src={block.url} className={`${block.frame === 'sm' ? 'h-40 max-w-[240px]' : block.frame === 'lg' ? 'h-[640px]' : 'h-80'} w-full rounded-[12px] bg-[#F6F4FC] object-cover`} />;
           })}
         </div>

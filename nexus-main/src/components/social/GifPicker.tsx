@@ -12,16 +12,24 @@ function messageFor(error: unknown) {
 export const GifPicker: FC<{ onPick: (url: string) => void }> = ({ onPick }) => {
   const [query, setQuery] = useState('');
   const [gifs, setGifs] = useState<GifHit[]>([]);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
+  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'empty' | 'error'>('idle');
   const [message, setMessage] = useState('');
   const requestId = useRef(0);
   const [picking, setPicking] = useState(false);
 
   useEffect(() => {
+    const term = query.trim();
+    if (!term) {
+      requestId.current += 1;
+      setGifs([]);
+      setStatus('idle');
+      setMessage('');
+      return;
+    }
     const ticket = ++requestId.current;
     const handle = window.setTimeout(() => {
       setStatus('loading');
-      void searchGifs(query).then((items) => {
+      void searchGifs(term).then((items) => {
         if (ticket !== requestId.current) return;
         setGifs(items);
         setStatus(items.length ? 'ready' : 'empty');
@@ -31,7 +39,7 @@ export const GifPicker: FC<{ onPick: (url: string) => void }> = ({ onPick }) => 
         setStatus('error');
         setMessage(messageFor(error));
       });
-    }, query.trim() ? 350 : 0);
+    }, 350);
     return () => window.clearTimeout(handle);
   }, [query]);
 
@@ -43,7 +51,8 @@ export const GifPicker: FC<{ onPick: (url: string) => void }> = ({ onPick }) => 
 
   return (
     <>
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar GIF: risada, meme, comemoração" aria-label="Buscar GIF" className="mb-2 h-9 w-full rounded-lg border border-[#EFE6F4] px-2 text-[13px]" />
+      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar GIF: risada, meme, comemoração" aria-label="Buscar GIF" className="mb-2 h-9 w-full shrink-0 rounded-lg border border-[#EFE6F4] px-2 text-[13px]" />
+      {status === 'idle' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Busque um GIF pelo nome.</p> : null}
       {status === 'loading' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Buscando GIFs...</p> : null}
       {status === 'empty' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">Nenhum GIF encontrado.</p> : null}
       {status === 'error' ? <p className="px-1 py-3 text-center text-[12px] text-[#8A7C98]">{message}</p> : null}
