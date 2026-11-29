@@ -377,26 +377,42 @@ button.choice-chip:focus-visible {
 }
 .activity-field::placeholder { color: #b4b0c6; }
 textarea.activity-title,
-textarea.activity-desc {
+textarea.activity-desc,
+textarea.document-title,
+textarea.document-desc {
   resize: none;
   line-height: 1.45;
   scrollbar-width: none;
   transition: height .32s cubic-bezier(.3, 1, .4, 1), background .15s, border-color .15s, box-shadow .15s;
 }
-textarea.activity-title { height: 44px; min-height: 44px; padding: 10px 14px; }
+textarea.activity-title,
+textarea.document-title { height: 44px; min-height: 44px; padding: 10px 14px; }
 textarea.activity-title:focus,
-textarea.activity-title.is-open { height: 104px; }
-textarea.activity-desc { height: 52px; min-height: 52px; padding: 12px 14px; }
+textarea.activity-title.is-open,
+textarea.document-title:focus,
+textarea.document-title.is-open { height: 104px; }
+textarea.activity-desc,
+textarea.document-desc { height: 52px; min-height: 52px; padding: 12px 14px; }
 textarea.activity-desc:focus,
-textarea.activity-desc.is-open { height: 150px; }
+textarea.activity-desc.is-open,
+textarea.document-desc:focus,
+textarea.document-desc.is-open { height: 150px; }
 textarea.activity-title::-webkit-scrollbar,
-textarea.activity-desc::-webkit-scrollbar { display: none; width: 0; height: 0; }
-.activity-sheet { scrollbar-width: thin; scrollbar-color: #d9ccff transparent; }
-.activity-sheet::-webkit-scrollbar { width: 8px; }
-.activity-sheet::-webkit-scrollbar-thumb { background: #d9ccff; border-radius: 8px; }
-.activity-sheet::-webkit-scrollbar-thumb:hover { background: #9b82ff; }
-.activity-sheet::-webkit-scrollbar-track { background: transparent; }
-.activity-sheet::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+textarea.activity-desc::-webkit-scrollbar,
+textarea.document-title::-webkit-scrollbar,
+textarea.document-desc::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.activity-sheet,
+.document-sheet { scrollbar-width: thin; scrollbar-color: #d9ccff transparent; }
+.activity-sheet::-webkit-scrollbar,
+.document-sheet::-webkit-scrollbar { width: 8px; }
+.activity-sheet::-webkit-scrollbar-thumb,
+.document-sheet::-webkit-scrollbar-thumb { background: #d9ccff; border-radius: 8px; }
+.activity-sheet::-webkit-scrollbar-thumb:hover,
+.document-sheet::-webkit-scrollbar-thumb:hover { background: #9b82ff; }
+.activity-sheet::-webkit-scrollbar-track,
+.document-sheet::-webkit-scrollbar-track { background: transparent; }
+.activity-sheet::-webkit-scrollbar-button,
+.document-sheet::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 .activity-mission {
   display: grid;
   grid-template-rows: 0fr;
@@ -486,8 +502,16 @@ textarea.grow-note.caption:focus-visible {
   transform: translateY(-6px) scale(1.035);
   box-shadow: 0 28px 44px -12px rgba(31, 27, 46, .32), 0 10px 18px -8px rgba(31, 27, 46, .16), 0 0 0 1px rgba(31, 27, 46, .04);
 }
+.document-card {
+  box-shadow: 0 14px 28px -10px rgba(31, 27, 46, .22), 0 4px 10px -4px rgba(31, 27, 46, .10), 0 0 0 1px rgba(31, 27, 46, .04);
+  transition: box-shadow .35s ease;
+}
+.document-card:hover {
+  box-shadow: 0 28px 44px -12px rgba(31, 27, 46, .32), 0 10px 18px -8px rgba(31, 27, 46, .16), 0 0 0 1px rgba(31, 27, 46, .04);
+}
 @media (prefers-reduced-motion: reduce) {
   .journal-card:hover { transform: none; }
+  .document-card { transition: none; }
 }
 
 .composer-btn {
@@ -560,6 +584,8 @@ textarea.grow-note.caption:focus-visible {
   button.choice-chip,
   textarea.activity-title,
   textarea.activity-desc,
+  textarea.document-title,
+  textarea.document-desc,
   .activity-mission,
   textarea.grow-note,
   .grow-desc,

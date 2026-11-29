@@ -1,11 +1,6 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import { SystemMark } from '@/components/documents/SystemMark';
 import { PageFrame } from '@/components/shell/PageFrame';
 import {
@@ -30,11 +25,23 @@ import { assertPermission, useInstitution } from '@/lib/institution';
 import { cn } from '@/lib/utils';
 import { Bookmark, CalendarDays, Download, FileText, Filter, MoreHorizontal, Pencil, Plus, Search } from 'lucide-react';
 import { authHeaders } from '@/lib/session';
-import { useEffect, useMemo, useState, type FC } from 'react';
+import { useEffect, useMemo, useRef, useState, type FC, type FocusEvent } from 'react';
 import { toast } from 'sonner';
 
 type SortMode = 'az' | 'za' | 'recent' | 'old' | 'accessed';
 type CategoryFilter = 'todos' | DocumentCategory;
+
+function fileSize(bytes: number) {
+  if (bytes < 1048576) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / 1048576).toFixed(1).replace('.', ',')} MB`;
+}
+
+function withPinLimit(next: CompanyDocument, all: CompanyDocument[]) {
+  if (!next.featured) return [next];
+  const others = all.filter((item) => item.featured && item.id !== next.id).sort((a, b) => a.publishedAt.localeCompare(b.publishedAt));
+  const drop = others.slice(0, Math.max(0, others.length - 2));
+  return [next, ...drop.map((item) => ({ ...item, featured: false }))];
+}
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('pt-BR');
@@ -182,7 +189,7 @@ export const ResourcesPage: FC = () => {
                 {featured.map((document) => {
                   const saved = isSaved(document);
                   return (
-                    <article key={document.id} className="flex items-start gap-3 rounded-2xl border border-gray-100 bg-white p-4 text-left shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
+                    <article key={document.id} className="document-card flex items-start gap-3 rounded-2xl border border-gray-100 bg-white p-4 text-left">
                       <button type="button" onClick={() => setSelected(document)} className="flex min-w-0 flex-1 items-start gap-3 text-left">
                         <SystemMark system={document.system} />
                         <span className="min-w-0 flex-1">
@@ -214,7 +221,7 @@ export const ResourcesPage: FC = () => {
                 {listed.map((document) => {
                   const saved = isSaved(document);
                   return (
-                    <article key={document.id} className="flex items-center gap-4 rounded-2xl border border-gray-100 bg-white px-4 py-4 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
+                    <article key={document.id} className="document-card flex items-center gap-4 rounded-2xl border border-gray-100 bg-white px-4 py-4">
                       <button type="button" onClick={() => setSelected(document)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                         <SystemMark system={document.system} />
                         <span className="min-w-0">
@@ -240,7 +247,7 @@ export const ResourcesPage: FC = () => {
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem onClick={() => openEditor(document)}>Editar</DropdownMenuItem>
                               <DropdownMenuItem onClick={() => void saveDocument({ ...document, published: !document.published, updatedAt: new Date().toISOString() }).then(() => upsert({ ...document, published: !document.published, updatedAt: new Date().toISOString() }))}>{document.published ? 'Despublicar' : 'Publicar'}</DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => void saveDocument({ ...document, featured: !document.featured }).then(() => upsert({ ...document, featured: !document.featured }))}>{document.featured ? 'Desafixar' : 'Fixar'}</DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => { const saved = withPinLimit({ ...document, featured: !document.featured }, documents); void Promise.all(saved.map(saveDocument)).then(() => saved.forEach(upsert)); }}>{document.featured ? 'Desafixar' : 'Fixar'}</DropdownMenuItem>
                               <DropdownMenuItem onClick={() => void remove(document)}>Excluir</DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -304,42 +311,78 @@ export const ResourcesPage: FC = () => {
           open={editorOpen}
           document={editing}
           onOpenChange={setEditorOpen}
-          onSaved={(document) => { upsert(document); setEditorOpen(false); }}
+          documents={documents}
+          onSaved={(saved) => { saved.forEach(upsert); setEditorOpen(false); }}
         />
       ) : null}
     </>
   );
 };
 
+const SOURCE_SYSTEMS: { id: DocumentSystem; label: string }[] = [
+  { id: 'pincel', label: 'Pincel' },
+  { id: 'prominas', label: 'Prominas' },
+];
+
 const DocumentEditor: FC<{
   open: boolean;
   document: CompanyDocument | null;
+  documents: CompanyDocument[];
   onOpenChange: (open: boolean) => void;
-  onSaved: (document: CompanyDocument) => void;
-}> = ({ open, document, onOpenChange, onSaved }) => {
+  onSaved: (documents: CompanyDocument[]) => void;
+}> = ({ open, document, documents, onOpenChange, onSaved }) => {
   const [title, setTitle] = useState('');
-  const [subtitle, setSubtitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<DocumentCategory>('procedimentos');
   const [system, setSystem] = useState<DocumentSystem>('pincel');
-  const [author, setAuthor] = useState(currentUser.name);
-  const [date, setDate] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const [over, setOver] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [featured, setFeatured] = useState(false);
+  const [grown, setGrown] = useState<'title' | 'desc' | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const attached = file
+    ? { fileName: file.name, size: file.size }
+    : !replacing && document
+      ? { fileName: document.fileName, size: document.file.size }
+      : null;
 
   useEffect(() => {
     if (!open) return;
     setTitle(document?.title ?? '');
-    setSubtitle(document?.subtitle ?? '');
     setDescription(document?.description ?? '');
     setCategory(document?.category ?? 'procedimentos');
     setSystem(document?.system ?? 'pincel');
-    setAuthor(document?.author ?? currentUser.name);
-    setDate((document?.publishedAt ?? new Date().toISOString()).slice(0, 10));
     setFile(null);
+    setReplacing(false);
+    setOver(false);
     setFeatured(document?.featured ?? false);
+    setGrown(null);
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [open, document]);
+
+  function revealField(event: FocusEvent<HTMLTextAreaElement>) {
+    const node = event.currentTarget;
+    window.setTimeout(() => node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 340);
+  }
+
+  function takeFile(next: File | null) {
+    if (!next) return;
+    if (next.type.startsWith('image/') && next.type !== 'image/gif') {
+      setCropFile(next);
+      return;
+    }
+    setFile(next);
+    setReplacing(false);
+  }
+
+  function clearFile() {
+    setFile(null);
+    if (fileRef.current) fileRef.current.value = '';
+    if (document) setReplacing(true);
+  }
 
   async function submit(published: boolean) {
     try {
@@ -349,11 +392,11 @@ const DocumentEditor: FC<{
       return;
     }
     if (system !== 'pincel' && system !== 'prominas') {
-      toast.error('Selecione Pincel Atômico ou Prominas.');
+      toast.error('Selecione Pincel ou Prominas.');
       return;
     }
-    if (!title.trim() || !subtitle.trim() || !description.trim() || !author.trim() || !date) {
-      toast.error('Preencha título, subtítulo, descrição, categoria, sistema, data e autor.');
+    if (!title.trim() || !description.trim()) {
+      toast.error('Preencha o título e a descrição.');
       return;
     }
     if (!document && !file) {
@@ -364,12 +407,12 @@ const DocumentEditor: FC<{
     const next: CompanyDocument = {
       id: document?.id ?? newDocumentId(),
       title: title.trim(),
-      subtitle: subtitle.trim(),
+      subtitle: document?.subtitle?.trim() || description.trim().split('\n')[0].slice(0, 120),
       description: description.trim(),
       category,
       system,
-      author: author.trim(),
-      publishedAt: new Date(`${date}T12:00:00`).toISOString(),
+      author: document?.author?.trim() || currentUser.name,
+      publishedAt: document?.publishedAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       published,
       featured,
@@ -380,63 +423,95 @@ const DocumentEditor: FC<{
       downloads: document?.downloads ?? 0,
       favorites: document?.favorites ?? [],
     };
-    await saveDocument(next);
-    toast.success(published ? 'Documento publicado.' : 'Documento salvo sem publicação.');
-    onSaved(next);
+    const saved = withPinLimit(next, documents);
+    await Promise.all(saved.map(saveDocument));
+    toast.success(published ? 'Documento publicado.' : 'Documento salvo como rascunho.');
+    onSaved(saved);
   }
+
+  const legend = 'mb-1.5 block text-[13.5px] font-semibold text-[#1f1b2e]';
+  const pinLabel = featured ? 'Fixado na central' : 'Fixar na central';
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && cropFile) return; onOpenChange(next); }}>
-      <DialogContent overlayClassName="bg-slate-900/25 backdrop-blur-md" className="max-h-[85vh] overflow-y-auto rounded-2xl border border-gray-100 shadow-[0_8px_24px_rgba(15,23,42,0.08)] sm:max-w-2xl" onEscapeKeyDown={(event) => { if (cropFile) event.preventDefault(); }} onPointerDownOutside={(event) => { if ((event.target as HTMLElement | null)?.closest('[data-journal-overlay]')) event.preventDefault(); }} onInteractOutside={(event) => { if ((event.target as HTMLElement | null)?.closest('[data-journal-overlay]')) event.preventDefault(); }}>
-        <DialogHeader>
-          <DialogTitle className="text-xl font-bold tracking-tight text-gray-800">{document ? 'Editar documento' : 'Enviar documento'}</DialogTitle>
-          <DialogDescription className="text-base text-gray-500">Categoria, sistema e arquivo ficam disponíveis para a equipe.</DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-4">
-          <div className="grid gap-2"><Label htmlFor="doc-titulo" className="text-sm font-medium text-gray-600">Título</Label><Input id="doc-titulo" value={title} onChange={(event) => setTitle(event.target.value)} className="!h-11 rounded-2xl border-gray-100 bg-white text-base" /></div>
-          <div className="grid gap-2"><Label htmlFor="doc-sub" className="text-sm font-medium text-gray-600">Subtítulo</Label><Input id="doc-sub" value={subtitle} onChange={(event) => setSubtitle(event.target.value)} className="!h-11 rounded-2xl border-gray-100 bg-white text-base" /></div>
-          <div className="grid gap-2"><Label htmlFor="doc-desc" className="text-sm font-medium text-gray-600">Descrição</Label><Textarea id="doc-desc" value={description} onChange={(event) => setDescription(event.target.value)} className="rounded-2xl border-gray-100 bg-white text-base" /></div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label>Categoria</Label>
-              <Select value={category} onValueChange={(value) => setCategory(value as DocumentCategory)}>
-                <SelectTrigger className="!h-11 w-full rounded-2xl border-gray-100 bg-white text-base"><SelectValue /></SelectTrigger>
-                <SelectContent>{DOCUMENT_CATEGORIES.map((item) => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-2">
-              <Label>Sistema de origem</Label>
-              <Select value={system === 'pincel' || system === 'prominas' ? system : undefined} onValueChange={(value) => setSystem(value as DocumentSystem)}>
-                <SelectTrigger className="!h-11 w-full rounded-2xl border-gray-100 bg-white text-base"><SelectValue placeholder="Selecione" /></SelectTrigger>
-                <SelectContent>{ORIGIN_SYSTEMS.map((item) => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}</SelectContent>
-              </Select>
-              {system === 'pincel' || system === 'prominas' ? <SystemMark system={system} size="md" /> : null}
-            </div>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-2"><Label htmlFor="doc-data" className="text-sm font-medium text-gray-600">Data</Label><Input id="doc-data" type="date" value={date} onChange={(event) => setDate(event.target.value)} className="!h-11 rounded-2xl border-gray-100 bg-white text-base" /></div>
-            <div className="grid gap-2"><Label htmlFor="doc-autor" className="text-sm font-medium text-gray-600">Autor</Label><Input id="doc-autor" value={author} onChange={(event) => setAuthor(event.target.value)} className="!h-11 rounded-2xl border-gray-100 bg-white text-base" /></div>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="doc-arquivo">Arquivo</Label>
-            <Input id="doc-arquivo" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,image/*,.txt" onChange={(event) => {
-              const next = event.target.files?.[0] ?? null;
-              event.target.value = '';
-              if (next && next.type.startsWith('image/') && next.type !== 'image/gif') {
-                setCropFile(next);
-                return;
-              }
-              setFile(next);
-            }} />
-            {file ? <p className="text-sm text-gray-500">{file.name}</p> : null}
-          </div>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={featured} onChange={(event) => setFeatured(event.target.checked)} />Fixar na central</label>
+      <DialogContent showCloseButton={false} overlayClassName="bg-slate-900/25 backdrop-blur-md" className="flex h-[min(590px,calc(100vh-32px))] min-h-[420px] w-full max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-[28px] border-0 p-0 shadow-[0_30px_70px_-20px_rgba(31,27,46,0.45),0_0_0_1px_#e8e4f4] sm:max-w-[560px]" onEscapeKeyDown={(event) => { if (cropFile) event.preventDefault(); }} onPointerDownOutside={(event) => { if ((event.target as HTMLElement | null)?.closest('[data-journal-overlay]')) event.preventDefault(); }} onInteractOutside={(event) => { if ((event.target as HTMLElement | null)?.closest('[data-journal-overlay]')) event.preventDefault(); }}>
+        <div className="relative shrink-0 px-[26px] pt-5 pb-1">
+          <DialogTitle className="text-[21px] font-bold tracking-[-0.015em] text-[#1f1b2e]">{document ? 'Editar documento' : 'Enviar documento'}</DialogTitle>
+          <DialogDescription className="mt-1 text-[13.5px] text-[#6b6682]">Categoria, sistema e arquivo ficam disponíveis para a equipe.</DialogDescription>
+          <button type="button" aria-label="Fechar" onClick={() => onOpenChange(false)} className="absolute top-4 right-4 grid h-8 w-8 place-items-center rounded-full text-xl text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
         </div>
-        {cropFile ? <ImageCrop file={cropFile} onCancel={() => setCropFile(null)} onConfirm={(ready) => { setCropFile(null); setFile(ready); }} /> : null}
-        <DialogFooter>
-          <Button variant="outline" className="h-11 rounded-2xl px-4 text-base" onClick={() => void submit(false)}>Salvar sem publicar</Button>
-          <Button className="h-11 rounded-2xl px-4 text-base" onClick={() => void submit(true)}>Publicar</Button>
-        </DialogFooter>
+        <div ref={bodyRef} className="document-sheet min-h-0 flex-1 overflow-y-auto px-[26px] pt-0.5 pb-2">
+          <label className={`${legend} mt-2`} htmlFor="doc-titulo">Título</label>
+          <textarea id="doc-titulo" className={cn('activity-field document-title', grown === 'title' && 'is-open')} value={title} placeholder="Digite o título do documento…" onChange={(event) => setTitle(event.target.value)} onFocus={(event) => { setGrown('title'); revealField(event); }} onBlur={() => setGrown(null)} />
+          <label className={`${legend} mt-2`} htmlFor="doc-desc">Descrição</label>
+          <textarea id="doc-desc" className={cn('activity-field document-desc', grown === 'desc' && 'is-open')} value={description} placeholder="Escreva uma descrição…" onChange={(event) => setDescription(event.target.value)} onFocus={(event) => { setGrown('desc'); revealField(event); }} onBlur={() => setGrown(null)} />
+          <span className={`${legend} mt-2`}>Categoria</span>
+          <div className="flex min-h-[46px] items-center gap-1.5" role="group" aria-label="Categoria">
+            {DOCUMENT_CATEGORIES.map((item) => {
+              const on = category === item.id;
+              return <button key={item.id} type="button" aria-pressed={on} onClick={() => setCategory(item.id)} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[13px] outline-none', on ? 'border-transparent bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>{item.label}</button>;
+            })}
+          </div>
+          <span className={`${legend} mt-2`}>Sistema de origem</span>
+          <div className="flex min-h-[46px] items-center gap-1.5" role="group" aria-label="Sistema de origem">
+            {SOURCE_SYSTEMS.map((item) => {
+              const on = system === item.id;
+              return <button key={item.id} type="button" aria-pressed={on} onClick={() => setSystem(item.id)} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[13px] outline-none', on ? 'border-transparent bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>{item.label}</button>;
+            })}
+          </div>
+          <span className={`${legend} mt-2`}>Arquivo</span>
+          <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,image/*,.txt" className="hidden" onChange={(event) => { takeFile(event.target.files?.[0] ?? null); event.target.value = ''; }} />
+          {attached ? (
+            <div className="flex min-h-16 items-center gap-3 rounded-2xl border-[1.5px] border-[#d9ccff] bg-white py-2.5 pr-3 pl-4">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#ece6ff] text-[#6644e0]">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5" /></svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <b className="block truncate text-[13.5px] font-semibold">{attached.fileName}</b>
+                <small className="text-xs text-[#8a85a0]">{fileSize(attached.size)}</small>
+              </span>
+              <button type="button" aria-label="Remover arquivo" onClick={clearFile} className="grid h-8 w-8 place-items-center rounded-full bg-[#f6f5fa] text-lg text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              onDragEnter={(event) => { event.preventDefault(); setOver(true); }}
+              onDragOver={(event) => { event.preventDefault(); setOver(true); }}
+              onDragLeave={(event) => { event.preventDefault(); setOver(false); }}
+              onDrop={(event) => { event.preventDefault(); setOver(false); takeFile(event.dataTransfer.files?.[0] ?? null); }}
+              className={cn('flex min-h-16 w-full items-center gap-3.5 rounded-2xl border-[1.5px] border-dashed border-[#d9ccff] bg-[#fbf9ff] px-4 py-2.5 text-left transition hover:border-[#9b82ff] hover:bg-[#f6f3ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b82ff]', over && 'border-[#9b82ff] bg-[#f6f3ff]')}
+            >
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#6644e0]">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg>
+              </span>
+              <span className="min-w-0">
+                <b className="block text-[13.5px] font-semibold">Arraste o arquivo aqui</b>
+                <small className="text-xs text-[#8a85a0]">ou clique para procurar no computador</small>
+              </span>
+              <span className="ml-auto inline-flex h-[34px] shrink-0 items-center rounded-full bg-white px-3.5 text-[12.5px] font-bold text-[#4f33b8] shadow-[3px_3px_8px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">Escolher arquivo</span>
+            </button>
+          )}
+        </div>
+        {cropFile ? <ImageCrop file={cropFile} onCancel={() => setCropFile(null)} onConfirm={(ready) => { setCropFile(null); setFile(ready); setReplacing(false); }} /> : null}
+        <div className="flex shrink-0 items-center gap-2.5 border-t border-[#e8e4f4] bg-white px-[26px] pt-3 pb-3.5">
+          <button type="button" onClick={() => void submit(false)} className="h-11 rounded-full px-4 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Rascunho</button>
+          <span className="flex-1" />
+          <div className="group relative">
+            <button type="button" aria-pressed={featured} aria-label={pinLabel} onClick={() => setFeatured((value) => !value)} className={cn('grid h-11 w-11 place-items-center rounded-full', featured ? 'bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)]' : 'bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] hover:text-[#6644e0]')}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z" /></svg>
+            </button>
+            <span role="tooltip" className="pointer-events-none invisible absolute right-[-4px] bottom-[calc(100%+12px)] z-20 w-[min(300px,78vw)] translate-y-1.5 rounded-[14px] bg-[#1f1b2e] px-3.5 py-3 text-[12.5px] leading-snug text-white opacity-0 shadow-[0_16px_32px_-12px_rgba(31,27,46,0.5)] transition group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+              <b className="mb-1 block text-[13px]">{pinLabel}</b>
+              É possível manter até três documentos fixados. Ao atingir esse limite, o documento fixado há mais tempo será desafixado automaticamente. Para escolher qual será removido, desafixe-o manualmente antes de fixar um novo.
+              <span className="absolute top-full right-[18px] border-[7px] border-transparent border-t-[#1f1b2e]" />
+            </span>
+          </div>
+          <button type="button" onClick={() => void submit(true)} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#2b62e8] px-[22px] text-[15px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(43,98,232,0.8)] hover:brightness-110">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" /></svg>
+            Publicar
+          </button>
+        </div>
       </DialogContent>
     </Dialog>
   );
