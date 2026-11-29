@@ -169,7 +169,7 @@ export const ActivityCardView: FC<{
 
         {collapsed ? null : (
           <>
-            <p ref={detailRef} className={cn('mt-3 text-sm leading-6 text-gray-500', expanded ? 'whitespace-pre-wrap' : 'line-clamp-2 h-12')}>{detail || ' '}</p>
+            <p ref={detailRef} className={cn('mt-3 whitespace-pre-wrap text-sm leading-6 text-gray-500', expanded ? undefined : 'line-clamp-2 h-12')}>{detail || ' '}</p>
 
             <div className="mt-5 flex flex-wrap gap-2">
               {leadership ? missionChannels(activity).map((channel) => <span key={channel} className="rounded-full bg-[#EDE7FE] px-3 py-1 text-xs font-semibold text-[#4600F3]">{CHANNEL_LABEL[channel]}</span>) : null}
