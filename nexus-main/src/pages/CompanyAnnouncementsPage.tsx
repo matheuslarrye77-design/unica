@@ -32,7 +32,7 @@ const FeaturedCard: FC<{ article: JournalArticle; saved: boolean; onRemove?: () 
       <div className="journal-cover-slot overflow-hidden rounded-xl">
         <JournalCover article={article} compact />
       </div>
-      <h3 className="mt-3 line-clamp-2 min-h-12 text-lg font-bold leading-6 text-gray-800">{article.title}</h3>
+      <h3 className="mt-2 line-clamp-2 min-h-12 text-lg font-bold leading-6 text-gray-800">{article.title}</h3>
       <p className="mt-2 line-clamp-3 min-h-[4.5rem] text-sm leading-6 text-gray-500">{articleSummary(article.content)}</p>
       <div className="mt-4 flex items-center gap-4 text-[12.5px] text-[var(--ds-muted)]">
         <span className="inline-flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" />{formatDate(article.date)}</span>

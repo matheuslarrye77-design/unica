@@ -920,7 +920,11 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             </div>
             {media.length > 0 ? <AttachedMedia items={media} onRemove={(id) => setMedia((current) => current.filter((file) => file.id !== id))} /> : null}
             {sending ? <p className="text-[12px] text-[#8A7C98]">Enviando {sending === 'audio' ? 'áudio' : sending === 'video' ? 'vídeo' : 'arquivo'}...</p> : null}
-            <div className="relative flex items-center gap-2 pb-1 text-[14px] text-[#241B33]">
+          </div>
+        )}
+        {preview ? null : (
+          <>
+            <div className="relative mt-3 flex shrink-0 items-center gap-2 text-[14px] text-[#241B33]">
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={pinned} onChange={(event) => setPinned(event.target.checked)} className="h-4 w-4 accent-[#3600C2]" />
                 Fixar como destaque
@@ -936,10 +940,6 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                 ) : null}
               </span>
             </div>
-          </div>
-        )}
-        {preview ? null : (
-          <>
             <div className="mt-2 flex shrink-0 items-center justify-between gap-3 border-t border-gray-100 pt-3">
               <div className="flex items-center gap-2">
                 <DropdownMenu>
