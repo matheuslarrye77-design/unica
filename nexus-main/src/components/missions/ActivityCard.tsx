@@ -1,7 +1,7 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { CalendarDays, CheckCircle, ChevronDown, ChevronUp, Flag, Maximize2, Minimize2, MoreHorizontal } from 'lucide-react';
-import { type FC, useState } from 'react';
+import { type FC, useLayoutEffect, useRef, useState } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,6 +40,28 @@ function progressColor(value: number) {
   return 'bg-[#DB2777]';
 }
 
+function descriptionOverflows(node: HTMLElement) {
+  const width = node.clientWidth;
+  if (width <= 0) return false;
+  const clone = node.cloneNode(true) as HTMLElement;
+  clone.style.setProperty('position', 'absolute', 'important');
+  clone.style.setProperty('visibility', 'hidden', 'important');
+  clone.style.setProperty('pointer-events', 'none', 'important');
+  clone.style.setProperty('display', 'block', 'important');
+  clone.style.setProperty('height', 'auto', 'important');
+  clone.style.setProperty('max-height', 'none', 'important');
+  clone.style.setProperty('overflow', 'visible', 'important');
+  clone.style.setProperty('-webkit-line-clamp', 'unset', 'important');
+  clone.style.setProperty('-webkit-box-orient', 'unset', 'important');
+  clone.style.setProperty('white-space', 'pre-wrap', 'important');
+  clone.style.setProperty('width', `${width}px`, 'important');
+  node.parentElement?.appendChild(clone);
+  const line = parseFloat(getComputedStyle(node).lineHeight) || 24;
+  const over = clone.getBoundingClientRect().height > line * 2 + 1;
+  clone.remove();
+  return over;
+}
+
 function cardDate(activity: Activity) {
   const value = activity.status === 'done' ? activity.completedOn ?? activity.dueDate : activity.dueDate;
   return value || 'Sem prazo';
@@ -59,17 +81,37 @@ export const ActivityCardView: FC<{
   const detail = activity.description.trim() || activity.source;
   const leadership = activity.origin === 'leadership';
   const [reading, setReading] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+  const detailRef = useRef<HTMLParagraphElement>(null);
+  const expanded = reading && canExpand;
+
+  useLayoutEffect(() => {
+    const node = detailRef.current;
+    if (!node || collapsed) {
+      setCanExpand(false);
+      return;
+    }
+    const check = () => {
+      const over = descriptionOverflows(node);
+      setCanExpand(over);
+      if (!over) setReading(false);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [detail, collapsed]);
 
   return (
     <article className={cn(
       'group relative flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-[0_8px_24px_rgba(15,23,42,0.06)] select-none transition-shadow duration-300 hover:shadow-[0_10px_28px_rgba(15,23,42,0.09)]',
-      !collapsed && !reading && 'h-[312px]',
+      !collapsed && !expanded && 'h-[312px]',
       leadership && 'border-l-4 border-l-[#6B33F6]',
       dragging && 'z-50 shadow-[0_16px_36px_rgba(15,23,42,0.12)]',
     )}>
       <div className="flex min-h-0 flex-1 flex-col p-5">
         <div className="flex items-start justify-between gap-3">
-          <h3 title={activity.title} className={cn('text-lg font-bold leading-6 text-gray-800', reading ? '' : 'line-clamp-2 h-12')}>{activity.title}</h3>
+          <h3 title={activity.title} className="line-clamp-2 h-12 text-lg font-bold leading-6 text-gray-800">{activity.title}</h3>
           <span className="flex shrink-0 items-center gap-1">
             {onToggle ? (
               <button
@@ -84,13 +126,13 @@ export const ActivityCardView: FC<{
             ) : null}
             <button
               type="button"
-              aria-label={reading ? 'Reduzir atividade' : 'Ampliar atividade'}
-              aria-pressed={reading}
-              className={cn('grid h-8 w-8 place-items-center rounded-[14px] bg-white shadow-[0_4px_14px_rgba(60,40,140,0.12)]', reading ? 'bg-[#6D32F5] text-white' : 'text-gray-500 hover:text-gray-800')}
+              aria-label={expanded ? 'Reduzir atividade' : 'Ampliar atividade'}
+              aria-pressed={expanded}
+              className={cn('grid h-8 w-8 place-items-center rounded-[14px] bg-white shadow-[0_4px_14px_rgba(60,40,140,0.12)]', expanded ? 'bg-[#6D32F5] text-white' : 'text-gray-500 hover:text-gray-800')}
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => setReading((open) => !open)}
+              onClick={() => { if (canExpand) setReading((open) => !open); }}
             >
-              {reading ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </button>
             {onEdit && onDelete ? (
               <DropdownMenu>
@@ -127,7 +169,7 @@ export const ActivityCardView: FC<{
 
         {collapsed ? null : (
           <>
-            <p className={cn('mt-3 text-sm leading-6 text-gray-500', reading ? 'whitespace-pre-wrap' : 'line-clamp-2 h-12')}>{detail || ' '}</p>
+            <p ref={detailRef} className={cn('mt-3 text-sm leading-6 text-gray-500', expanded ? 'whitespace-pre-wrap' : 'line-clamp-2 h-12')}>{detail || ' '}</p>
 
             <div className="mt-5 flex flex-wrap gap-2">
               {leadership ? missionChannels(activity).map((channel) => <span key={channel} className="rounded-full bg-[#EDE7FE] px-3 py-1 text-xs font-semibold text-[#4600F3]">{CHANNEL_LABEL[channel]}</span>) : null}
