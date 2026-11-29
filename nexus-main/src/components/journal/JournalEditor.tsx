@@ -793,7 +793,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       <DialogContent
         overlayClassName="bg-slate-900/25 backdrop-blur-md"
         showCloseButton={false}
-        className="relative !flex max-h-[min(720px,calc(100dvh-1rem))] w-[min(840px,calc(100%-2rem))] max-w-none !flex-col gap-0 !overflow-hidden rounded-[28px] border border-[#e8e4f4] bg-white p-0 shadow-[0_30px_70px_-20px_rgba(31,27,46,0.45),0_0_0_1px_#e8e4f4] sm:max-w-[840px]"
+        className="!fixed !flex max-h-[min(720px,calc(100dvh-1rem))] w-[min(840px,calc(100%-2rem))] max-w-none !flex-col gap-0 !overflow-hidden rounded-[28px] border border-[#e8e4f4] bg-white p-0 shadow-[0_30px_70px_-20px_rgba(31,27,46,0.45),0_0_0_1px_#e8e4f4] sm:max-w-[840px]"
         onPointerDown={(event) => {
           const target = event.target as HTMLElement | null;
           if (categoryOpen && !target?.closest('[data-category-menu]')) setCategoryOpen(false);
