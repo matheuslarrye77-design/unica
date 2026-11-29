@@ -217,10 +217,10 @@ function cleanBlocks(value: unknown): FeedPost['blocks'] {
     if (!entry || typeof entry !== 'object') continue;
     const block = entry as { type?: string; text?: string; url?: string; display?: string; frame?: string };
     if (block.type === 'text') {
-      const raw = String(block.text ?? '');
-      const text = raw.trim().slice(0, 4000);
-      if (text) blocks.push({ type: 'text', text });
-      else if (raw.includes('\n')) blocks.push({ type: 'text', text: '\n' });
+      const raw = String(block.text ?? '').slice(0, 4000);
+      const text = raw.replace(/^[ \t]+|[ \t]+$/g, '');
+      if (text.trim()) blocks.push({ type: 'text', text });
+      else if (text.includes('\n')) blocks.push({ type: 'text', text });
     }
     if (block.type === 'image') {
       const url = cleanImage(block.url);
@@ -773,7 +773,8 @@ export function extraApi(): Connect.NextHandleFunction {
         try {
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<FeedPost> & { images?: unknown; blocks?: unknown; journalHref?: string; nonce?: string };
         const blocks = cleanBlocks(body.blocks);
-        const text = blocks?.length ? blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n\n') : String(body.body ?? '').trim();
+        const joined = blocks?.length ? blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n\n') : '';
+        const written = String(body.body ?? '').trim();
         const images = blocks?.length ? blocks.filter((block) => block.type === 'image').map((block) => block.url) : cleanImages(body.images ?? (body.image ? [body.image] : []));
         const listed = cleanAttachments(body.attachments);
         const attachment = cleanAttachment(body.attachment) ?? listed[0];
@@ -784,10 +785,11 @@ export function extraApi(): Connect.NextHandleFunction {
         const unique = new Set(labels.map((label) => label.toLowerCase()));
         if (labels.length > 0 && (labels.length < 2 || unique.size !== labels.length)) return send(res, 400, { error: 'poll' });
         const poll = labels.length ? labels.map((label, index) => ({ id: `opt-${index + 1}`, label, votes: 0 })) : undefined;
+        const text = poll ? (written || joined) : (blocks?.length ? joined : written);
         const journalHref = typeof body.journalHref === 'string' && /^\/announcements\/[A-Za-z0-9._-]{1,80}$/.test(body.journalHref) ? body.journalHref : undefined;
         const bannerTitle = String(body.bannerTitle ?? '').trim().slice(0, 180);
         const announcement = body.kind === 'announcement' || Boolean(journalHref);
-        if (!text && images.length === 0 && attachments.length === 0 && !poll && !announcement) return send(res, 400, { error: 'body' });
+        if (!text.trim() && images.length === 0 && attachments.length === 0 && !poll && !announcement) return send(res, 400, { error: 'body' });
         const mood = cleanMood(body.mood);
         const audience = cleanAudience(body.audience);
         const moodAudience = mood ? cleanMoodAudience(body.moodAudience) : undefined;
@@ -1081,20 +1083,42 @@ export function extraApi(): Connect.NextHandleFunction {
           if (!post) return { skip: true, missing: true, store: feed };
           if (post.authorId !== user.id && post.author !== user.name) return { skip: true, forbidden: true, store: feed };
           if (post.kind === 'recognition') return { skip: true, forbidden: true, store: feed };
-          const blocks = body.blocks !== undefined ? cleanBlocks(body.blocks) : post.blocks;
-          const text = blocks?.length
-            ? blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n\n')
-            : body.body !== undefined ? String(body.body).trim() : post.body;
+          const incoming = body.blocks !== undefined ? cleanBlocks(body.blocks) : undefined;
+          const written = body.body !== undefined ? String(body.body).trim().slice(0, 4000) : undefined;
+          let blocks = incoming ?? post.blocks;
+          const keepsLayout = Boolean(post.poll) || post.kind === 'announcement' || post.kind === 'recognition';
+          if (incoming === undefined && written !== undefined && !keepsLayout && post.blocks?.length) {
+            const next: NonNullable<FeedPost['blocks']> = [];
+            let placed = false;
+            for (const block of post.blocks) {
+              if (block.type !== 'text') {
+                next.push(block);
+                continue;
+              }
+              if (!placed && written) {
+                next.push({ type: 'text', text: written });
+                placed = true;
+              }
+            }
+            if (written && !placed) next.unshift({ type: 'text', text: written });
+            blocks = next;
+          }
+          const text = written !== undefined && incoming === undefined && keepsLayout
+            ? written
+            : blocks?.length
+              ? blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n\n')
+              : written !== undefined ? written : post.body;
           const images = blocks?.length
             ? blocks.filter((block) => block.type === 'image').map((block) => block.url)
             : body.images !== undefined || body.image !== undefined
               ? cleanImages(body.images ?? (body.image ? [body.image] : []))
               : (post.images ?? []);
           const bannerTitle = body.bannerTitle !== undefined ? String(body.bannerTitle ?? '').trim().slice(0, 180) : post.bannerTitle;
-          if (!text && images.length === 0 && !post.attachment && !post.poll && post.kind !== 'announcement') {
+          if (post.poll && written === '') return { skip: true, badBody: true, store: feed };
+          if (!text.trim() && images.length === 0 && !post.attachment && !post.attachments?.length && !post.poll && post.kind !== 'announcement') {
             return { skip: true, badBody: true, store: feed };
           }
-          post.body = text || bannerTitle || post.body;
+          post.body = written !== undefined ? text.trim() : (text || post.body);
           post.images = images;
           post.image = images[0];
           post.blocks = blocks?.length ? blocks : undefined;

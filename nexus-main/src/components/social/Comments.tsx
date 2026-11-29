@@ -191,7 +191,7 @@ export const Comments: FC<{
             onChange={(event) => onDraft(event.target.value)}
             onPaste={onPaste}
             onKeyDown={onKey}
-            placeholder="Escreva um comentário…"
+            placeholder={pendingMedia.length ? '' : 'Escreva um comentário…'}
             className="max-h-28 min-h-[38px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]"
           />
           <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}>

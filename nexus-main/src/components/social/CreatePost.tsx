@@ -104,20 +104,26 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   function insertPiece(block: DraftBlock) {
     const textId = `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     let focus = focusId.current;
+    let placed = false;
     setBlocks((current) => {
       if (block.type === 'image' && current.filter((item) => item.type === 'image').length >= 10) return current;
       if (block.type === 'poll' && current.some((item) => item.type === 'poll')) return current;
-      const index = Math.max(0, current.findIndex((item) => item.id === focusId.current));
+      const found = current.findIndex((item) => item.id === focusId.current);
+      const index = found >= 0 ? found : current.length - 1;
+      const host = current[index];
+      const at = host?.type === 'text' && host.text === '' ? index : index + 1;
       const next = [...current];
-      next.splice(index + 1, 0, block);
-      if (next[index + 2]?.type !== 'text') {
-        next.splice(index + 2, 0, { id: textId, type: 'text', text: '' });
+      next.splice(at, 0, block);
+      const after = next[at + 1];
+      if (after?.type === 'text') focus = after.id;
+      else {
+        next.splice(at + 1, 0, { id: textId, type: 'text', text: '' });
         focus = textId;
-      } else if (next[index + 2]?.type === 'text') {
-        focus = next[index + 2].id;
       }
+      placed = true;
       return next;
     });
+    if (!placed) return;
     focusId.current = focus;
     requestAnimationFrame(() => fields.current[focus]?.focus());
   }
@@ -218,7 +224,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       requestAnimationFrame(() => URL.revokeObjectURL(local));
     } catch {
       URL.revokeObjectURL(local);
-      setBlocks((current) => current.filter((item) => item.id !== videoId));
+      setBlocks((current) => withoutPiece(current, videoId));
       toast.error('Não foi possível enviar o arquivo. Tente novamente.');
     } finally {
       videoTickets.current.delete(ticket);
@@ -362,8 +368,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         content.push({ type: block.type, url: block.url, name: block.name, ...(block.start !== undefined ? { start: block.start, duration: block.duration } : {}) });
         files.push({ type: block.type, name: block.name, url: block.url, start: block.start, duration: block.duration });
       } else if (block.type === 'poll') content.push({ type: 'poll' });
-      else if (block.type === 'text' && block.text.trim()) content.push({ type: 'text', text: block.text.trim() });
-      else if (block.type === 'text' && block.text.includes('\n')) content.push({ type: 'text', text: '\n' });
+      else if (block.type === 'text' && block.text.trim()) content.push({ type: 'text', text: block.text.replace(/^[ \t]+|[ \t]+$/g, '') });
+      else if (block.type === 'text' && block.text.includes('\n')) content.push({ type: 'text', text: block.text });
     }
     const composed = content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n\n');
     const question = pollQuestion.trim();
@@ -456,6 +462,27 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     }
   }
 
+  function spareLead(index: number) {
+    const block = blocks[index];
+    return block?.type === 'text' && index === 0 && block.text === '' && blocks.some((item) => item.type !== 'text') && blocks.some((item, itemIndex) => itemIndex > 0 && item.type === 'text');
+  }
+
+  function withoutPiece(current: DraftBlock[], id: string) {
+    const next: DraftBlock[] = [];
+    for (const block of current) {
+      if (block.id === id) continue;
+      const copy = { ...block };
+      const previous = next[next.length - 1];
+      if (copy.type === 'text' && previous?.type === 'text') {
+        previous.text = [previous.text, copy.text].filter((part) => part !== '').join('\n');
+        continue;
+      }
+      next.push(copy);
+    }
+    if (!next.some((block) => block.type === 'text')) next.unshift({ id: 'texto', type: 'text', text: '' });
+    return next;
+  }
+
   function removeBlock(id: string) {
     const target = blocks.find((block) => block.id === id);
     if (target?.type === 'poll') {
@@ -467,20 +494,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       setOptions(['', '']);
     }
     if (target && (target.type === 'video' || target.type === 'audio') && target.url.startsWith('blob:')) URL.revokeObjectURL(target.url);
-    setBlocks((current) => {
-      const next: DraftBlock[] = [];
-      for (const block of current) {
-        if (block.id === id) continue;
-        const previous = next[next.length - 1];
-        if (block.type === 'text' && previous?.type === 'text') {
-          previous.text = [previous.text, block.text].filter(Boolean).join('\n');
-          continue;
-        }
-        next.push(block);
-      }
-      if (!next.some((block) => block.type === 'text')) next.unshift({ id: 'texto', type: 'text', text: '' });
-      return next;
-    });
+    setBlocks((current) => withoutPiece(current, id));
   }
 
   const textReady = blocks.some((block) => block.type === 'text' && block.text.trim());
@@ -600,13 +614,13 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       <div key={block.id} data-text-field={block.id} className={compact === 'tail' ? 'relative min-h-9 min-w-[8rem] flex-1' : compact ? 'relative h-8 w-4 shrink-0' : 'relative min-h-9 w-full text-left'}>
         {compact === true ? null : (
           <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
-            {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
+            {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 && !blocks.some((item) => item.type !== 'text' || item.text) ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
             {block.text.endsWith('\n') ? <br /> : null}
           </div>
         )}
         <textarea
           ref={(node) => { fields.current[block.id] = node; }}
-          id={index === 0 ? 'novo-post' : undefined}
+          id={index === blocks.findIndex((_, itemIndex) => !spareLead(itemIndex) && blocks[itemIndex]?.type === 'text') ? 'novo-post' : undefined}
           aria-label={compact === true ? 'Quebra de linha' : 'Publicação'}
           value={block.text}
           rows={1}
@@ -697,6 +711,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       );
     };
     blocks.forEach((block, index) => {
+      if (spareLead(index)) return;
       if (block.type === 'image' && block.display) {
         row.push(block);
         return;
