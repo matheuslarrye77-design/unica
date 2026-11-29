@@ -25,6 +25,7 @@ export const ActivityDialog: FC<{
   const [category, setCategory] = useState(categories[0] ?? 'Geral');
   const [dueDate, setDueDate] = useState('');
   const [channels, setChannels] = useState<MissionChannel[]>(['chat']);
+  const [missionMode, setMissionMode] = useState(false);
   const [error, setError] = useState('');
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const assigneeRef = useRef<HTMLDivElement>(null);
@@ -38,6 +39,7 @@ export const ActivityDialog: FC<{
     setCategory(activity?.category ?? categories[0] ?? 'Geral');
     setDueDate(activity?.dueDate ?? '');
     setChannels(activity ? (missionChannels(activity).length ? missionChannels(activity) : ['chat']) : ['chat']);
+    setMissionMode(false);
     setError('');
     setAssigneeOpen(false);
   }, [open, activity, categories]);
@@ -82,18 +84,24 @@ export const ActivityDialog: FC<{
     });
   }
 
+  function beginMission() {
+    setMissionMode(true);
+    setError('');
+  }
+
   const field = 'h-11 w-full rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 text-sm shadow-none outline-none focus:border-[#9b82ff] focus:bg-white focus:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]';
   const legend = 'mb-1.5 text-[11.5px] font-bold tracking-[0.06em] text-[#8a85a0] uppercase';
-  const showAudience = mode === 'create' || activity?.origin === 'leadership' || leadership;
+  const editingMission = mode === 'edit' && (activity?.origin === 'leadership' || leadership);
+  const showAudience = editingMission || missionMode;
   const initials = assignee.split(' ').map((part) => part[0]).slice(0, 2).join('');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent overlayClassName="bg-slate-900/25 backdrop-blur-md" className="rounded-[28px] border-0 p-6 shadow-[0_30px_70px_-20px_rgba(31,27,46,0.45),0_0_0_1px_#e8e4f4] sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle className="text-[21px] font-bold tracking-[-0.015em]">{mode === 'create' ? 'Nova atividade' : 'Editar atividade'}</DialogTitle>
+          <DialogTitle className="text-[21px] font-bold tracking-[-0.015em]">{mode === 'create' ? (missionMode ? 'Nova missão' : 'Nova atividade') : 'Editar atividade'}</DialogTitle>
           <DialogDescription className="text-[13px] text-[#8a85a0]">
-            {mode === 'create' ? 'A atividade entra na coluna escolhida.' : 'Atualize os dados desta atividade.'}
+            {mode === 'create' ? (missionMode ? 'Escolha quem vê a missão.' : 'A atividade entra na coluna escolhida.') : 'Atualize os dados desta atividade.'}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => submit(event, 'activity')} className="grid gap-3.5">
@@ -168,7 +176,7 @@ export const ActivityDialog: FC<{
           <div className="mt-1 flex items-center justify-end gap-2.5 border-t border-[#e8e4f4] pt-4">
             <button type="button" onClick={() => onOpenChange(false)} className="h-11 rounded-full px-[18px] text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Cancelar</button>
             {mode === 'create' ? (
-              <button type="button" onClick={() => submit(null, 'mission')} className="h-11 rounded-full border border-[#d9ccff] bg-white px-5 text-sm font-semibold text-[#4f33b8] hover:bg-[#f6f3ff]">Criar missão</button>
+              <button type="button" onClick={() => missionMode ? submit(null, 'mission') : beginMission()} className="h-11 rounded-full border border-[#d9ccff] bg-white px-5 text-sm font-semibold text-[#4f33b8] hover:bg-[#f6f3ff]">Criar missão</button>
             ) : null}
             <button type="submit" className="h-11 rounded-full bg-[#6644e0] px-6 text-[14.5px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]">{mode === 'create' ? 'Criar atividade' : 'Salvar'}</button>
           </div>
