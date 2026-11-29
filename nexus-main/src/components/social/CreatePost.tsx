@@ -15,6 +15,8 @@ const VIDEO_MAX = 200 * 1024 * 1024;
 const DOC_MAX = 40 * 1024 * 1024;
 const AUDIO_MAX = 80 * 1024 * 1024;
 
+type CaretRim = 'left' | 'right' | 'top' | 'bottom';
+
 type DraftBlock =
   | { id: string; type: 'text'; text: string }
   | { id: string; type: 'image'; url: string; display?: 'sticker' | 'gif'; frame?: 'sm' | 'md' | 'lg' }
@@ -153,6 +155,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const [shareMood, setShareMood] = useState(seed?.shareMood ?? true);
   const focusId = useRef(seed?.focus ?? 'texto');
   const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const caretFocus = useRef<{ id: string; rim: CaretRim } | null>(null);
+  const carets = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const photoRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLInputElement>(null);
@@ -161,15 +165,20 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   function insertPiece(block: DraftBlock) {
     const textId = `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const rim = caretFocus.current;
     let focus = focusId.current;
     let placed = false;
     setBlocks((current) => {
       if (block.type === 'image' && current.filter((item) => item.type === 'image').length >= 10) return current;
       if (block.type === 'poll' && current.some((item) => item.type === 'poll')) return current;
-      const found = current.findIndex((item) => item.id === focusId.current);
+      const found = rim
+        ? current.findIndex((item) => item.id === rim.id)
+        : current.findIndex((item) => item.id === focusId.current);
       const index = found >= 0 ? found : current.length - 1;
       const host = current[index];
-      const at = host?.type === 'text' && host.text === '' ? index : index + 1;
+      const at = rim && found >= 0
+        ? (rim.rim === 'left' || rim.rim === 'top' ? index : index + 1)
+        : host?.type === 'text' && host.text === '' ? index : index + 1;
       const next = [...current];
       next.splice(at, 0, block);
       const after = next[at + 1];
@@ -182,6 +191,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       return next;
     });
     if (!placed) return;
+    caretFocus.current = null;
     focusId.current = focus;
     requestAnimationFrame(() => fields.current[focus]?.focus());
   }
@@ -489,6 +499,11 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   }
 
   function insertEmoji(emoji: string) {
+    const rim = caretFocus.current;
+    if (rim) {
+      writeAt(rim.id, rim.rim, emoji);
+      return;
+    }
     const id = focusId.current;
     const field = fields.current[id];
     setBlocks((current) => current.map((block) => {
@@ -503,6 +518,22 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const field = event.currentTarget;
     const atStart = field.selectionStart === 0 && field.selectionEnd === 0;
     const atEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
+    if (event.key === 'ArrowLeft' && atStart) {
+      const previous = blocks[index - 1];
+      if (previous && previous.type !== 'text') {
+        event.preventDefault();
+        focusCaret(previous.id, endRim(previous));
+        return;
+      }
+    }
+    if (event.key === 'ArrowRight' && atEnd) {
+      const next = blocks[index + 1];
+      if (next && next.type !== 'text') {
+        event.preventDefault();
+        focusCaret(next.id, startRim(next));
+        return;
+      }
+    }
     if ((event.key === 'Backspace' || event.key === 'Delete') && atStart) {
       const previous = blocks[index - 1];
       if (previous && previous.type !== 'text') {
@@ -557,6 +588,44 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     setBlocks((current) => withoutPiece(current, id));
   }
 
+  function focusText(id: string, at: number | 'end') {
+    caretFocus.current = null;
+    focusId.current = id;
+    window.setTimeout(() => {
+      const field = fields.current[id];
+      if (!field) return;
+      field.focus();
+      const pos = at === 'end' ? field.value.length : Math.min(at, field.value.length);
+      field.setSelectionRange(pos, pos);
+    }, 0);
+  }
+
+  function focusCaret(id: string, rim: CaretRim) {
+    const run = () => {
+      if (caretFocus.current?.id !== id || caretFocus.current.rim !== rim) return;
+      const field = carets.current[`${id}:${rim}`];
+      if (!field) return;
+      Object.values(carets.current).forEach((node) => { if (node && node !== field) node.style.backgroundColor = 'transparent'; });
+      field.focus();
+      field.style.backgroundColor = '#1f1b2e';
+    };
+    caretFocus.current = { id, rim };
+    run();
+    requestAnimationFrame(run);
+  }
+
+  function startRim(block: DraftBlock): CaretRim {
+    return block.type === 'image' && block.display ? 'left' : 'top';
+  }
+
+  function endRim(block: DraftBlock): CaretRim {
+    return block.type === 'image' && block.display ? 'right' : 'bottom';
+  }
+
+  function beforeRim(rim: CaretRim) {
+    return rim === 'left' || rim === 'top';
+  }
+
   function breakBefore(id: string) {
     const textId = `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     let focus = textId;
@@ -574,27 +643,212 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       next.splice(index, 0, { id: textId, type: 'text', text: '\n' });
       return next;
     });
-    focusId.current = focus;
-    window.setTimeout(() => {
-      const field = fields.current[focus];
-      if (!field) return;
-      field.focus();
-      const end = field.value.length;
-      field.setSelectionRange(end, end);
-    }, 0);
+    focusText(focus, 'end');
   }
 
-  function lineHit(id: string, where: 'before' | 'between') {
-    return (
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label="Quebrar linha"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => breakBefore(id)}
-        className={where === 'between' ? 'absolute inset-y-0 -left-3 z-10 w-6 cursor-text' : 'absolute inset-x-0 -top-2 z-10 h-4 cursor-text'}
-      />
-    );
+  function breakAfter(id: string) {
+    const textId = `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    let focus = textId;
+    setBlocks((current) => {
+      const index = current.findIndex((item) => item.id === id);
+      if (index < 0) return current;
+      const following = current[index + 1];
+      if (following?.type === 'text') {
+        focus = following.id;
+        const next = [...current];
+        next[index + 1] = { ...following, text: `\n${following.text}` };
+        return next;
+      }
+      const next = [...current];
+      next.splice(index + 1, 0, { id: textId, type: 'text', text: '\n' });
+      return next;
+    });
+    focusText(focus, 1);
+  }
+
+  function writeAt(id: string, rim: CaretRim, text: string) {
+    const textId = `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const before = beforeRim(rim);
+    let focus = textId;
+    let pos = text.length;
+    setBlocks((current) => {
+      const index = current.findIndex((item) => item.id === id);
+      if (index < 0) return current;
+      if (before) {
+        const previous = current[index - 1];
+        if (previous?.type === 'text') {
+          focus = previous.id;
+          pos = previous.text.length + text.length;
+          const next = [...current];
+          next[index - 1] = { ...previous, text: previous.text + text };
+          return next;
+        }
+        const next = [...current];
+        next.splice(index, 0, { id: textId, type: 'text', text });
+        return next;
+      }
+      const following = current[index + 1];
+      if (following?.type === 'text') {
+        focus = following.id;
+        pos = text.length;
+        const next = [...current];
+        next[index + 1] = { ...following, text: text + following.text };
+        return next;
+      }
+      const next = [...current];
+      next.splice(index + 1, 0, { id: textId, type: 'text', text });
+      return next;
+    });
+    focusText(focus, pos);
+  }
+
+  function onCaretKey(event: KeyboardEvent<HTMLTextAreaElement>, id: string, rim: CaretRim) {
+    const index = blocks.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    const block = blocks[index];
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (beforeRim(rim)) breakBefore(id);
+      else breakAfter(id);
+      return;
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      if (beforeRim(rim)) focusCaret(id, endRim(block));
+      else {
+        const next = blocks[index + 1];
+        if (next?.type === 'text') focusText(next.id, 0);
+        else if (next) focusCaret(next.id, startRim(next));
+      }
+      return;
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      if (!beforeRim(rim)) focusCaret(id, startRim(block));
+      else {
+        const previous = blocks[index - 1];
+        if (previous?.type === 'text') focusText(previous.id, 'end');
+        else if (previous) focusCaret(previous.id, endRim(previous));
+      }
+      return;
+    }
+    if (event.key === 'Backspace') {
+      event.preventDefault();
+      if (!beforeRim(rim)) {
+        const previous = blocks[index - 1];
+        const next = blocks[index + 1];
+        removeBlock(id);
+        window.setTimeout(() => {
+          if (previous?.type === 'text') focusText(previous.id, 'end');
+          else if (previous) focusCaret(previous.id, endRim(previous));
+          else if (next?.type === 'text') focusText(next.id, 0);
+          else if (next) focusCaret(next.id, startRim(next));
+        }, 0);
+      } else {
+        const previous = blocks[index - 1];
+        if (previous?.type === 'text') {
+          const text = previous.text.slice(0, -1);
+          setBlocks((current) => current.map((item) => item.id === previous.id && item.type === 'text' ? { ...item, text } : item));
+          focusText(previous.id, text.length);
+        } else if (previous) {
+          removeBlock(previous.id);
+          window.setTimeout(() => focusCaret(id, rim), 0);
+        }
+      }
+      return;
+    }
+    if (event.key === 'Delete') {
+      event.preventDefault();
+      if (beforeRim(rim)) {
+        const previous = blocks[index - 1];
+        const next = blocks[index + 1];
+        removeBlock(id);
+        window.setTimeout(() => {
+          if (next?.type === 'text') focusText(next.id, 0);
+          else if (next) focusCaret(next.id, startRim(next));
+          else if (previous?.type === 'text') focusText(previous.id, 'end');
+          else if (previous) focusCaret(previous.id, endRim(previous));
+        }, 0);
+      } else {
+        const next = blocks[index + 1];
+        if (next?.type === 'text') {
+          const text = next.text.slice(1);
+          setBlocks((current) => current.map((item) => item.id === next.id && item.type === 'text' ? { ...item, text } : item));
+          focusText(next.id, 0);
+        } else if (next) {
+          removeBlock(next.id);
+          window.setTimeout(() => focusCaret(id, rim), 0);
+        }
+      }
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      writeAt(id, rim, event.key);
+    }
+  }
+
+  function onCaretPaste(event: ClipboardEvent<HTMLTextAreaElement>, id: string, rim: CaretRim) {
+    if (clipboardFile(event.clipboardData)) {
+      caretFocus.current = { id, rim };
+      pasteMedia(event);
+      return;
+    }
+    const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
+    if (!text) return;
+    event.preventDefault();
+    writeAt(id, rim, text);
+  }
+
+  function edgeRims(id: string) {
+    const hit: Record<CaretRim, string> = {
+      left: 'inset-y-3 -left-1 w-4',
+      right: 'inset-y-3 -right-1 w-4',
+      top: 'inset-x-3 -top-0.5 h-3',
+      bottom: 'inset-x-3 -bottom-0.5 h-3',
+    };
+    const bar: Record<CaretRim, string> = {
+      left: 'left-0 top-1/2 h-[22px] w-[1.5px] -translate-y-1/2',
+      right: 'right-0 top-1/2 h-[22px] w-[1.5px] -translate-y-1/2',
+      top: 'left-0 top-0 h-[22px] w-[1.5px]',
+      bottom: 'bottom-0 left-0 h-[22px] w-[1.5px]',
+    };
+    const label: Record<CaretRim, string> = {
+      left: 'Cursor no início',
+      right: 'Cursor no final',
+      top: 'Cursor no início',
+      bottom: 'Cursor no final',
+    };
+    return (['left', 'right', 'top', 'bottom'] as const).map((rim) => (
+      <span key={rim}>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={label[rim]}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            focusCaret(id, rim);
+          }}
+          className={`absolute z-10 cursor-text ${hit[rim]}`}
+        />
+        <textarea
+          ref={(node) => { carets.current[`${id}:${rim}`] = node; }}
+          tabIndex={-1}
+          aria-label={label[rim]}
+          value=""
+          rows={1}
+          onFocus={(event) => {
+            caretFocus.current = { id, rim };
+            event.currentTarget.style.backgroundColor = '#1f1b2e';
+          }}
+          onBlur={(event) => { event.currentTarget.style.backgroundColor = 'transparent'; }}
+          onChange={() => undefined}
+          onPaste={(event) => onCaretPaste(event, id, rim)}
+          onKeyDown={(event) => onCaretKey(event, id, rim)}
+          className={`pointer-events-none absolute z-[11] resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent outline-none caret-transparent ${bar[rim]}`}
+        />
+      </span>
+    ));
   }
 
   const textReady = blocks.some((block) => block.type === 'text' && block.text.trim());
@@ -696,7 +950,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
           aria-label="Publicação"
           value={block.text}
           rows={1}
-          onFocus={() => { focusId.current = block.id; }}
+          onFocus={() => { focusId.current = block.id; caretFocus.current = null; }}
           onPaste={pasteMedia}
           onKeyDown={(event) => onBlockKey(event, index)}
           onChange={(event) => {
@@ -724,7 +978,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
           aria-label={compact === true ? 'Quebra de linha' : 'Publicação'}
           value={block.text}
           rows={1}
-          onFocus={() => { focusId.current = block.id; }}
+          onFocus={() => { focusId.current = block.id; caretFocus.current = null; }}
           onPaste={pasteMedia}
           onKeyDown={(event) => onBlockKey(event, index)}
           onScroll={(event) => {
@@ -741,11 +995,10 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     );
   }
 
-  function imageChip(block: Extract<DraftBlock, { type: 'image' }>, inline: boolean, openEdge = false) {
+  function imageChip(block: Extract<DraftBlock, { type: 'image' }>, inline: boolean) {
     return (
       <div key={block.id} className={inline ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
-        {inline && openEdge ? lineHit(block.id, 'between') : null}
-        {inline ? null : lineHit(block.id, 'before')}
+        {edgeRims(block.id)}
         <img src={block.url} alt={block.display === 'sticker' ? 'Figurinha' : block.display === 'gif' ? 'GIF' : ''} className={inline ? 'block h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'block h-auto w-full rounded-xl'} />
         <button type="button" onClick={() => removeBlock(block.id)} className="absolute right-1 top-1 z-20 rounded-full bg-background/90 p-1" aria-label={block.display === 'gif' ? 'Remover GIF' : block.display === 'sticker' ? 'Remover figurinha' : 'Remover foto'}>
           <X className="h-3.5 w-3.5" />
@@ -757,7 +1010,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   function fileChip(block: Extract<DraftBlock, { type: 'video' | 'audio' | 'document' }>) {
     return (
       <div key={block.id} className="relative">
-        {lineHit(block.id, 'before')}
+        {edgeRims(block.id)}
         {block.type === 'video' ? (
           <div className="relative overflow-hidden rounded-xl bg-black">
             <video src={block.url} controls preload="metadata" playsInline className="max-h-[420px] w-full" />
@@ -767,13 +1020,13 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         {block.type === 'audio' ? (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-white px-3 py-2 text-sm">
             <span className="flex min-w-0 items-center gap-2"><AudioLines className="h-4 w-4 text-primary" />{block.name}</span>
-            <button type="button" onClick={() => removeBlock(block.id)} aria-label="Remover áudio"><X className="h-4 w-4" /></button>
+            <button type="button" onClick={() => removeBlock(block.id)} aria-label="Remover áudio" className="relative z-20"><X className="h-4 w-4" /></button>
           </div>
         ) : null}
         {block.type === 'document' ? (
           <div className="flex items-center justify-between rounded-xl border border-border bg-white px-3 py-2 text-sm">
             <span className="flex items-center gap-2"><FileText className="h-4 w-4 text-primary" />{block.name}</span>
-            <button type="button" onClick={() => removeBlock(block.id)} aria-label="Remover documento"><X className="h-4 w-4" /></button>
+            <button type="button" onClick={() => removeBlock(block.id)} aria-label="Remover documento" className="relative z-20"><X className="h-4 w-4" /></button>
           </div>
         ) : null}
       </div>
@@ -783,14 +1036,14 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   function pollChip(id: string) {
     return (
       <div key={id} className="relative">
-        {lineHit(id, 'before')}
         <span className="relative inline-flex max-w-[280px] items-center gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
+          {edgeRims(id)}
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
           <button type="button" onClick={openPoll} className="min-w-0 text-left">
             <span className="block max-w-[170px] truncate">{pollQuestion}</span>
             <small className="block text-[11px] font-medium text-[#8a85a0]">Enquete · {options.length} opções</small>
           </button>
-          <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
+          <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 z-20 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
         </span>
       </div>
     );
@@ -805,20 +1058,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       row = [];
       pieces.push(
         <div key={items.map((item) => item.id).join('-')} className="flex w-full flex-wrap items-end gap-2">
-          {items.map((item, itemIndex) => {
-            if (item.type === 'image') {
-              const before = items[itemIndex - 1];
-              return imageChip(item, true, before?.type === 'image');
-            }
+          {items.map((item) => {
+            if (item.type === 'image') return imageChip(item, true);
             if (item.type !== 'text') return null;
-            const following = items[itemIndex + 1];
-            if (following?.type === 'image') {
-              return (
-                <div key={item.id} className="relative h-8 w-4 shrink-0">
-                  <button type="button" aria-label="Quebrar linha" onMouseDown={(event) => event.preventDefault()} onClick={() => breakBefore(following.id)} className="absolute -top-16 bottom-0 -left-2 z-10 w-8 cursor-text" />
-                </div>
-              );
-            }
             const last = items[items.length - 1];
             return textField(item, blocks.findIndex((entry) => entry.id === item.id), last?.id === item.id ? 'tail' : true);
           })}
