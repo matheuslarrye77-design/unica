@@ -40,7 +40,7 @@ function progressColor(value: number) {
   return 'bg-[#DB2777]';
 }
 
-function descriptionOverflows(node: HTMLElement) {
+function textOverflows(node: HTMLElement) {
   const width = node.clientWidth;
   if (width <= 0) return false;
   const clone = node.cloneNode(true) as HTMLElement;
@@ -81,26 +81,31 @@ export const ActivityCardView: FC<{
   const detail = activity.description.trim() || activity.source;
   const leadership = activity.origin === 'leadership';
   const [reading, setReading] = useState(false);
-  const [canExpand, setCanExpand] = useState(false);
+  const [titleOverflows, setTitleOverflows] = useState(false);
+  const [detailOverflows, setDetailOverflows] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const detailRef = useRef<HTMLParagraphElement>(null);
+  const canExpand = titleOverflows || detailOverflows;
   const expanded = reading && canExpand;
 
   useLayoutEffect(() => {
-    const node = detailRef.current;
-    if (!node || collapsed) {
-      setCanExpand(false);
-      return;
-    }
+    const title = titleRef.current;
+    if (!title) return;
     const check = () => {
-      const over = descriptionOverflows(node);
-      setCanExpand(over);
-      if (!over) setReading(false);
+      const titleOver = textOverflows(title);
+      const detailNode = detailRef.current;
+      const detailOver = detailNode ? textOverflows(detailNode) : false;
+      setTitleOverflows(titleOver);
+      setDetailOverflows(detailOver);
+      if (!titleOver && !detailOver) setReading(false);
     };
     check();
     const observer = new ResizeObserver(check);
-    observer.observe(node);
+    observer.observe(title);
+    const detailNode = detailRef.current;
+    if (detailNode) observer.observe(detailNode);
     return () => observer.disconnect();
-  }, [detail, collapsed]);
+  }, [activity.title, detail, collapsed]);
 
   return (
     <article className={cn(
@@ -111,7 +116,7 @@ export const ActivityCardView: FC<{
     )}>
       <div className="flex min-h-0 flex-1 flex-col p-5">
         <div className="flex items-start justify-between gap-3">
-          <h3 title={activity.title} className="line-clamp-2 h-12 text-lg font-bold leading-6 text-gray-800">{activity.title}</h3>
+          <h3 ref={titleRef} title={activity.title} className={cn('min-w-0 whitespace-pre-wrap text-lg font-bold leading-6 text-gray-800', expanded && titleOverflows ? undefined : 'line-clamp-2 h-12')}>{activity.title}</h3>
           <span className="flex shrink-0 items-center gap-1">
             {onToggle ? (
               <button
@@ -169,7 +174,7 @@ export const ActivityCardView: FC<{
 
         {collapsed ? null : (
           <>
-            <p ref={detailRef} className={cn('mt-3 whitespace-pre-wrap text-sm leading-6 text-gray-500', expanded ? undefined : 'line-clamp-2 h-12')}>{detail || ' '}</p>
+            <p ref={detailRef} className={cn('mt-3 whitespace-pre-wrap text-sm leading-6 text-gray-500', expanded && detailOverflows ? undefined : 'line-clamp-2 h-12')}>{detail || ' '}</p>
 
             <div className="mt-5 flex flex-wrap gap-2">
               {leadership ? missionChannels(activity).map((channel) => <span key={channel} className="rounded-full bg-[#EDE7FE] px-3 py-1 text-xs font-semibold text-[#4600F3]">{CHANNEL_LABEL[channel]}</span>) : null}
