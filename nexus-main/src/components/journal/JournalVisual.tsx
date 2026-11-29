@@ -51,9 +51,9 @@ export const JournalBadge: FC<{ category: JournalCategory; onHeader?: boolean; c
 );
 
 const cardArt: Partial<Record<JournalCategory, { src: string; label: string }>> = {
-  social: { src: '/jornal/cards/social.png?v=2', label: 'left-[4%] top-[27%] h-[46%] w-[40%]' },
-  processos: { src: '/jornal/cards/processos.png?v=2', label: 'left-[4%] top-[26%] h-[46%] w-[38%]' },
-  urgente: { src: '/jornal/cards/urgente.png?v=2', label: 'left-[7%] top-[26%] h-[48%] w-[37%]' },
+  social: { src: '/jornal/cards/social.png?v=4', label: 'left-[4%] top-[27%] h-[46%] w-[40%]' },
+  processos: { src: '/jornal/cards/processos.png?v=4', label: 'left-[4%] top-[26%] h-[46%] w-[38%]' },
+  urgente: { src: '/jornal/cards/urgente.png?v=4', label: 'left-[7%] top-[26%] h-[48%] w-[37%]' },
   treinamentos: { src: '/jornal/cards/treinamentos.png?v=3', label: 'left-[4%] top-[24%] h-[52%] w-[56%]' },
 };
 

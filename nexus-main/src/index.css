@@ -397,18 +397,19 @@ textarea.grow-note.caption:focus-visible {
   overflow: auto;
   transition: height .32s cubic-bezier(.3, 1, .4, 1), min-height .32s cubic-bezier(.3, 1, .4, 1);
 }
-.journal-title { height: 62px; min-height: 62px; }
-.journal-desc { height: 88px; min-height: 88px; }
+.journal-title { height: 44px; min-height: 44px; }
+.journal-desc { height: 64px; min-height: 64px; }
 .journal-title.open,
 .journal-title.open:focus { height: 140px; min-height: 140px; }
 .journal-desc.open,
 .journal-desc.open:focus { height: 200px; min-height: 200px; }
 .journal-sheet {
-  overflow-y: auto;
+  overflow: hidden;
   scrollbar-width: none;
 }
 .journal-sheet::-webkit-scrollbar { width: 0; height: 0; }
 .journal-sheet.open {
+  overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #d9ccff transparent;
 }
@@ -416,6 +417,9 @@ textarea.grow-note.caption:focus-visible {
 .journal-sheet.open::-webkit-scrollbar-thumb { background: #d9ccff; border-radius: 8px; }
 .journal-sheet.open::-webkit-scrollbar-thumb:hover { background: #9b82ff; }
 .journal-sheet.open::-webkit-scrollbar-track { background: transparent; }
+
+.journal-cover-slot { height: 120px; }
+.journal-cover-slot img { height: 100%; width: 100%; object-fit: cover; object-position: center; }
 
 .journal-card {
   position: relative;

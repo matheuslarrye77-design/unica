@@ -786,7 +786,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         overlayClassName="bg-slate-900/25 backdrop-blur-md"
-        className="!flex max-h-[min(920px,calc(100dvh-1rem))] w-[min(840px,calc(100%-2rem))] max-w-none !flex-col gap-0 !overflow-hidden rounded-[22px] border border-gray-100 bg-white p-6 shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35)] sm:max-w-[840px]"
+        className="!flex max-h-[calc(100dvh-1rem)] w-[min(840px,calc(100%-2rem))] max-w-none !flex-col gap-0 !overflow-hidden rounded-[22px] border border-gray-100 bg-white p-5 shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35)] sm:max-w-[840px]"
         onPointerDown={(event) => {
           const target = event.target as HTMLElement | null;
           if (pinHint && !target?.closest('[data-pin-hint]')) setPinHint(false);
@@ -813,7 +813,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           saveQuietDraft();
         }}
       >
-        <div className="mb-4 flex shrink-0 items-start gap-3 pr-8">
+        <div className="mb-3 flex shrink-0 items-start gap-3 pr-8">
           <div>
             <DialogTitle className="text-xl font-bold tracking-tight text-gray-800">{article ? 'Editar publicação' : 'Nova publicação'}</DialogTitle>
             <DialogDescription className="mt-1 text-base text-gray-500">Título, conteúdo, categoria e materiais da notícia. A imagem de capa é opcional.</DialogDescription>
@@ -833,7 +833,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             <button type="button" onClick={() => setPreview(false)} className="mt-4 h-10 rounded-full px-4 text-sm font-semibold text-[#3600C2] hover:bg-[#EDE7FE]">Voltar à edição</button>
           </div>
         ) : (
-          <div className={cn('journal-sheet grid min-h-0 flex-1 content-start gap-4', grown && 'open')}>
+          <div className={cn('journal-sheet grid min-h-0 flex-1 content-start gap-3', (grown || library) && 'open')}>
             <label className="grid gap-1">
               <span className="flex items-center gap-2 text-sm font-semibold text-gray-800"><Type className="h-4 w-4 text-gray-400" /> Título</span>
               <span className="rounded-2xl border border-[#DDD4F5] bg-[#FBF9FD] px-3 py-2 focus-within:border-[#E0D6FC] focus-within:ring-2 focus-within:ring-[#EDE7FE]">
@@ -886,8 +886,8 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                     <span className="absolute right-3 bottom-2 rounded-full bg-white/95 px-3 py-1 text-[12px] font-semibold text-[#3600C2]">Trocar imagem</span>
                   </span>
                 ) : (
-                  <span className="flex flex-col items-center justify-center gap-0.5 px-4 py-3 text-center">
-                    <span className="mb-1 grid h-9 w-9 place-items-center rounded-xl bg-[#EDE7FE] text-[#4600F3]"><ImageIcon className="h-5 w-5" /></span>
+                  <span className="flex flex-col items-center justify-center gap-0.5 px-4 py-2 text-center">
+                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#EDE7FE] text-[#4600F3]"><ImageIcon className="h-4 w-4" /></span>
                     <span className="text-[13px] font-medium text-[#5C5470]">Arraste uma imagem aqui ou clique para selecionar</span>
                     <span className="text-[12px] text-[#8A7C98]">Formatos: JPG, PNG, WEBP • Tamanho máximo: 5MB</span>
                   </span>
@@ -940,7 +940,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
         )}
         {preview ? null : (
           <>
-            <div className="mt-3 flex shrink-0 items-center justify-between gap-3 border-t border-gray-100 pt-4">
+            <div className="mt-2 flex shrink-0 items-center justify-between gap-3 border-t border-gray-100 pt-3">
               <div className="flex items-center gap-2">
                 <DropdownMenu>
                   <DropdownMenuTrigger className="inline-flex h-11 items-center gap-2 rounded-2xl border border-gray-100 bg-white px-4 text-base font-semibold text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">

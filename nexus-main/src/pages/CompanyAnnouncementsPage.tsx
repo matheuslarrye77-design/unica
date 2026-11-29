@@ -29,11 +29,11 @@ const FeaturedCard: FC<{ article: JournalArticle; saved: boolean; onRemove?: () 
   const minutes = readingMinutes(article.content);
   return (
     <Link to={`/announcements/${article.id}`} className={cn('group flex h-full flex-col rounded-2xl border border-gray-100 border-l-4 bg-white p-5', cardMotion, journalBorder[article.category])}>
-      <div className="overflow-hidden rounded-xl [&_img]:max-h-28 [&_img]:w-full [&_img]:object-cover">
+      <div className="journal-cover-slot overflow-hidden rounded-xl">
         <JournalCover article={article} compact />
       </div>
-      <h3 className="mt-3 line-clamp-2 text-lg font-bold leading-6 text-gray-800">{article.title}</h3>
-      <p className="mt-2 line-clamp-3 text-sm leading-6 text-gray-500">{articleSummary(article.content)}</p>
+      <h3 className="mt-3 line-clamp-2 min-h-12 text-lg font-bold leading-6 text-gray-800">{article.title}</h3>
+      <p className="mt-2 line-clamp-3 min-h-[4.5rem] text-sm leading-6 text-gray-500">{articleSummary(article.content)}</p>
       <div className="mt-4 flex items-center gap-4 text-[12.5px] text-[var(--ds-muted)]">
         <span className="inline-flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" />{formatDate(article.date)}</span>
         <span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />{minutes} min</span>
