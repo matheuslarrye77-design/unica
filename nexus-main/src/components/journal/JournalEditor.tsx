@@ -28,7 +28,7 @@ import {
 } from '@/data/journal';
 import { uploadMedia } from '@/lib/feed';
 import { cn, generateId } from '@/lib/utils';
-import { Calendar, ChevronDown, Eye, FileText, Image as ImageIcon, ImagePlus, Info, Maximize2, Minimize2, Paperclip, Send, Trash2, Type, X } from 'lucide-react';
+import { Calendar, ChevronDown, Eye, Image as ImageIcon, ImagePlus, Maximize2, Minimize2, Paperclip, Pin, Search, Send, Trash2, Upload, X } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type FC, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -508,17 +508,17 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   }
 
   return (
-    <div className={cn('rounded-2xl border border-[#DDD4F5] bg-[#FBF9FD] px-3 py-2 focus-within:border-[#E0D6FC] focus-within:ring-2 focus-within:ring-[#EDE7FE]', expanded && 'min-h-[52vh]')}>
+    <div className={cn('relative rounded-2xl border-[1.5px] border-[#d9ccff] bg-[#fbf9ff] transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]', expanded && 'min-h-[52vh]')}>
       <div
         ref={editorRef}
         contentEditable
         role="textbox"
         aria-multiline="true"
         aria-label="Escreva uma descrição sobre a publicação..."
-        data-placeholder="Escreva uma descrição sobre a publicação..."
+        data-placeholder="Escreva uma descrição sobre a publicação…"
         data-empty={empty ? 'true' : 'false'}
         suppressContentEditableWarning
-        className={cn('relative whitespace-pre-wrap break-words text-[13.5px] leading-5 text-[#241B33] outline-none data-[empty=true]:before:pointer-events-none data-[empty=true]:before:float-left data-[empty=true]:before:h-0 data-[empty=true]:before:text-[#B0A8BA] data-[empty=true]:before:content-[attr(data-placeholder)]', expanded ? 'min-h-[52vh]' : cn('journal-desc', open && 'open'))}
+        className={cn('relative whitespace-pre-wrap break-words px-3.5 pt-[13px] pb-6 text-sm leading-snug text-[#1f1b2e] outline-none data-[empty=true]:before:pointer-events-none data-[empty=true]:before:float-left data-[empty=true]:before:h-0 data-[empty=true]:before:text-[#b4b0c6] data-[empty=true]:before:content-[attr(data-placeholder)]', expanded ? 'min-h-[52vh]' : cn('journal-desc', open && 'open'))}
         onPointerDown={() => { if (!expanded) onActivate?.(true); }}
         onFocus={() => { if (!expanded) onActivate?.(false); }}
         onKeyDown={onKeyDown}
@@ -538,7 +538,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
           onImageFile(file);
         }}
       />
-      <p className="pt-1 text-right text-[12px] leading-4 text-[#B0A8BA]">{plainLength}/{CONTENT_LIMIT}</p>
+      <p className="pointer-events-none absolute right-3.5 bottom-2 text-[11.5px] text-[#8a85a0]">{plainLength}/{CONTENT_LIMIT}</p>
     </div>
   );
 });
@@ -560,11 +560,12 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [cover, setCover] = useState('');
   const [library, setLibrary] = useState(false);
+  const [libraryQuery, setLibraryQuery] = useState('');
+  const [libraryPick, setLibraryPick] = useState<string | null>(null);
   const [date, setDate] = useState(todayInput);
   const [authorName, setAuthorName] = useState(author);
   const [media, setMedia] = useState<JournalMedia[]>([]);
   const [pinned, setPinned] = useState(false);
-  const [pinHint, setPinHint] = useState(false);
   const [writing, setWriting] = useState(false);
   const [grown, setGrown] = useState<'title' | 'body' | null>(null);
   const allowGrow = useRef(false);
@@ -594,12 +595,13 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     setAuthorName(article?.author ?? author);
     setMedia(article?.media ?? []);
     setPinned(article?.pinned ?? false);
-    setPinHint(false);
     setWriting(false);
     setGrown(null);
     allowGrow.current = false;
     setPreview(false);
     setLibrary(false);
+    setLibraryQuery('');
+    setLibraryPick(null);
     setAudioFile(null);
     setCoverFile(null);
     setInlineFile(null);
@@ -774,6 +776,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     if (node instanceof HTMLElement) revealJournalField(node);
   }
 
+  const libraryItems = covers
+    .map((item, index) => ({ ...item, name: `Imagem ${index + 1}` }))
+    .filter((item) => item.name.toLowerCase().includes(libraryQuery.trim().toLowerCase()));
+
   const previewArticle = {
     title: title || 'Título da publicação',
     content,
@@ -786,13 +792,18 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         overlayClassName="bg-slate-900/25 backdrop-blur-md"
-        className="!flex max-h-[calc(100dvh-1rem)] w-[min(840px,calc(100%-2rem))] max-w-none !flex-col gap-0 !overflow-hidden rounded-[22px] border border-gray-100 bg-white p-5 shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35)] sm:max-w-[840px]"
+        showCloseButton={false}
+        className="relative !flex max-h-[min(720px,calc(100dvh-1rem))] w-[min(840px,calc(100%-2rem))] max-w-none !flex-col gap-0 !overflow-hidden rounded-[28px] border border-[#e8e4f4] bg-white p-0 shadow-[0_30px_70px_-20px_rgba(31,27,46,0.45),0_0_0_1px_#e8e4f4] sm:max-w-[840px]"
         onPointerDown={(event) => {
           const target = event.target as HTMLElement | null;
-          if (pinHint && !target?.closest('[data-pin-hint]')) setPinHint(false);
           if (categoryOpen && !target?.closest('[data-category-menu]')) setCategoryOpen(false);
         }}
         onEscapeKeyDown={(event) => {
+          if (library) {
+            event.preventDefault();
+            setLibrary(false);
+            return;
+          }
           if (writing) {
             event.preventDefault();
             setWriting(false);
@@ -813,15 +824,14 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           saveQuietDraft();
         }}
       >
-        <div className="mb-3 flex shrink-0 items-start gap-3 pr-8">
-          <div>
-            <DialogTitle className="text-xl font-bold tracking-tight text-gray-800">{article ? 'Editar publicação' : 'Nova publicação'}</DialogTitle>
-            <DialogDescription className="mt-1 text-base text-gray-500">Título, conteúdo, categoria e materiais da notícia. A imagem de capa é opcional.</DialogDescription>
-          </div>
+        <div className="relative shrink-0 px-[26px] pt-[22px] pb-1.5">
+          <DialogTitle className="text-[22px] font-bold tracking-tight text-[#1f1b2e]">{article ? 'Editar publicação' : 'Nova publicação'}</DialogTitle>
+          <DialogDescription className="mt-1 text-sm text-[#6b6682]">Título, conteúdo, categoria e materiais da notícia. A imagem de capa é opcional.</DialogDescription>
+          <button type="button" aria-label="Fechar" onClick={() => onOpenChange(false)} className="absolute top-4 right-4 grid h-8 w-8 place-items-center rounded-full text-[20px] leading-none text-[#8a85a0] transition hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
         </div>
 
         {preview ? (
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="journal-sheet min-h-0 flex-1 px-[26px] py-3">
             <div className="rounded-[22px] border border-[#E5DDF8] bg-white p-3.5 shadow-[0_10px_28px_rgba(70,0,243,0.06)]">
               <JournalCover article={previewArticle} />
               <h3 className="mt-3.5 text-[17px] font-semibold leading-snug text-[#1A1428]">{previewArticle.title}</h3>
@@ -833,136 +843,107 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             <button type="button" onClick={() => setPreview(false)} className="mt-4 h-10 rounded-full px-4 text-sm font-semibold text-[#3600C2] hover:bg-[#EDE7FE]">Voltar à edição</button>
           </div>
         ) : (
-          <div className={cn('journal-sheet grid min-h-0 flex-1 content-start gap-3', (grown || library) && 'open')}>
-            <label className="grid gap-1">
-              <span className="flex items-center gap-2 text-sm font-semibold text-gray-800"><Type className="h-4 w-4 text-gray-400" /> Título</span>
-              <span className="rounded-2xl border border-[#DDD4F5] bg-[#FBF9FD] px-3 py-2 focus-within:border-[#E0D6FC] focus-within:ring-2 focus-within:ring-[#EDE7FE]">
-                <textarea value={title} maxLength={TITLE_LIMIT} rows={2} onChange={(event) => setTitle(event.target.value.slice(0, TITLE_LIMIT))} onPointerDown={() => activateField('title', true)} onFocus={() => activateField('title', false)} onBlur={() => setGrown((current) => current === 'title' ? null : current)} placeholder="Digite o título da publicação..." className={cn('journal-title w-full resize-none bg-transparent text-[13.5px] leading-5 text-[#241B33] outline-none placeholder:text-[#B0A8BA]', grown === 'title' && 'open')} />
-                <span className="block pt-1 text-right text-[12px] leading-4 text-[#B0A8BA]">{title.length}/{TITLE_LIMIT}</span>
+          <div className="journal-sheet min-h-0 flex-1 px-[26px] pt-2.5 pb-3">
+            <label className="mt-1 block">
+              <span className="mb-1.5 block text-[13.5px] font-semibold text-[#1f1b2e]">Título</span>
+              <span className="relative block">
+                <textarea value={title} maxLength={TITLE_LIMIT} rows={2} onChange={(event) => setTitle(event.target.value.slice(0, TITLE_LIMIT))} onPointerDown={() => activateField('title', true)} onFocus={() => activateField('title', false)} onBlur={() => setGrown((current) => current === 'title' ? null : current)} placeholder="Digite o título da publicação…" className={cn('journal-title block w-full resize-none rounded-2xl border-[1.5px] border-[#d9ccff] bg-[#fbf9ff] px-3.5 pt-[13px] pb-6 text-sm leading-snug text-[#1f1b2e] outline-none transition placeholder:text-[#b4b0c6] focus:border-[#9b82ff] focus:bg-white focus:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]', grown === 'title' && 'open')} />
+                <span className="pointer-events-none absolute right-3.5 bottom-2 text-[11.5px] text-[#8a85a0]">{title.length}/{TITLE_LIMIT}</span>
               </span>
             </label>
-            <div className="grid gap-1">
-              <span className="flex items-center justify-between gap-2 text-sm font-semibold text-gray-800">
-                <span className="flex items-center gap-2"><FileText className="h-4 w-4 text-gray-400" /> Descrição</span>
-                <span className="flex items-center gap-0.5">
-                  <button type="button" aria-label="Inserir imagem na descrição" onClick={() => inlineInput.current?.click()} className="grid h-7 w-7 place-items-center rounded-full text-[#4600F3] hover:bg-[#EDE7FE]"><ImagePlus className="h-3.5 w-3.5" /></button>
-                  <button type="button" aria-pressed={writing} aria-label="Ampliar descrição" onClick={() => setWriting(true)} className="grid h-7 w-7 place-items-center rounded-full text-[#B0A8BA] hover:bg-[#EDE7FE] hover:text-[#3600C2]">
-                    <Maximize2 className="h-3.5 w-3.5" />
+            <div className="mt-3">
+              <span className="mb-1.5 flex items-center text-[13.5px] font-semibold text-[#1f1b2e]">
+                Descrição
+                <span className="flex-1" />
+                <span className="flex items-center">
+                  <button type="button" aria-label="Inserir imagem na descrição" onClick={() => inlineInput.current?.click()} className="grid h-[26px] w-[26px] place-items-center rounded-lg text-[#6644e0] hover:bg-[#f6f3ff]"><ImagePlus className="h-4 w-4" /></button>
+                  <button type="button" aria-pressed={writing} aria-label="Ampliar descrição" onClick={() => setWriting(true)} className="grid h-[26px] w-[26px] place-items-center rounded-lg text-[#6644e0] hover:bg-[#f6f3ff]">
+                    <Maximize2 className="h-4 w-4" />
                   </button>
                 </span>
               </span>
               <DescriptionBalloon ref={fieldEditor} pieces={pieces} plainLength={plainLength} open={grown === 'body'} onActivate={(fromPointer) => activateField('body', fromPointer)} onDeactivate={() => setGrown((current) => current === 'body' ? null : current)} onPieces={setPieces} onImageFile={queueInline} />
               <input ref={inlineInput} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setInlineFile(file); }} />
             </div>
-            <div className="grid gap-2 sm:grid-cols-[1fr_190px]">
-              <div className="relative" data-category-menu>
-                <button type="button" aria-expanded={categoryOpen} onClick={() => setCategoryOpen((current) => !current)} className="flex h-10 w-full items-center gap-2 rounded-2xl border border-[#DDD4F5] bg-white px-3 text-left text-[14px] font-medium">
-                  <span className={cn('h-2.5 w-2.5 rounded-full', dot[category])} />
+            <div className="mt-3.5 flex flex-col gap-3 sm:flex-row">
+              <div className="relative min-w-0 flex-1" data-category-menu>
+                <button type="button" aria-expanded={categoryOpen} onClick={() => setCategoryOpen((current) => !current)} className="flex h-[42px] w-full items-center gap-2.5 rounded-full border-[1.5px] border-[#d9ccff] bg-white px-4 text-left text-sm transition hover:border-[#9b82ff]">
+                  <span className={cn('h-[9px] w-[9px] shrink-0 rounded-full', dot[category])} />
                   <span className="min-w-0 flex-1 truncate">{categoryLabel(category)}</span>
-                  <ChevronDown className="h-4 w-4 text-[#8A7C98]" />
+                  <ChevronDown className="h-4 w-4 text-[#8a85a0]" />
                 </button>
                 {categoryOpen ? (
-                  <div className="absolute z-20 mt-1 w-full rounded-2xl border border-[#DDD4F5] bg-white p-1 shadow-[0_12px_32px_rgba(70,0,243,0.12)]">
+                  <div className="absolute z-20 mt-1 w-full rounded-2xl border border-[#d9ccff] bg-white p-1 shadow-[0_12px_32px_rgba(70,0,243,0.12)]">
                     {JOURNAL_CATEGORIES.map((item) => (
-                      <button key={item.id} type="button" onClick={() => chooseCategory(item.id)} className={cn('flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[14px]', category === item.id && categoryTone[item.id].badge)}>
-                        <span className={cn('h-2.5 w-2.5 rounded-full', dot[item.id])} />
+                      <button key={item.id} type="button" onClick={() => chooseCategory(item.id)} className={cn('flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm', category === item.id && categoryTone[item.id].badge)}>
+                        <span className={cn('h-[9px] w-[9px] rounded-full', dot[item.id])} />
                         {item.label}
                       </button>
                     ))}
                   </div>
                 ) : null}
               </div>
-              <label className={cn('relative flex h-10 items-center rounded-2xl border border-[#DDD4F5] bg-white px-3', dateLocked && 'bg-[#F7F4FA] text-[#8A7C98]')}>
-                <Calendar className="pointer-events-none absolute right-3 h-4 w-4 text-[#8A7C98]" />
-                <input type="date" value={date} min={date < todayInput() ? date : todayInput()} disabled={dateLocked} onChange={(event) => { const next = event.target.value; const kept = article && !categoryLocksDate(article.category) ? toInputDate(article.date) : ''; const fallback = kept && kept < todayInput() ? kept : todayInput(); if (!next || (next < todayInput() && next !== kept)) { setDate(fallback); return; } setDate(next); }} aria-label="Data" title={dateLocked ? 'Nesta categoria a data fica no dia de hoje.' : 'A data não pode ser anterior a hoje.'} className="h-full w-full bg-transparent pr-7 text-[14px] outline-none disabled:cursor-not-allowed [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2 [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0" />
+              <label className={cn('relative flex h-[42px] w-full items-center justify-between rounded-full border-[1.5px] border-[#d9ccff] bg-white px-4 text-sm text-[#6b6682] transition hover:border-[#9b82ff] sm:w-[200px]', dateLocked && 'bg-[#fbf9ff]')}>
+                <Calendar className="pointer-events-none absolute right-4 h-4 w-4 text-[#8a85a0]" />
+                <input type="date" value={date} min={date < todayInput() ? date : todayInput()} disabled={dateLocked} onChange={(event) => { const next = event.target.value; const kept = article && !categoryLocksDate(article.category) ? toInputDate(article.date) : ''; const fallback = kept && kept < todayInput() ? kept : todayInput(); if (!next || (next < todayInput() && next !== kept)) { setDate(fallback); return; } setDate(next); }} aria-label="Data" title={dateLocked ? 'Nesta categoria a data fica no dia de hoje.' : 'A data não pode ser anterior a hoje.'} className="h-full w-full bg-transparent pr-7 text-sm text-[#6b6682] outline-none disabled:cursor-not-allowed [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-3 [&::-webkit-calendar-picker-indicator]:h-4 [&::-webkit-calendar-picker-indicator]:w-4 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0" />
               </label>
             </div>
-            <div className="grid gap-1.5">
-              <span className="flex items-center justify-between gap-2 text-sm font-semibold text-gray-800"><button type="button" onClick={() => coverInput.current?.click()} className="flex items-center gap-2"><ImageIcon className="h-4 w-4 text-gray-400" /> Imagem de capa</button><button type="button" onClick={() => setLibrary((current) => !current)} className="text-xs font-semibold text-[#6D32F5]">Biblioteca</button></span>
-              <label htmlFor="capa-da-noticia" onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className="block cursor-pointer overflow-hidden rounded-2xl border border-dashed border-[#D9C6E8] bg-[#FBF9FD] text-left">
+            <div className="mt-3">
+              <span className="mb-1.5 flex items-center text-[13.5px] font-semibold text-[#1f1b2e]">Imagem de capa<span className="flex-1" /><button type="button" onClick={() => { setLibraryPick(cover.startsWith('lib:') ? cover.slice(4) : null); setLibraryQuery(''); setLibrary(true); }} className="rounded-full px-2 py-1 text-xs font-semibold text-[#6644e0] hover:bg-[#f6f3ff]">Biblioteca</button></span>
+              <div onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className={cn('flex h-[74px] items-center gap-3.5 rounded-2xl border-[1.5px] px-4', coverUrl ? 'border-solid border-[#d9ccff] bg-white' : 'cursor-pointer border-dashed border-[#d9ccff] bg-[#fbf9ff] hover:border-[#9b82ff] hover:bg-[#f6f3ff]')} onClick={() => { if (!coverUrl) coverInput.current?.click(); }}>
                 {coverUrl ? (
-                  <span className="relative block">
-                    <img src={coverUrl} alt="Pré-visualização da capa" className="aspect-[1400/320] w-full object-cover" />
-                    <span className="absolute right-3 bottom-2 rounded-full bg-white/95 px-3 py-1 text-[12px] font-semibold text-[#3600C2]">Trocar imagem</span>
-                  </span>
+                  <>
+                    <button type="button" onClick={() => coverInput.current?.click()} className="flex min-w-0 flex-1 items-center gap-3.5 text-left">
+                      <img src={coverUrl} alt="Pré-visualização da capa" className="h-[52px] w-[52px] shrink-0 rounded-xl object-cover" />
+                      <span className="min-w-0"><b className="block truncate text-[13px] font-semibold">Capa selecionada</b><small className="text-[11.5px] text-[#8a85a0]">Clique para trocar · JPG, PNG ou WEBP</small></span>
+                    </button>
+                    <button type="button" aria-label="Remover imagem" onClick={() => setCover('')} className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#fbf9ff] text-lg text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
+                  </>
                 ) : (
-                  <span className="flex flex-col items-center justify-center gap-0.5 px-4 py-2 text-center">
-                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#EDE7FE] text-[#4600F3]"><ImageIcon className="h-4 w-4" /></span>
-                    <span className="text-[13px] font-medium text-[#5C5470]">Arraste uma imagem aqui ou clique para selecionar</span>
-                    <span className="text-[12px] text-[#8A7C98]">Formatos: JPG, PNG, WEBP • Tamanho máximo: 5MB</span>
-                  </span>
+                  <>
+                    <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#6644e0]"><ImageIcon className="h-[18px] w-[18px]" /></span>
+                    <span><b className="block text-[13px] font-semibold">Arraste uma imagem aqui ou clique para selecionar</b><small className="text-[11.5px] text-[#8a85a0]">Formatos: JPG, PNG, WEBP • Tamanho máximo: 5MB</small></span>
+                  </>
                 )}
-              </label>
-              {library ? (
-                <div className="rounded-2xl border border-[#DDD4F5] bg-white p-3">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <p className="text-[13px] font-semibold">Biblioteca de imagens</p>
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => coverInput.current?.click()} className="rounded-full bg-[#EDE7FE] px-3 py-1.5 text-[12px] font-semibold text-[#3600C2]">Enviar nova imagem</button>
-                      <button type="button" aria-label="Fechar biblioteca" onClick={() => setLibrary(false)} className="grid h-8 w-8 place-items-center rounded-full text-[#8A7C98]"><X className="h-4 w-4" /></button>
-                    </div>
-                  </div>
-                  {covers.length === 0 ? <p className="py-3 text-center text-sm text-[#8A7C98]">Nenhuma imagem salva ainda. Envie uma para reutilizar nas próximas publicações.</p> : (
-                    <div className="grid max-h-28 grid-cols-4 gap-2 overflow-y-auto">
-                      {covers.map((item) => (
-                        <div key={item.id} className="relative">
-                          <button type="button" onClick={() => { setCover(`lib:${item.id}`); setLibrary(false); }} className={cn('block w-full overflow-hidden rounded-xl border', cover === `lib:${item.id}` ? 'border-[#4600F3]' : 'border-transparent')}>
-                            <img src={item.url} alt="" className="aspect-[4/3] w-full object-cover" />
-                          </button>
-                          <button type="button" aria-label="Excluir imagem da biblioteca" className="absolute top-1 right-1 grid h-6 w-6 place-items-center rounded-full bg-white text-[#9D174D] shadow" onClick={() => { if (!window.confirm('Tem certeza que deseja excluir esta imagem da biblioteca?')) return; deleteJournalCover(item.id); if (cover === `lib:${item.id}`) setCover(''); }}><Trash2 className="h-3.5 w-3.5" /></button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : null}
+              </div>
               <input id="capa-da-noticia" ref={coverInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void onCoverFile(file); }} />
             </div>
-            {media.length > 0 ? <AttachedMedia items={media} onRemove={(id) => setMedia((current) => current.filter((file) => file.id !== id))} /> : null}
+            {media.length > 0 ? <div className="mt-3"><AttachedMedia items={media} onRemove={(id) => setMedia((current) => current.filter((file) => file.id !== id))} /></div> : null}
             {sending ? <p className="text-[12px] text-[#8A7C98]">Enviando {sending === 'audio' ? 'áudio' : sending === 'video' ? 'vídeo' : 'arquivo'}...</p> : null}
           </div>
         )}
         {preview ? null : (
           <>
-            <div className="relative mt-3 flex shrink-0 items-center gap-2 text-[14px] text-[#241B33]">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={pinned} onChange={(event) => setPinned(event.target.checked)} className="h-4 w-4 accent-[#3600C2]" />
-                Fixar como destaque
-              </label>
-              <span className="relative" data-pin-hint onMouseEnter={() => setPinHint(true)} onMouseLeave={() => setPinHint(false)}>
-                <button type="button" data-pin-hint aria-expanded={pinHint} aria-label="Como funciona o destaque" onClick={() => setPinHint((current) => !current)} className="grid h-4 w-4 place-items-center rounded-full text-[#8A7C98]">
-                  <Info className="h-3.5 w-3.5" />
+            <div className="flex shrink-0 items-center gap-2.5 border-t border-[#e8e4f4] bg-white px-[26px] py-3.5 pb-[18px]">
+              <DropdownMenu>
+                <DropdownMenuTrigger className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[#4a4560] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#4f33b8]">
+                  <Paperclip className="h-[17px] w-[17px]" /> Arquivos <ChevronDown className="h-3.5 w-3.5" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="rounded-2xl">
+                  <DropdownMenuItem onSelect={() => audioInput.current?.click()}>Enviar áudio</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => videoInput.current?.click()}>Enviar vídeo</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => imageInput.current?.click()}>Enviar imagem</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => documentInput.current?.click()}>Enviar documentos</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {canAutosave ? <button type="button" onClick={() => publish('draft')} className="h-11 rounded-full px-3.5 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Rascunho</button> : null}
+              <span className="flex-1" />
+              <span className="group relative">
+                <button type="button" aria-pressed={pinned} aria-label={pinned ? 'Fixada como destaque' : 'Fixar como destaque'} onClick={() => setPinned((current) => !current)} className={cn('grid h-11 w-11 place-items-center rounded-full transition', pinned ? 'bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)]' : 'bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] hover:text-[#6644e0]')}>
+                  <Pin className="h-[18px] w-[18px]" />
                 </button>
-                {pinHint ? (
-                  <p data-pin-hint className="absolute bottom-7 left-0 z-30 w-[min(360px,80vw)] rounded-2xl border border-[#DDD4F5] bg-white p-3 text-[12.5px] leading-5 text-[#3C3952] shadow-[0_12px_32px_rgba(70,0,243,0.14)]">
-                    É possível manter até três publicações fixadas. Ao atingir esse limite, a publicação fixada há mais tempo será desafixada automaticamente. Para escolher qual será removida, desafixe-a manualmente antes de fixar uma nova.
-                  </p>
-                ) : null}
+                <span role="tooltip" className="pointer-events-none invisible absolute right-0 bottom-[calc(100%+12px)] z-20 w-[min(300px,78vw)] translate-y-1.5 rounded-[14px] bg-[#1f1b2e] px-3.5 py-3 text-[12.5px] leading-snug text-white opacity-0 shadow-[0_16px_32px_-12px_rgba(31,27,46,0.5)] transition group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                  <b className="mb-1 block text-[13px]">{pinned ? 'Fixada como destaque' : 'Fixar como destaque'}</b>
+                  É possível manter até três publicações fixadas. Ao atingir esse limite, a publicação fixada há mais tempo será desafixada automaticamente. Para escolher qual será removida, desafixe-a manualmente antes de fixar uma nova.
+                  <span className="absolute top-full right-[11px] border-[7px] border-transparent border-t-[#1f1b2e]" />
+                </span>
               </span>
-            </div>
-            <div className="mt-2 flex shrink-0 items-center justify-between gap-3 border-t border-gray-100 pt-3">
-              <div className="flex items-center gap-2">
-                <DropdownMenu>
-                  <DropdownMenuTrigger className="inline-flex h-11 items-center gap-2 rounded-2xl border border-gray-100 bg-white px-4 text-base font-semibold text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-                    <Paperclip className="h-4 w-4" /> Arquivos <ChevronDown className="h-4 w-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="rounded-2xl">
-                    <DropdownMenuItem onSelect={() => audioInput.current?.click()}>Enviar áudio</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => videoInput.current?.click()}>Enviar vídeo</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => imageInput.current?.click()}>Enviar imagem</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => documentInput.current?.click()}>Enviar documentos</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                {canAutosave ? <button type="button" onClick={() => publish('draft')} className="h-11 rounded-2xl px-4 text-base font-semibold text-gray-600 hover:bg-gray-50">Rascunho</button> : null}
-              </div>
-              <div className="flex items-center gap-2">
-                <button type="button" aria-label="Pré-visualizar" onClick={() => setPreview(true)} className="grid h-11 w-11 place-items-center rounded-2xl border border-gray-100 bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
-                  <Eye className="h-4 w-4" />
-                </button>
-                <button type="button" onClick={() => publish('published')} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500">
-                  <Send className="h-4 w-4" /> Publicar
-                </button>
-              </div>
+              <button type="button" aria-label="Pré-visualizar" onClick={() => setPreview(true)} className="grid h-11 w-11 place-items-center rounded-full bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#6644e0]">
+                <Eye className="h-[18px] w-[18px]" />
+              </button>
+              <button type="button" onClick={() => publish('published')} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#2b62e8] px-[22px] text-[15px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(43,98,232,0.8)] transition hover:brightness-110">
+                <Send className="h-[17px] w-[17px]" /> Publicar
+              </button>
             </div>
             <input ref={audioInput} type="file" accept="audio/*" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; if (file.size > AUDIO_MAX) { toast.error('O áudio passa de 80 MB.'); return; } setAudioFile(file); }} />
             <input ref={videoInput} type="file" accept="video/*" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addUpload(file, 'video'); }} />
@@ -970,6 +951,38 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             <input ref={documentInput} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addUpload(file, 'document'); }} />
           </>
         )}
+        <div aria-hidden={!library} className={cn('absolute inset-0 z-10 flex flex-col bg-white transition duration-300', library ? 'visible translate-y-0 opacity-100' : 'pointer-events-none invisible translate-y-4 opacity-0')}>
+          <div className="flex items-center gap-2.5 px-[26px] pt-5 pb-2.5">
+            <h2 className="flex-1 text-[19px] font-bold tracking-tight">Biblioteca de imagens</h2>
+            <button type="button" aria-label="Fechar biblioteca" onClick={() => setLibrary(false)} className="grid h-8 w-8 place-items-center rounded-full text-[20px] text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 px-[26px] pt-1 pb-2">
+            <label className="flex h-[42px] min-w-[180px] flex-1 items-center gap-2 rounded-full border-[1.5px] border-[#d9ccff] bg-[#fbf9ff] px-3.5 text-[#8a85a0] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]">
+              <Search className="h-4 w-4 shrink-0" />
+              <input value={libraryQuery} onChange={(event) => setLibraryQuery(event.target.value)} placeholder="Buscar imagem…" autoComplete="off" className="min-w-0 flex-1 bg-transparent text-sm text-[#1f1b2e] outline-none" />
+            </label>
+            <button type="button" onClick={() => coverInput.current?.click()} className="inline-flex h-[42px] items-center gap-1.5 rounded-full border-[1.5px] border-dashed border-[#d9ccff] bg-[#f6f3ff] px-4 text-[13px] font-semibold text-[#6644e0] hover:border-[#9b82ff] hover:bg-[#ece6ff]">
+              <Upload className="h-4 w-4" /> Enviar nova
+            </button>
+          </div>
+          <div className="journal-sheet grid min-h-0 flex-1 content-start grid-cols-2 gap-3 overflow-y-auto px-[26px] py-2 sm:grid-cols-4">
+            {covers.length === 0 ? <p className="col-span-full py-8 text-center text-[13.5px] text-[#8a85a0]">Nenhuma imagem salva ainda. Envie uma para reutilizar nas próximas publicações.</p> : libraryItems.length === 0 ? <p className="col-span-full py-8 text-center text-[13.5px] text-[#8a85a0]">Nenhuma imagem encontrada.</p> : libraryItems.map((item) => (
+              <div key={item.id} className="relative">
+                <button type="button" onClick={() => setLibraryPick(item.id)} className={cn('relative block w-full overflow-hidden rounded-2xl text-left shadow-[0_0_0_1px_#e8e4f4] transition hover:-translate-y-0.5 hover:shadow-[0_10px_20px_-10px_#d8d2ee,0_0_0_1px_#d9ccff]', libraryPick === item.id && 'shadow-[0_0_0_2.5px_#6644e0]')}>
+                  <img src={item.url} alt="" className="aspect-[4/3] w-full object-cover" />
+                  <span className="block truncate px-2.5 py-2 text-xs font-semibold text-[#4a4560]">{item.name}</span>
+                  {libraryPick === item.id ? <span className="absolute top-2 right-2 grid h-6 w-6 place-items-center rounded-full bg-[#6644e0] text-[13px] text-white shadow-[0_6px_12px_-4px_rgba(102,68,224,0.7)]">✓</span> : null}
+                </button>
+                <button type="button" aria-label="Excluir imagem da biblioteca" className="absolute top-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-white text-[#9D174D] shadow" onClick={() => { if (!window.confirm('Tem certeza que deseja excluir esta imagem da biblioteca?')) return; deleteJournalCover(item.id); if (cover === `lib:${item.id}`) setCover(''); if (libraryPick === item.id) setLibraryPick(null); }}><Trash2 className="h-3.5 w-3.5" /></button>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center gap-2.5 border-t border-[#e8e4f4] px-[26px] py-3.5 pb-[18px]">
+            <small className="flex-1 text-[12.5px] text-[#8a85a0]">{libraryPick ? (libraryItems.find((item) => item.id === libraryPick)?.name ?? 'Imagem selecionada') : 'Selecione uma imagem'}</small>
+            <button type="button" onClick={() => setLibrary(false)} className="h-11 rounded-full px-4 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Cancelar</button>
+            <button type="button" disabled={!libraryPick} onClick={() => { if (!libraryPick) return; setCover(`lib:${libraryPick}`); setLibrary(false); }} className="h-11 rounded-full bg-[#2b62e8] px-[22px] text-[14.5px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(43,98,232,0.8)] disabled:cursor-not-allowed disabled:bg-[#b9c9f5] disabled:shadow-none">Usar imagem</button>
+          </div>
+        </div>
         {audioFile ? createPortal(
           <AudioTrim
             file={audioFile}
