@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { isLeader } from '@/lib/institution';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
-import { ChevronDown, Filter, KeyRound, LayoutGrid, List, Mail, MessageCircle, Phone, Plus, Search, User, UserRound } from 'lucide-react';
+import { ChevronDown, Filter, KeyRound, LayoutGrid, List, Mail, MessageCircle, Pencil, Phone, Plus, Search, Trash2, User, UserRound } from 'lucide-react';
 import { usePageSearch } from '@/lib/pageSearch';
 import { useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
@@ -49,7 +49,10 @@ export const EmployeeDirectoryPage: FC = () => {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [colleagues, setColleagues] = useState<TeamMember[]>([]);
+  const [patches, setPatches] = useState<Record<string, Partial<TeamMember>>>({});
+  const [hidden, setHidden] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<TeamMember | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [mailTouched, setMailTouched] = useState(false);
   const [formError, setFormError] = useState({ name: false, email: false, ramal: false });
@@ -62,6 +65,7 @@ export const EmployeeDirectoryPage: FC = () => {
   const [pwBusy, setPwBusy] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
   const leader = isLeader(actor());
+  const canManageTeam = leader || !LOGIN_REQUIRED;
   const [canAliases, setCanAliases] = useState(leader);
 
   useEffect(() => {
@@ -72,11 +76,20 @@ export const EmployeeDirectoryPage: FC = () => {
       .catch(() => undefined);
   }, [leader]);
 
+  function applyDirectory(data: { colleagues?: TeamMember[]; patches?: Record<string, Partial<TeamMember>>; hidden?: string[] }) {
+    setColleagues(data.colleagues ?? []);
+    setPatches(data.patches ?? {});
+    setHidden(data.hidden ?? []);
+  }
+
+  async function reloadDirectory() {
+    const response = await fetch('/api/colleagues', { credentials: 'include', headers: authHeaders() });
+    if (!response.ok) return;
+    applyDirectory(await response.json() as { colleagues?: TeamMember[]; patches?: Record<string, Partial<TeamMember>>; hidden?: string[] });
+  }
+
   useEffect(() => {
-    void fetch('/api/colleagues', { credentials: 'include', headers: authHeaders() })
-      .then((response) => response.json() as Promise<{ colleagues: TeamMember[] }>)
-      .then((data) => setColleagues((data.colleagues ?? []).filter((person) => !teamRoster.some((item) => item.email === person.email))))
-      .catch(() => undefined);
+    void reloadDirectory().catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -88,8 +101,15 @@ export const EmployeeDirectoryPage: FC = () => {
     return () => document.removeEventListener('mousedown', close);
   }, [filtersOpen]);
 
-  const roster = useMemo(() => [...colleagues, ...teamRoster], [colleagues]);
-  const taken = useMemo(() => new Set(roster.map((person) => person.funcao).filter((funcao) => UNIQUE_FUNCOES.includes(funcao))), [roster]);
+  const roster = useMemo(() => {
+    const gone = new Set(hidden);
+    const seeded = teamRoster
+      .filter((person) => !gone.has(person.id))
+      .map((person) => ({ ...person, ...patches[person.id], id: person.id, funcao: (patches[person.id]?.funcao ?? person.funcao) as TeamFuncao }));
+    const extra = colleagues.filter((person) => !gone.has(person.id) && !seeded.some((item) => item.email.toLowerCase() === person.email.toLowerCase()));
+    return [...extra, ...seeded];
+  }, [colleagues, patches, hidden]);
+  const taken = useMemo(() => new Set(roster.filter((person) => person.id !== editing?.id).map((person) => person.funcao).filter((funcao) => UNIQUE_FUNCOES.includes(funcao))), [roster, editing]);
   const filtered = roster.filter((person) => {
     if (selected.length && !selected.includes(person.funcao)) return false;
     const text = query.trim().toLowerCase();
@@ -103,10 +123,31 @@ export const EmployeeDirectoryPage: FC = () => {
   }
 
   function openAdd() {
+    setEditing(null);
     setMailTouched(false);
     setFormError({ name: false, email: false, ramal: false });
     setForm({ ...emptyForm, ramal: nextRamal(roster) });
     setOpen(true);
+  }
+
+  function openEdit(person: TeamMember) {
+    setEditing(person);
+    setMailTouched(true);
+    setFormError({ name: false, email: false, ramal: false });
+    setForm({
+      name: person.name,
+      email: person.email,
+      role: person.role,
+      funcao: person.funcao,
+      phone: person.phone ?? '',
+      ramal: person.ramal,
+    });
+    setOpen(true);
+  }
+
+  function closeForm() {
+    setOpen(false);
+    setEditing(null);
   }
 
   function onName(name: string) {
@@ -135,8 +176,8 @@ export const EmployeeDirectoryPage: FC = () => {
       return;
     }
     const role = form.role.trim() || (form.funcao === 'Líder' || form.funcao === 'Supervisor' ? form.funcao : 'Atendimento');
-    const response = await fetch('/api/colleagues', {
-      method: 'POST',
+    const response = await fetch(editing ? `/api/colleagues/${encodeURIComponent(editing.id)}` : '/api/colleagues', {
+      method: editing ? 'PUT' : 'POST',
       credentials: 'include',
       headers: authHeaders(),
       body: JSON.stringify({ ...form, name, email, ramal, role }),
@@ -149,14 +190,28 @@ export const EmployeeDirectoryPage: FC = () => {
       return;
     }
     if (!response.ok) {
-      toast.error('Preencha nome, e-mail, função e cargo.');
+      toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail, função e cargo.');
       return;
     }
-    const data = await response.json() as { colleague: TeamMember };
-    setColleagues((current) => [data.colleague, ...current]);
-    setOpen(false);
+    await reloadDirectory();
+    closeForm();
     setForm(emptyForm);
-    toast.success('Colaborador adicionado.');
+    toast.success(editing ? 'Membro atualizado.' : 'Colaborador adicionado.');
+  }
+
+  async function removeMember(person: TeamMember) {
+    if (!window.confirm(`Excluir ${person.name}?`)) return;
+    const response = await fetch(`/api/colleagues/${encodeURIComponent(person.id)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: authHeaders(),
+    });
+    if (!response.ok) {
+      toast.error(response.status === 403 ? 'Somente a gestão pode excluir membros.' : 'Não foi possível excluir.');
+      return;
+    }
+    await reloadDirectory();
+    toast.success('Membro excluído.');
   }
 
   async function openAliases(person: TeamMember) {
@@ -241,9 +296,9 @@ export const EmployeeDirectoryPage: FC = () => {
         <PageHero
           title="Equipe"
           subtitle="Conheça nossos colaboradores e suas informações de contato."
-          aside={leader ? (
+          aside={canManageTeam ? (
             <button type="button" className={mainBtn} onClick={openAdd}>
-              <Plus className="h-4 w-4" /> Adicionar
+              <Plus className="h-4 w-4" /> Adicionar membro
             </button>
           ) : null}
         />
@@ -327,6 +382,16 @@ export const EmployeeDirectoryPage: FC = () => {
                         <KeyRound className="h-3.5 w-3.5 text-[#6644e0]" /> Redefinir senha
                       </button>
                     ) : null}
+                    {canManageTeam ? (
+                      <>
+                        <button type="button" onClick={() => openEdit(person)} className="inline-flex h-[38px] items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
+                          <Pencil className="h-3.5 w-3.5 text-[#6644e0]" /> Editar
+                        </button>
+                        <button type="button" onClick={() => void removeMember(person)} className="inline-flex h-[38px] items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:text-[#e5484d]">
+                          <Trash2 className="h-3.5 w-3.5" /> Excluir
+                        </button>
+                      </>
+                    ) : null}
                     {canAliases ? (
                       <button type="button" onClick={() => void openAliases(person)} className="inline-flex h-[38px] items-center rounded-full bg-white px-4 text-[13px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Nomes nos relatórios</button>
                     ) : null}
@@ -341,13 +406,13 @@ export const EmployeeDirectoryPage: FC = () => {
         )}
       </div>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={(next) => { if (next) setOpen(true); else closeForm(); }}>
         <DialogContent showCloseButton={false} overlayClassName="bg-[rgba(31,27,46,0.38)] backdrop-blur-none" className="!flex max-h-[min(92vh,760px)] w-[min(520px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !overflow-hidden !rounded-[22px] !border-0 !bg-white !p-0 shadow-[0_30px_80px_-20px_rgba(79,51,184,0.45)]">
           <div className="flex items-center justify-between px-[26px] pt-[22px]">
             <DialogTitle className="flex items-center gap-2.5 text-lg font-bold text-[#1f1b2e]">
-              <UserRound className="h-5 w-5 text-[#6644e0]" /> Adicionar colaborador
+              <UserRound className="h-5 w-5 text-[#6644e0]" /> {editing ? 'Editar membro' : 'Adicionar membro'}
             </DialogTitle>
-            <button type="button" aria-label="Fechar" onClick={() => setOpen(false)} className="grid h-[30px] w-[30px] place-items-center rounded-full text-lg leading-none text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
+            <button type="button" aria-label="Fechar" onClick={closeForm} className="grid h-[30px] w-[30px] place-items-center rounded-full text-lg leading-none text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
           </div>
           <form className="min-h-0 flex-1 overflow-y-auto px-[26px] pt-4" onSubmit={(event) => void addColleague(event)}>
             <label className="mb-3.5 block">
@@ -389,8 +454,8 @@ export const EmployeeDirectoryPage: FC = () => {
               </label>
             </div>
             <div className="flex justify-end gap-2 border-t border-[#e8e4f4] py-3.5">
-              <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={() => setOpen(false)}>Cancelar</button>
-              <button type="submit" className={mainBtn}>Adicionar</button>
+              <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={closeForm}>Cancelar</button>
+              <button type="submit" className={mainBtn}>{editing ? 'Salvar' : 'Adicionar'}</button>
             </div>
           </form>
         </DialogContent>

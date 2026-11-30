@@ -119,6 +119,8 @@ type AuthStore = {
   sessions: Record<string, string>;
   favorites: Record<string, string[]>;
   colleagues: Colleague[];
+  rosterPatches?: Record<string, Partial<Colleague>>;
+  rosterHidden?: string[];
   passwords?: Record<string, { salt: string; hash: string; mustChange?: boolean }>;
 };
 
@@ -1316,7 +1318,8 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/colleagues') {
-        send(res, 200, { colleagues: loadAuth().colleagues });
+        const auth = loadAuth();
+        send(res, 200, { colleagues: auth.colleagues, patches: auth.rosterPatches ?? {}, hidden: auth.rosterHidden ?? [] });
         return;
       }
 
@@ -1331,11 +1334,14 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!name || !email || !role || !FUNCOES.includes(funcao)) return send(res, 400, { error: 'fields' });
         if (ramal && !/^\d{3,4}$/.test(ramal)) return send(res, 400, { error: 'ramal' });
         const auth = loadAuth();
-        if (accounts.some((item) => item.email === email) || auth.colleagues.some((item) => item.email === email)) {
-          return send(res, 409, { error: 'email' });
-        }
+        const hidden = new Set(auth.rosterHidden ?? []);
+        const emailTaken = accounts.some((item) => item.email === email)
+          || auth.colleagues.some((item) => item.email === email)
+          || teamRoster.some((item) => !hidden.has(item.id) && String(auth.rosterPatches?.[item.id]?.email ?? item.email).toLowerCase() === email);
+        if (emailTaken) return send(res, 409, { error: 'email' });
         const roleTaken = UNIQUE_FUNCOES.includes(funcao) && (
-          teamRoster.some((item) => item.funcao === funcao) || auth.colleagues.some((item) => item.funcao === funcao)
+          teamRoster.some((item) => !hidden.has(item.id) && (auth.rosterPatches?.[item.id]?.funcao ?? item.funcao) === funcao)
+          || auth.colleagues.some((item) => item.funcao === funcao)
         );
         if (roleTaken) return send(res, 409, { error: 'unique-role' });
         const colleague: Colleague = {
@@ -1352,6 +1358,60 @@ export function extraApi(): Connect.NextHandleFunction {
         auth.colleagues.unshift(colleague);
         saveAuth(auth);
         send(res, 201, { colleague });
+        return;
+      }
+
+      const colleagueMatch = /^\/api\/colleagues\/([^/]+)$/.exec(url);
+      if (colleagueMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
+        if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
+        const id = decodeURIComponent(colleagueMatch[1]);
+        const auth = loadAuth();
+        const seeded = teamRoster.find((item) => item.id === id);
+        const stored = auth.colleagues.find((item) => item.id === id);
+        if (!seeded && !stored) return send(res, 404, { error: 'missing' });
+        if (req.method === 'DELETE') {
+          auth.colleagues = auth.colleagues.filter((item) => item.id !== id);
+          if (seeded) auth.rosterHidden = [...new Set([...(auth.rosterHidden ?? []), id])];
+          if (auth.rosterPatches) delete auth.rosterPatches[id];
+          saveAuth(auth);
+          send(res, 200, { ok: true });
+          return;
+        }
+        const current = stored ?? { ...seeded!, ...(auth.rosterPatches?.[id] ?? {}) };
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<Colleague>;
+        const name = String(body.name ?? '').trim();
+        const email = String(body.email ?? '').trim().toLowerCase();
+        const role = String(body.role ?? '').trim() || (body.funcao === 'Líder' || body.funcao === 'Supervisor' ? String(body.funcao) : 'Atendimento');
+        const funcao = String(body.funcao ?? '');
+        const ramal = String(body.ramal ?? '').trim();
+        if (!name || !email || !FUNCOES.includes(funcao)) return send(res, 400, { error: 'fields' });
+        if (ramal && !/^\d{3,4}$/.test(ramal)) return send(res, 400, { error: 'ramal' });
+        const hidden = new Set(auth.rosterHidden ?? []);
+        const emailTaken = accounts.some((item) => item.email === email)
+          || auth.colleagues.some((item) => item.id !== id && item.email === email)
+          || teamRoster.some((item) => item.id !== id && !hidden.has(item.id) && String(auth.rosterPatches?.[item.id]?.email ?? item.email).toLowerCase() === email);
+        if (emailTaken) return send(res, 409, { error: 'email' });
+        const roleTaken = UNIQUE_FUNCOES.includes(funcao) && (
+          teamRoster.some((item) => item.id !== id && !hidden.has(item.id) && (auth.rosterPatches?.[item.id]?.funcao ?? item.funcao) === funcao)
+          || auth.colleagues.some((item) => item.id !== id && item.funcao === funcao)
+        );
+        if (roleTaken) return send(res, 409, { error: 'unique-role' });
+        const next: Colleague = {
+          ...current,
+          id,
+          name,
+          email,
+          role,
+          funcao,
+          ramal,
+          phone: String(body.phone ?? '').trim(),
+          avatar: current.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
+          department: current.department || 'Atendimento',
+        };
+        if (stored) auth.colleagues = auth.colleagues.map((item) => item.id === id ? next : item);
+        else auth.rosterPatches = { ...(auth.rosterPatches ?? {}), [id]: next };
+        saveAuth(auth);
+        send(res, 200, { colleague: next });
         return;
       }
 
