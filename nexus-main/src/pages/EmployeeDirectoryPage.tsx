@@ -41,7 +41,7 @@ function nextRamal(people: TeamMember[]) {
   return String(highest + 1);
 }
 
-const emptyForm = { name: '', email: '', role: '', funcao: 'Chat' as TeamFuncao, phone: '', ramal: '' };
+const emptyForm = { name: '', email: '', funcao: 'Chat' as TeamFuncao, ramal: '' };
 
 export const EmployeeDirectoryPage: FC = () => {
   const { query, setQuery } = usePageSearch();
@@ -136,9 +136,7 @@ export const EmployeeDirectoryPage: FC = () => {
     setForm({
       name: person.name,
       email: person.email,
-      role: person.role,
       funcao: person.funcao,
-      phone: person.phone ?? '',
       ramal: person.ramal,
     });
     setOpen(true);
@@ -170,19 +168,18 @@ export const EmployeeDirectoryPage: FC = () => {
     };
     setFormError(nextError);
     if (nextError.name || nextError.email || nextError.ramal) return;
-    const role = form.role.trim() || (form.funcao === 'Líder' || form.funcao === 'Supervisor' ? form.funcao : 'Atendimento');
     const response = await fetch(editing ? `/api/colleagues/${encodeURIComponent(editing.id)}` : '/api/colleagues', {
       method: editing ? 'PUT' : 'POST',
       credentials: 'include',
       headers: authHeaders(),
-      body: JSON.stringify({ ...form, name, email, ramal, role }),
+      body: JSON.stringify({ ...form, name, email, ramal, funcao: form.funcao, role: form.funcao }),
     });
     if (response.status === 409) {
       toast.error('Já existe um colaborador com este e-mail.');
       return;
     }
     if (!response.ok) {
-      toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail, função e cargo.');
+      toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail e função.');
       return;
     }
     await reloadDirectory();
@@ -439,16 +436,6 @@ export const EmployeeDirectoryPage: FC = () => {
                 ))}
               </div>
             </div>
-            <div className="mb-3.5 grid gap-2.5 sm:grid-cols-2">
-              <label>
-                <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Cargo</span>
-                <input value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })} placeholder="Atendimento" className={field} />
-              </label>
-              <label>
-                <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Telefone</span>
-                <input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="Opcional" className={field} />
-              </label>
-            </div>
             <div className="flex justify-end gap-2 border-t border-[#e8e4f4] py-3.5">
               <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={closeForm}>Cancelar</button>
               <button type="submit" className={mainBtn}>{editing ? 'Salvar' : 'Adicionar'}</button>
@@ -528,7 +515,7 @@ export const EmployeeDirectoryPage: FC = () => {
           </div>
           <form className="px-[26px] pt-4" onSubmit={(event) => void saveAliases(event)}>
             <p className="mb-3 text-[13px] leading-normal text-[#8a85a0]">Um nome por linha. O nome oficial de {aliasFor?.name} continua valendo.</p>
-            <textarea value={aliasText} onChange={(event) => setAliasText(event.target.value)} className="min-h-28 w-full rounded-[11px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 py-2 text-sm outline-none focus:border-[#9b82ff] focus:bg-white" placeholder={'Matheus\nMatheus Larrye'} />
+            <textarea value={aliasText} onChange={(event) => setAliasText(event.target.value)} className="min-h-28 w-full rounded-[11px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 py-2 text-sm outline-none focus:border-[#9b82ff] focus:bg-white" placeholder="Um nome por linha" />
             <div className="flex justify-end gap-2 border-t border-[#e8e4f4] py-3.5">
               <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={() => setAliasFor(null)}>Cancelar</button>
               <button type="submit" className={mainBtn}>Salvar</button>
