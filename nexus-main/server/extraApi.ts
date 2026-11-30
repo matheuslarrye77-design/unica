@@ -142,7 +142,6 @@ const helena: Account = {
 };
 
 const FUNCOES = ['Líder', 'Supervisor', 'Chat', 'E-mail', 'Ligação'];
-const UNIQUE_FUNCOES = ['Líder', 'Supervisor'];
 const EVENT_TYPES = ['reuniao', 'evento', 'aniversario', 'ferias', 'folga', 'outro'] as const;
 
 type AgendaEvent = {
@@ -1339,11 +1338,6 @@ export function extraApi(): Connect.NextHandleFunction {
           || auth.colleagues.some((item) => item.email === email)
           || teamRoster.some((item) => !hidden.has(item.id) && String(auth.rosterPatches?.[item.id]?.email ?? item.email).toLowerCase() === email);
         if (emailTaken) return send(res, 409, { error: 'email' });
-        const roleTaken = UNIQUE_FUNCOES.includes(funcao) && (
-          teamRoster.some((item) => !hidden.has(item.id) && (auth.rosterPatches?.[item.id]?.funcao ?? item.funcao) === funcao)
-          || auth.colleagues.some((item) => item.funcao === funcao)
-        );
-        if (roleTaken) return send(res, 409, { error: 'unique-role' });
         const colleague: Colleague = {
           id: `col-${Date.now()}`,
           name,
@@ -1391,11 +1385,6 @@ export function extraApi(): Connect.NextHandleFunction {
           || auth.colleagues.some((item) => item.id !== id && item.email === email)
           || teamRoster.some((item) => item.id !== id && !hidden.has(item.id) && String(auth.rosterPatches?.[item.id]?.email ?? item.email).toLowerCase() === email);
         if (emailTaken) return send(res, 409, { error: 'email' });
-        const roleTaken = UNIQUE_FUNCOES.includes(funcao) && (
-          teamRoster.some((item) => item.id !== id && !hidden.has(item.id) && (auth.rosterPatches?.[item.id]?.funcao ?? item.funcao) === funcao)
-          || auth.colleagues.some((item) => item.id !== id && item.funcao === funcao)
-        );
-        if (roleTaken) return send(res, 409, { error: 'unique-role' });
         const next: Colleague = {
           ...current,
           id,

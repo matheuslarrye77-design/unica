@@ -1,12 +1,12 @@
 import { PageHero } from '@/components/social/LilacWash';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { TEAM_FUNCOES, UNIQUE_FUNCOES, teamRoster, type TeamFuncao, type TeamMember } from '@/data/team';
+import { TEAM_FUNCOES, teamRoster, type TeamFuncao, type TeamMember } from '@/data/team';
 import { cn } from '@/lib/utils';
 import { isLeader } from '@/lib/institution';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
-import { ChevronDown, Filter, KeyRound, LayoutGrid, List, Mail, MessageCircle, Pencil, Phone, Plus, Search, Trash2, User, UserRound } from 'lucide-react';
+import { ChevronDown, FileText, Filter, KeyRound, LayoutGrid, List, Mail, MessageCircle, Pencil, Phone, Plus, Search, Trash2, User, UserRound } from 'lucide-react';
 import { usePageSearch } from '@/lib/pageSearch';
 import { useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
@@ -109,7 +109,6 @@ export const EmployeeDirectoryPage: FC = () => {
     const extra = colleagues.filter((person) => !gone.has(person.id) && !seeded.some((item) => item.email.toLowerCase() === person.email.toLowerCase()));
     return [...extra, ...seeded];
   }, [colleagues, patches, hidden]);
-  const taken = useMemo(() => new Set(roster.filter((person) => person.id !== editing?.id).map((person) => person.funcao).filter((funcao) => UNIQUE_FUNCOES.includes(funcao))), [roster, editing]);
   const filtered = roster.filter((person) => {
     if (selected.length && !selected.includes(person.funcao)) return false;
     const text = query.trim().toLowerCase();
@@ -171,10 +170,6 @@ export const EmployeeDirectoryPage: FC = () => {
     };
     setFormError(nextError);
     if (nextError.name || nextError.email || nextError.ramal) return;
-    if (UNIQUE_FUNCOES.includes(form.funcao) && taken.has(form.funcao)) {
-      toast.error(form.funcao === 'Líder' ? 'A equipe já tem um líder.' : 'A equipe já tem um supervisor.');
-      return;
-    }
     const role = form.role.trim() || (form.funcao === 'Líder' || form.funcao === 'Supervisor' ? form.funcao : 'Atendimento');
     const response = await fetch(editing ? `/api/colleagues/${encodeURIComponent(editing.id)}` : '/api/colleagues', {
       method: editing ? 'PUT' : 'POST',
@@ -183,10 +178,7 @@ export const EmployeeDirectoryPage: FC = () => {
       body: JSON.stringify({ ...form, name, email, ramal, role }),
     });
     if (response.status === 409) {
-      const data = await response.json().catch(() => ({ error: 'email' })) as { error?: string };
-      toast.error(data.error === 'unique-role'
-        ? (form.funcao === 'Líder' ? 'A equipe já tem um líder.' : 'A equipe já tem um supervisor.')
-        : 'Já existe um colaborador com este e-mail.');
+      toast.error('Já existe um colaborador com este e-mail.');
       return;
     }
     if (!response.ok) {
@@ -294,6 +286,7 @@ export const EmployeeDirectoryPage: FC = () => {
     <PageFrame>
       <div>
         <PageHero
+          align="start"
           title="Equipe"
           subtitle="Conheça nossos colaboradores e suas informações de contato."
           aside={canManageTeam ? (
@@ -358,45 +351,51 @@ export const EmployeeDirectoryPage: FC = () => {
           <div className={cn('px-[3px]', layout === 'grid' ? 'grid grid-cols-1 gap-[18px] md:grid-cols-2 xl:grid-cols-3' : 'flex flex-col gap-3.5')}>
             {filtered.map((person) => {
               const Icon = ROLE_ICON[person.funcao];
+              const row = layout === 'list';
               return (
-                <article key={person.id} className={cn('rounded-[22px] bg-white shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4] transition-transform hover:-translate-y-0.5', layout === 'list' ? 'grid items-center gap-3.5 px-5 py-3.5 sm:grid-cols-[44px_minmax(0,1fr)] lg:grid-cols-[44px_minmax(0,1.1fr)_minmax(0,1.6fr)_auto_auto] lg:gap-x-[18px]' : 'grid grid-cols-[44px_minmax(0,1fr)_auto] gap-3.5 p-5')}>
-                  {person.avatar ? (
-                    <img src={person.avatar} alt="" className="h-11 w-11 rounded-full bg-[#ece6ff] object-cover" />
-                  ) : (
-                    <span className="grid h-11 w-11 place-items-center rounded-full bg-[#ece6ff] text-[13px] font-bold text-[#4f33b8]">{initials(person.name)}</span>
-                  )}
-                  <div className="min-w-0">
-                    <h2 className="truncate text-[15px] font-semibold text-[#1f1b2e]">{person.name}</h2>
-                    <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-[#4f33b8] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">
-                      <Icon className="h-3 w-3 text-[#9b82ff]" />
-                      {person.funcao}
-                    </span>
+                <article key={person.id} className={cn('rounded-[26px] bg-white px-[22px] pt-5 pb-[22px] shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]', row && 'flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5')}>
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    {person.avatar ? (
+                      <img src={person.avatar} alt="" className="h-14 w-14 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" />
+                    ) : (
+                      <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[17px] font-bold text-[#4f33b8] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">{initials(person.name)}</span>
+                    )}
+                    <div className="min-w-0">
+                      <h2 className="truncate text-[17px] font-bold tracking-[-0.01em] text-[#1f1b2e]">{person.name}</h2>
+                      <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-white px-[11px] py-1 text-xs font-bold text-[#4f33b8] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">
+                        <Icon className="h-3 w-3" />
+                        {person.funcao}
+                      </span>
+                    </div>
                   </div>
-                  <div className={cn('flex min-w-0 flex-wrap items-center gap-x-6 gap-y-1.5 text-[13px]', layout === 'grid' ? 'col-span-full border-t border-[#e8e4f4] pt-3' : 'sm:col-span-2 lg:col-span-1')}>
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[#5f5a78]"><Phone className="h-3.5 w-3.5 text-[#9b82ff]" />Ramal: {person.ramal || '—'}</span>
-                    <a href={`mailto:${person.email}`} className="font-medium break-all text-[#6644e0] hover:underline">{person.email}</a>
+                  {row ? null : <hr className="my-4 h-px border-0 bg-[#e8e4f4]" />}
+                  <div className={cn('flex min-w-0 flex-wrap items-center gap-x-[18px] gap-y-2.5 text-[13.5px]', row && 'flex-1')}>
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[#6b6682]"><Phone className="h-4 w-4 text-[#9b82ff]" />Ramal: {person.ramal || '—'}</span>
+                    <a href={`mailto:${person.email}`} className="font-semibold break-all text-[#6644e0] hover:underline">{person.email}</a>
                   </div>
-                  <div className={cn('flex flex-wrap items-center gap-2', layout === 'grid' ? 'col-span-full' : 'sm:col-span-2 lg:col-auto lg:contents')}>
-                    {leader ? (
-                      <button type="button" onClick={() => openPassword(person)} className="inline-flex h-[38px] items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
-                        <KeyRound className="h-3.5 w-3.5 text-[#6644e0]" /> Redefinir senha
-                      </button>
-                    ) : null}
+                  <div className={cn('team-acts', row && 'is-row')} role="group" aria-label="Ações">
                     {canManageTeam ? (
                       <>
-                        <button type="button" onClick={() => openEdit(person)} className="inline-flex h-[38px] items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
-                          <Pencil className="h-3.5 w-3.5 text-[#6644e0]" /> Editar
+                        <button type="button" className="team-act" data-tip="Editar" aria-label="Editar" onClick={() => openEdit(person)}>
+                          <Pencil className="h-[19px] w-[19px]" strokeWidth={2} />
                         </button>
-                        <button type="button" onClick={() => void removeMember(person)} className="inline-flex h-[38px] items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:text-[#e5484d]">
-                          <Trash2 className="h-3.5 w-3.5" /> Excluir
+                        <button type="button" className="team-act danger" data-tip="Excluir" aria-label="Excluir" onClick={() => void removeMember(person)}>
+                          <Trash2 className="h-[19px] w-[19px]" strokeWidth={2} />
                         </button>
                       </>
                     ) : null}
                     {canAliases ? (
-                      <button type="button" onClick={() => void openAliases(person)} className="inline-flex h-[38px] items-center rounded-full bg-white px-4 text-[13px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Nomes nos relatórios</button>
+                      <button type="button" className="team-act" data-tip="Nomes nos relatórios" aria-label="Nomes nos relatórios" onClick={() => void openAliases(person)}>
+                        <FileText className="h-[19px] w-[19px]" strokeWidth={2} />
+                      </button>
                     ) : null}
-                    <a href={`mailto:${person.email}`} aria-label={`Enviar e-mail para ${person.name}`} className={cn('grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff]', layout === 'list' && 'lg:order-last')}>
-                      <Mail className="h-4 w-4" />
+                    {leader ? (
+                      <button type="button" className="team-act" data-tip="Redefinir senha" aria-label="Redefinir senha" onClick={() => openPassword(person)}>
+                        <KeyRound className="h-[19px] w-[19px]" strokeWidth={2} />
+                      </button>
+                    ) : null}
+                    <a href={`mailto:${person.email}`} className="team-act" data-tip="Enviar e-mail" aria-label={`Enviar e-mail para ${person.name}`}>
+                      <Mail className="h-[19px] w-[19px]" strokeWidth={2} />
                     </a>
                   </div>
                 </article>
@@ -432,15 +431,12 @@ export const EmployeeDirectoryPage: FC = () => {
             <div className="mb-3.5">
               <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Função</span>
               <div className="flex flex-wrap items-center gap-1.5">
-                {TEAM_FUNCOES.map((item) => {
-                  const busy = UNIQUE_FUNCOES.includes(item) && taken.has(item);
-                  return (
-                    <button key={item} type="button" aria-pressed={form.funcao === item} disabled={busy} onClick={() => setForm({ ...form, funcao: item })} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[12.5px] font-medium outline-none disabled:cursor-not-allowed disabled:opacity-40', form.funcao === item ? 'border border-[#6644e0] bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>
-                      <span className={cn('h-1.5 w-1.5 rounded-full', form.funcao === item ? 'bg-white' : 'bg-[#9b82ff]')} />
-                      {item}
-                    </button>
-                  );
-                })}
+                {TEAM_FUNCOES.map((item) => (
+                  <button key={item} type="button" aria-pressed={form.funcao === item} onClick={() => setForm({ ...form, funcao: item })} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[12.5px] font-medium outline-none', form.funcao === item ? 'border border-[#6644e0] bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>
+                    <span className={cn('h-1.5 w-1.5 rounded-full', form.funcao === item ? 'bg-white' : 'bg-[#9b82ff]')} />
+                    {item}
+                  </button>
+                ))}
               </div>
             </div>
             <div className="mb-3.5 grid gap-2.5 sm:grid-cols-2">
