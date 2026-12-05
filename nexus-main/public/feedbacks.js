@@ -6,28 +6,7 @@ const colOf=n=>COL[[...String(n||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%COL.len
 const I=(p,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const P={play:'<path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/>',pause:'<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>',aud:'<path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/>',reply:'<path d="M5 4v7a3 3 0 0 0 3 3h11M15 10l4 4-4 4"/>',chev:'<path d="m6 9 6 6 6-6"/>',smile:'<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>',send:'<path d="M21 3 3 10l7 3 3 7z"/><path d="m10 13 11-10"/>'};
 const EMOJI_RE=/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*/gu;
-function emojiSources(emoji){
-  const raw=[...emoji].map(ch=>(ch.codePointAt(0)||0).toString(16)).join('-');
-  const plain=emoji.includes('\u200D')?raw:raw.replace(/-fe0f/g,'');
-  const codes=[...new Set([plain, raw])];
-  const hosts=[
-    code=>`https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/${code}.svg`,
-    code=>`https://unpkg.com/twemoji@14.0.2/assets/svg/${code}.svg`,
-  ];
-  return hosts.flatMap(host=>codes.map(host));
-}
-function emojiFail(img){
-  const next=(img.dataset.alts||'').split('|').filter(Boolean);
-  if(next.length){img.dataset.alts=next.slice(1).join('|'); img.src=next[0]; return}
-  const span=document.createElement('span');
-  span.className='em native';
-  span.textContent=img.alt||'';
-  img.replaceWith(span);
-}
-function emojiImg(emoji){
-  const sources=emojiSources(emoji);
-  return `<img class="em" src="${sources[0]}" data-alts="${esc(sources.slice(1).join('|'))}" alt="${esc(emoji)}" draggable="false" onerror="emojiFail(this)">`;
-}
+function emojiImg(emoji){return `<span class="em" role="img">${emoji}</span>`}
 const FMT=t=>esc(t).replace(/(^|\s)(@[\p{L}\p{N}_]+)/gu,'$1<span class="mn">$2</span>').replace(EMOJI_RE,emoji=>emojiImg(emoji));
 const HEART='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>';
 const IC={clip:'<path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/>',stk:'<path d="M15 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h7l8-8V6a3 3 0 0 0-3-3zM13 21v-4a4 4 0 0 1 4-4h4M8.5 9h.01M13.5 9h.01M8 13.5a3 3 0 0 0 3 1"/>',gif:'<rect x="2.5" y="5" width="19" height="14" rx="3.5"/><path d="M9 10.5a2 2 0 1 0 0 3v-1.5H8M13 10v4M16 14v-4h3M16 12h2"/>',mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>',dots:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',mark:'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/>',trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'};
@@ -231,9 +210,12 @@ const QUICK=['👍','❤️','😍','👏','🔥','🎉','😂','🥰'];
 const EMO='😀😃😄😁😆😅😂🤣😊😇🙂😉😍🥰😘😋😎🤩🥳😏😌😴🤔🤗😮😢😭😤🥺😱👍👎🙌🙏💪👀✨💜💙💚💛🧡💯✅⭐🌟🏆🎁🚀🤝👋🤞✌️👌🎶☕🌈'.match(/\p{Extended_Pictographic}(\uFE0F)?/gu);
 $('quick').innerHTML=QUICK.map(e=>`<button type="button" data-e="${e}">${emojiImg(e)}</button>`).join('');
 $('eg').innerHTML=EMO.map(e=>`<button type="button" data-e="${e}">${emojiImg(e)}</button>`).join('');
-const MAXCHIPS=6,showAll=new Set();
+const MAXCHIPS=10,showAll=new Set();
 function rxHTML(t,key){
-  const ems=Object.keys(t.rx||{}).filter(e=>t.rx[e].length);
+  const ems=Object.keys(t.rx||{}).filter(e=>t.rx[e].length).sort((a,b)=>{
+    const mine=name=> (t.rx[name]||[]).includes(ME)?1:0;
+    return mine(b)-mine(a) || t.rx[b].length-t.rx[a].length;
+  });
   if(key.includes('.')){
     const h=t.rx['❤️']||[],mineH=h.includes(ME),others=ems.filter(e=>e!=='❤️'),open=pkKey===key&&$('pk').classList.contains('open');
     return `<div class="rx rr" data-key="${key}">
