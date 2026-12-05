@@ -714,7 +714,7 @@ export function extraApi(): Connect.NextHandleFunction {
   const feedbackFile = path.join(dir, 'feedbacks.json');
 
   type ChatMedia = { kind: 'img' | 'vid' | 'aud'; url: string; dur?: number };
-  type ChatGif = { titulo: string; cores?: string };
+  type ChatGif = { titulo: string; cores?: string; url?: string };
   type ChatReply = {
     id: string;
     authorId: string;
@@ -770,10 +770,18 @@ export function extraApi(): Connect.NextHandleFunction {
     });
   }
 
+  function cleanSticker(value: unknown) {
+    const text = String(value ?? '').trim();
+    if (/^\/figurinhas\/[a-z0-9-]+\.png$/.test(text)) return text;
+    return [...text].slice(0, 8).join('').trim();
+  }
+
   function cleanGif(value: unknown): ChatGif | undefined {
     if (!value || typeof value !== 'object') return undefined;
     const row = value as Record<string, unknown>;
-    const titulo = clip(row.titulo, 40).trim();
+    const url = gifMediaUrl(row.url);
+    const titulo = clip(row.titulo || row.title, 80).trim();
+    if (url) return { titulo: titulo || 'GIF', url };
     if (!titulo) return undefined;
     const cores = clip(row.cores, 48).trim();
     return cores ? { titulo, cores } : { titulo };
@@ -784,7 +792,7 @@ export function extraApi(): Connect.NextHandleFunction {
     const row = value as Record<string, unknown>;
     const id = clip(row.id, 40).trim() || fallbackId;
     const text = clip(row.text, 500);
-    const sticker = clip(row.sticker, 16).trim();
+    const sticker = cleanSticker(row.sticker);
     const gif = cleanGif(row.gif);
     const media = cleanChatMedia(row.media);
     const kids = Array.isArray(row.kids) ? row.kids.slice(0, 40).flatMap((kid, index) => {
@@ -852,7 +860,7 @@ export function extraApi(): Connect.NextHandleFunction {
       const next = cleanReply(item, user, `${id}.${replyIndex + 1}`);
       return next ? [next] : [];
     }) : [];
-    const sticker = clip(row.sticker, 16).trim();
+    const sticker = cleanSticker(row.sticker);
     const gif = cleanGif(row.gif);
     const poll = cleanPoll(row.poll);
     if (!text.trim() && !media.length && !rep.length && !sticker && !gif && !poll) return null;

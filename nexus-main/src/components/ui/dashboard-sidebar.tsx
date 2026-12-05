@@ -107,27 +107,21 @@ export function NavItem({
 export function SidebarBrand({
   name,
   accent,
-  href,
   collapsed,
-  onNavigate,
 }: {
   name: string;
   accent?: string;
-  href: string;
   collapsed?: boolean;
-  onNavigate?: () => void;
 }) {
   const label = accent ? `${name} ${accent}` : name;
   return (
-    <Link
-      to={href}
-      onClick={onNavigate}
+    <div
       className={cn(
-        'flex items-center rounded-[12px] px-2 py-2 transition-colors duration-[180ms] select-none hover:bg-[var(--ds-surface)]',
+        'flex items-center rounded-[12px] px-2 py-2 select-none',
         collapsed && 'justify-center px-0',
       )}
     >
-      <img src="/marca-unica.png" alt="" className={cn('shrink-0 object-contain', collapsed ? 'h-7 w-11' : 'h-8 w-8 rounded-[10px] bg-[var(--unica-rail)] p-1')} />
+      <img src="/marca-unica.png" alt="" className="h-9 w-9 shrink-0 object-contain" />
       {collapsed ? <span className="sr-only">{label}</span> : (
         <span className="ml-3 flex min-w-0 overflow-hidden">
           <span className="unica-display truncate text-[14px] leading-none text-[var(--ds-ink)]">
@@ -141,7 +135,7 @@ export function SidebarBrand({
           </span>
         </span>
       )}
-    </Link>
+    </div>
   );
 }
 

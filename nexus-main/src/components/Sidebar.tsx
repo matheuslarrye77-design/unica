@@ -157,7 +157,7 @@ export const Sidebar: FC<{ open: boolean; onClose: () => void }> = ({ open, onCl
       onNavigate={onClose}
       header={(
         <div className={cn('mb-1 flex items-start', collapsed ? 'flex-col items-center gap-1' : 'justify-between gap-1')}>
-          <SidebarBrand name="Única" accent="Conecta" href="/" collapsed={collapsed} onNavigate={onClose} />
+          <SidebarBrand name="Única" accent="Conecta" collapsed={collapsed} />
           <button type="button" className={cn('mt-1 rounded-md p-1.5 lg:hidden', inverted ? 'text-white/80' : 'text-[#3C3952]')} aria-label="Fechar menu" onClick={onClose}>
             <X className="h-4 w-4" strokeWidth={1.5} />
           </button>

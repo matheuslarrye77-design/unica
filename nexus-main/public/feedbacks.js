@@ -5,7 +5,14 @@ const COL=['#ece6ff','#ffe3ef','#dff4ff','#fff0d6','#dff7ee','#f3e4ff','#ffe9e0'
 const colOf=n=>COL[[...String(n||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%COL.length];
 const I=(p,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const P={play:'<path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/>',pause:'<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>',aud:'<path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/>',reply:'<path d="M5 4v7a3 3 0 0 0 3 3h11M15 10l4 4-4 4"/>',chev:'<path d="m6 9 6 6 6-6"/>',smile:'<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>',send:'<path d="M21 3 3 10l7 3 3 7z"/><path d="m10 13 11-10"/>'};
-const FMT=t=>esc(t).replace(/(^|\s)(@[\p{L}\p{N}_]+)/gu,'$1<span class="mn">$2</span>');
+const EMOJI_RE=/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*/gu;
+function emojiSrc(emoji){
+  const raw=[...emoji].map(ch=>(ch.codePointAt(0)||0).toString(16)).join('-');
+  const code=emoji.includes('\u200D')?raw:raw.replace(/-fe0f/g,'');
+  return `https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/${code}.svg`;
+}
+function emojiImg(emoji){return `<img class="em" src="${emojiSrc(emoji)}" alt="${esc(emoji)}" draggable="false">`}
+const FMT=t=>esc(t).replace(/(^|\s)(@[\p{L}\p{N}_]+)/gu,'$1<span class="mn">$2</span>').replace(EMOJI_RE,emoji=>emojiImg(emoji));
 const HEART='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>';
 const IC={clip:'<path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/>',stk:'<path d="M15 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h7l8-8V6a3 3 0 0 0-3-3zM13 21v-4a4 4 0 0 1 4-4h4M8.5 9h.01M13.5 9h.01M8 13.5a3 3 0 0 0 3 1"/>',gif:'<rect x="2.5" y="5" width="19" height="14" rx="3.5"/><path d="M9 10.5a2 2 0 1 0 0 3v-1.5H8M13 10v4M16 14v-4h3M16 12h2"/>',mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>',dots:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',mark:'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/>',trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'};
 const hhmm=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
@@ -188,8 +195,8 @@ function mediaHTML(media){
 
 const QUICK=['👍','❤️','😍','👏','🔥','🎉','😂','🥰'];
 const EMO='😀😃😄😁😆😅😂🤣😊😇🙂😉😍🥰😘😋😎🤩🥳😏😌😴🤔🤗😮😢😭😤🥺😱👍👎🙌🙏💪👀✨💜💙💚💛🧡💯✅⭐🌟🏆🎁🚀🤝👋🤞✌️👌🎶☕🌈'.match(/\p{Extended_Pictographic}(\uFE0F)?/gu);
-$('quick').innerHTML=QUICK.map(e=>`<button type="button" data-e="${e}">${e}</button>`).join('');
-$('eg').innerHTML=EMO.map(e=>`<button type="button" data-e="${e}">${e}</button>`).join('');
+$('quick').innerHTML=QUICK.map(e=>`<button type="button" data-e="${e}">${emojiImg(e)}</button>`).join('');
+$('eg').innerHTML=EMO.map(e=>`<button type="button" data-e="${e}">${emojiImg(e)}</button>`).join('');
 const MAXCHIPS=6,showAll=new Set();
 function rxHTML(t,key){
   const ems=Object.keys(t.rx||{}).filter(e=>t.rx[e].length);
@@ -198,13 +205,13 @@ function rxHTML(t,key){
     return `<div class="rx rr" data-key="${key}">
       <button type="button" class="act like ${mineH?'on':''}" data-r="❤️" aria-label="Curtir" aria-pressed="${mineH}">${I(HEART,15)}<span>${h.length}</span></button>
       <button type="button" class="act" data-reply data-top="${key.split('.')[1]}" data-mention="${esc(t.a)}">${I(P.reply,15)}Responder</button>
-      ${others.map(e=>`<button type="button" class="chip sm ${t.rx[e].includes(ME)?'mine':''}" data-r="${e}" title="${esc(t.rx[e].join(', '))}">${e}<b>${t.rx[e].length}</b></button>`).join('')}
+      ${others.map(e=>`<button type="button" class="chip sm ${t.rx[e].includes(ME)?'mine':''}" data-r="${e}" title="${esc(t.rx[e].join(', '))}">${emojiImg(e)}<b>${t.rx[e].length}</b></button>`).join('')}
       <button type="button" class="act ico ${open?'on':''}" data-add aria-label="Reagir">${I(P.smile,15)}</button>
       <button type="button" class="act ico" data-rmore aria-label="Mais ações">${I(IC.dots,15)}</button></div>`;
   }
   const all=showAll.has(key),list=all?ems:ems.slice(0,MAXCHIPS),extra=ems.length-MAXCHIPS;
   return `<div class="rx" data-key="${key}">
-    ${list.map(e=>`<button type="button" class="chip ${t.rx[e].includes(ME)?'mine':''}" data-r="${e}" title="${esc(t.rx[e].join(', '))}" aria-label="${e} ${t.rx[e].length}">${e}<b>${t.rx[e].length}</b></button>`).join('')}
+    ${list.map(e=>`<button type="button" class="chip ${t.rx[e].includes(ME)?'mine':''}" data-r="${e}" title="${esc(t.rx[e].join(', '))}" aria-label="${e} ${t.rx[e].length}">${emojiImg(e)}<b>${t.rx[e].length}</b></button>`).join('')}
     ${extra>0?`<button type="button" class="chip more" data-more>${all?'Menos':'+'+extra}</button>`:''}
     <button type="button" class="add ${pkKey===key&&$('pk').classList.contains('open')?'on':''}" data-add aria-label="Adicionar reação">${I(P.smile,16)}</button>
     <span class="sp"></span>
@@ -230,8 +237,8 @@ function replyHTML(r,path,m,nested){
   return `<div class="rp${nested?' nested':''}" data-path="${path}"><span class="av" style="--c:${colOf(r.a)}">${esc(ini(r.a))}</span>
     <div class="rcol"><div class="rbub${mine?' mine':''}"><div class="rh"><b>${esc(r.a)}</b><time>${esc(r.time||'')}</time>${r.edited?'<span class="edtag">editado</span>':''}</div>
       ${body}
-      ${r.sticker?`<div class="stk">${r.sticker}</div>`:''}
-      ${r.gif?`<div class="gifb" style="--g:linear-gradient(135deg,${r.gif.cores||'#7c5cf5,#ec6fb0'})">${esc(r.gif.titulo)}</div>`:''}
+      ${stickerHTML(r.sticker)}
+      ${gifHTML(r.gif)}
       ${r.media&&r.media.length?mediaHTML(r.media):''}
     </div>${rxHTML(r,key)}</div></div>`;
 }
@@ -275,8 +282,18 @@ function pollHTML(m){
     return `<button type="button" class="opt${mine?' on':''}" data-opt="${esc(option.id)}"><span style="width:${pct}%"></span><em>${esc(option.label)}</em><b>${count}</b></button>`;
   }).join('')}</div>`;
 }
+function stickerHTML(value){
+  if(!value) return '';
+  if(String(value).startsWith('/figurinhas/')) return `<img class="stki" src="${esc(value)}" alt="">`;
+  return `<div class="stk">${emojiImg(value)}</div>`;
+}
+function gifHTML(gif){
+  if(!gif) return '';
+  if(gif.url) return `<img class="gifimg" src="${esc(gif.url)}" alt="${esc(gif.titulo||'GIF')}">`;
+  return `<div class="gifb" style="--g:linear-gradient(135deg,${gif.cores||'#7c5cf5,#ec6fb0'})">${esc(gif.titulo||'')}</div>`;
+}
 function extrasHTML(m){
-  return `${m.sticker?`<div class="stk">${m.sticker}</div>`:''}${m.gif?`<div class="gifb" style="--g:linear-gradient(135deg,${m.gif.cores||'#7c5cf5,#ec6fb0'})">${esc(m.gif.titulo)}</div>`:''}${pollHTML(m)}`;
+  return `${stickerHTML(m.sticker)}${gifHTML(m.gif)}${pollHTML(m)}`;
 }
 function msgHTML(m,fresh){
   return `<article class="msg${m.mine?' me':''}${fresh?' fresh':''}" data-id="${m.id}">
@@ -406,10 +423,23 @@ $('fRep').onchange=async e=>{
   e.target.value=''; drawRPend();
 };
 
-const STK=['🎉','🥳','👏','🔥','💜','🏆','🚀','😂','😍','🙌','👍','🤝'];
+const FIGS=[['Aplauso','/figurinhas/sticker-aplauso.png'],['Festa','/figurinhas/sticker-festa.png'],['Joinha','/figurinhas/sticker-joinha.png'],['Parabéns','/figurinhas/sticker-parabens.png'],['Risada','/figurinhas/sticker-risada.png'],['Surpresa','/figurinhas/sticker-surpresa.png'],['Vergonha','/figurinhas/sticker-vergonha.png'],['Desespero','/figurinhas/sticker-desespero.png']];
 const GIFS=[['Parabéns!','#7c5cf5,#ec6fb0'],['Valeu!','#22b8a0,#3b82f6'],['Arrasou','#f2a33a,#e5484d'],['Palmas','#3b82f6,#7c5cf5'],['Boa!','#22b8a0,#84d05a'],['Uhuu!','#ec6fb0,#f2a33a']];
-async function buscarGifs(q){return GIFS.filter(g=>g[0].toLowerCase().includes(q.toLowerCase())).map(g=>({titulo:g[0],cores:g[1]}))}
-let rpkM=null,rpkMode=null;
+function figsHTML(attr){return `<div class="sg">${FIGS.map(([label,src])=>`<button type="button" ${attr}="${esc(src)}" aria-label="${esc(label)}"><img src="${src}" alt=""></button>`).join('')}</div>`}
+function emojiGrid(attr){return `<div class="eg">${EMO.map(emoji=>`<button type="button" ${attr}="${emoji}">${emojiImg(emoji)}</button>`).join('')}</div>`}
+async function buscarGifs(q){
+  try{
+    const response=await fetch('/api/gifs'+(q?`?q=${encodeURIComponent(q)}`:''),{credentials:'include', headers:apiHeaders()});
+    if(response.ok){
+      const data=await response.json();
+      if(Array.isArray(data.gifs)&&data.gifs.length) return data.gifs.map(gif=>({titulo:gif.title||'GIF', url:gif.url, preview:gif.preview||gif.url}));
+    }
+  }catch(_){}
+  const term=String(q||'').toLowerCase();
+  return GIFS.filter(gif=>gif[0].toLowerCase().includes(term)).map(gif=>({titulo:gif[0],cores:gif[1]}));
+}
+function gifButtons(list){return list.length?list.map((gif,index)=>gif.url?`<button type="button" class="hasimg" data-gg="${index}"><img src="${esc(gif.preview||gif.url)}" alt="${esc(gif.titulo)}"></button>`:`<button type="button" data-gg="${index}" style="--g:linear-gradient(135deg,${gif.cores||'#7c5cf5,#ec6fb0'})">${esc(gif.titulo)}</button>`).join(''):'<p class="gn">Nenhum GIF encontrado</p>'}
+let rpkM=null,rpkMode=null,toolFor='reply';
 function placeFixed(el,btn,w){
   const r=btn.getBoundingClientRect(),h=el.offsetHeight;
   let left=Math.min(innerWidth-w-12,Math.max(12,r.left-8)),top=r.bottom+10;
@@ -417,23 +447,41 @@ function placeFixed(el,btn,w){
   el.style.left=left+'px';el.style.top=top+'px';
 }
 function closeRpk(){$('rpk').classList.remove('open');rpkM=null;rpkMode=null}
-async function drawRGifs(){const r=await buscarGifs($('rgq').value.trim());$('rgg')._r=r;$('rgg').innerHTML=r.length?r.map((g,i)=>`<button type="button" data-gg="${i}" style="--g:linear-gradient(135deg,${g.cores||'#7c5cf5,#ec6fb0'})">${esc(g.titulo)}</button>`).join(''):'<p class="gn">Nenhum GIF encontrado</p>'}
+async function drawRGifs(){const r=await buscarGifs($('rgq').value.trim());$('rgg')._r=r;$('rgg').innerHTML=gifButtons(r)}
+function fillRpk(mode){
+  $('rpk').innerHTML=mode==='e'?emojiGrid('data-ee')
+    :mode==='s'?figsHTML('data-ss')
+    :`<input class="gq" id="rgq" placeholder="Buscar GIFs…" aria-label="Buscar GIFs"><div class="gg" id="rgg"></div>`;
+}
 function openRpk(btn,mode,m){
-  const was=$('rpk').classList.contains('open')&&rpkMode===mode&&rpkM===m.id;
+  const was=$('rpk').classList.contains('open')&&rpkMode===mode&&rpkM===m.id&&toolFor==='reply';
   closeRpk();closePk();closeRmenu();if(was)return;
-  rpkM=m.id;rpkMode=mode;
-  $('rpk').innerHTML=mode==='e'?`<div class="eg">${EMO.map(x=>`<button type="button" data-ee="${x}">${x}</button>`).join('')}</div>`
-    :mode==='s'?`<div class="sg">${STK.map(x=>`<button type="button" data-ss="${x}">${x}</button>`).join('')}</div>`
-    :`<input class="gq" id="rgq" placeholder="Buscar GIFs…" aria-label="Buscar GIFs"><div class="gg" id="rgg"></div><p class="gn">Exemplos de teste. Ligue <b>buscarGifs()</b> ao Giphy ou Tenor.</p>`;
+  toolFor='reply';rpkM=m.id;rpkMode=mode;fillRpk(mode);
   placeFixed($('rpk'),btn,312);$('rpk').classList.add('open');
   if(mode==='g'){drawRGifs();$('rgq').oninput=drawRGifs;$('rgq').focus()}
 }
+function openMainTools(mode){
+  const was=$('rpk').classList.contains('open')&&rpkMode===mode&&toolFor==='main';
+  closeRpk();closePk();closeRmenu();if(was)return;
+  toolFor='main';rpkM='main';rpkMode=mode;fillRpk(mode);
+  placeFixed($('rpk'),$('plus'),mode==='g'?360:312);$('rpk').classList.add('open');
+  if(mode==='g'){$('rpk').style.width='360px';drawRGifs();$('rgq').oninput=drawRGifs;$('rgq').focus()}
+  else $('rpk').style.width='';
+}
 $('rpk').onclick=e=>{
-  const m=byId(rpkM);if(!m)return;
   const ee=e.target.closest('[data-ee]');
+  const ss=e.target.closest('[data-ss]');
+  const gg=e.target.closest('[data-gg]');
+  if(toolFor==='main'){
+    if(ee){const i=$('in');i.setRangeText(ee.dataset.ee,i.selectionStart,i.selectionEnd,'end');i.focus();upd();return}
+    if(ss){draft.sticker=ss.dataset.ss;closeRpk();drawPend();return}
+    if(gg){draft.gif=$('rgg')._r[+gg.dataset.gg];closeRpk();drawPend()}
+    return;
+  }
+  const m=byId(rpkM);if(!m)return;
   if(ee){const i=document.querySelector(`.msg[data-id="${m.id}"] [data-rin]`);if(i){i.setRangeText(ee.dataset.ee,i.selectionStart,i.selectionEnd,'end');i.focus();updRSend()}return}
-  const ss=e.target.closest('[data-ss]');if(ss){closeRpk();sendReply(m,{sticker:ss.dataset.ss});return}
-  const gg=e.target.closest('[data-gg]');if(gg){const g=$('rgg')._r[+gg.dataset.gg];closeRpk();sendReply(m,{gif:g})}
+  if(ss){closeRpk();sendReply(m,{sticker:ss.dataset.ss});return}
+  if(gg){const g=$('rgg')._r[+gg.dataset.gg];closeRpk();sendReply(m,{gif:g})}
 };
 
 function closeRmenu(){$('rmenu').classList.remove('open')}
@@ -572,13 +620,22 @@ $('vp').onclick=e=>{e.stopPropagation();vI=(vI-1+vItems.length)%vItems.length;dr
 $('vn').onclick=e=>{e.stopPropagation();vI=(vI+1)%vItems.length;drawV()};
 $('vx').onclick=closeV;$('vw').onclick=e=>{if(e.target===$('vw'))closeV()};
 addEventListener('keydown',e=>{
-  if(e.key==='Escape'){closeBb();closeV();closePk();closeRpk();closeRmenu();$('menu').classList.remove('open');$('plus').classList.remove('on')}
+  if(e.key==='Escape'){closeBb();closePoll();closeV();closePk();closeRpk();closeRmenu();$('menu').classList.remove('open');$('plus').classList.remove('on')}
   if($('vw').classList.contains('open')&&vItems.length>1){if(e.key==='ArrowLeft')$('vp').click();if(e.key==='ArrowRight')$('vn').click()}
 });
 
-let pend=[],pendAud=null,prevAud=null;
+let pend=[],pendAud=null,prevAud=null,draft={};
 $('plus').onclick=e=>{e.stopPropagation();const o=$('menu').classList.toggle('open');$('plus').classList.toggle('on',o)};
-$('menu').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;$('menu').classList.remove('open');$('plus').classList.remove('on');$({img:'fImg',vid:'fVid',aud:'fAud'}[b.dataset.f]).click()};
+$('menu').onclick=e=>{
+  const b=e.target.closest('[data-f]');if(!b)return;
+  const kind=b.dataset.f;
+  $('menu').classList.remove('open');$('plus').classList.remove('on');
+  if(kind==='img'||kind==='vid'||kind==='aud'){$({img:'fImg',vid:'fVid',aud:'fAud'}[kind]).click();return}
+  if(kind==='emoji'){openMainTools('e');return}
+  if(kind==='stk'){openMainTools('s');return}
+  if(kind==='gif'){openMainTools('g');return}
+  if(kind==='poll') openPoll();
+};
 async function addFiles(files){
   for(const file of [...files]){const item=await storeFile(file); if(item) pend.push(item)}
   drawPend();
@@ -589,7 +646,8 @@ $('in').addEventListener('paste',e=>{const fs=[...(e.clipboardData?.files||[])];
 ['dragleave','drop'].forEach(ev=>$('comp').addEventListener(ev,()=>$('comp').classList.remove('drag')));
 $('comp').addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();void addFiles(e.dataTransfer.files)}});
 
-const upd=()=>$('send').disabled=!($('in').value.trim()||pend.length||pendAud);
+const hasDraft=()=>!!(draft.sticker||draft.gif||draft.poll);
+const upd=()=>$('send').disabled=!($('in').value.trim()||pend.length||pendAud||hasDraft());
 function grow(){const t=$('in');t.style.height='auto';t.style.height=Math.min(t.scrollHeight+2,132)+'px'}
 $('in').oninput=()=>{grow();upd()};
 function drawPend(){
@@ -598,11 +656,14 @@ function drawPend(){
     return `<span class="pc" data-view="${i}">${th}<span class="nm"><span>${esc(p.f.name)}</span><small>${p.kind==='img'?'Foto':p.kind==='vid'?'Vídeo':'Áudio'} · ${size(p.f.size)}</small></span><button type="button" data-rf="${i}" aria-label="Remover">×</button></span>`;
   });
   if(pendAud)out.push(`<span class="pc" data-view="a"><span class="th">${I(P.aud,19)}</span><span class="nm"><span>Áudio gravado</span><small>${mmss(pendAud.dur)}</small></span><button type="button" data-ra aria-label="Remover">×</button></span>`);
+  if(draft.sticker)out.push(`<span class="pc"><span class="th">${String(draft.sticker).startsWith('/figurinhas/')?`<img src="${esc(draft.sticker)}" alt="" style="width:40px;height:40px;object-fit:contain">`:emojiImg(draft.sticker)}</span><span class="nm"><span>Figurinha</span></span><button type="button" data-dx="sticker" aria-label="Remover">×</button></span>`);
+  if(draft.gif)out.push(`<span class="pc"><span class="th">${draft.gif.url?`<img src="${esc(draft.gif.preview||draft.gif.url)}" alt="" style="width:40px;height:40px;object-fit:cover">`:''}</span><span class="nm"><span>${esc(draft.gif.titulo||'GIF')}</span><small>GIF</small></span><button type="button" data-dx="gif" aria-label="Remover">×</button></span>`);
+  if(draft.poll)out.push(`<span class="pc"><span class="nm"><span>${esc(draft.poll.q)}</span><small>Enquete · ${draft.poll.options.length} opções</small></span><button type="button" data-dx="poll" aria-label="Remover">×</button></span>`);
   $('pend').innerHTML=out.join('');upd();
 }
 $('pend').onclick=e=>{
   const b=e.target.closest('button');
-  if(b){if(b.dataset.rf!==undefined)pend.splice(+b.dataset.rf,1);if('ra' in b.dataset){pendAud=null;prevAud&&prevAud.pause()}drawPend();return}
+  if(b){if(b.dataset.rf!==undefined)pend.splice(+b.dataset.rf,1);if('ra' in b.dataset){pendAud=null;prevAud&&prevAud.pause()}if(b.dataset.dx)delete draft[b.dataset.dx];drawPend();return}
   const v=e.target.closest('[data-view]');if(!v)return;
   if(v.dataset.view==='a'){
     if(!prevAud||prevAud._u!==pendAud.url){prevAud&&prevAud.pause();prevAud=new Audio(pendAud.url);prevAud._u=pendAud.url}
@@ -617,10 +678,10 @@ function send(){
   const media=pend.map(p=>({kind:p.kind,url:p.url}));
   if(pendAud)media.push({kind:'aud',url:pendAud.url,dur:pendAud.dur});
   const text=$('in').value.trim();
-  if(!text&&!media.length) return;
-  const m={id:nid++,mine:true,authorId:MY_ID,a:ME,text,media,rx:{},rep:[],open:false,replying:false};
+  if(!text&&!media.length&&!hasDraft()) return;
+  const m={id:nid++,mine:true,authorId:MY_ID,a:ME,text,media,rx:{},rep:[],open:false,replying:false,...draft};
   hold(m.id);
-  msgs.push(m);pend=[];pendAud=null;$('in').value='';grow();drawPend();
+  msgs.push(m);pend=[];pendAud=null;draft={};$('in').value='';grow();drawPend();
   if(viewSaved){viewSaved=false;updSaved();drawAll()}else addMsg(m);
   requestAnimationFrame(()=>toBottom(true));
   schedulePush();
@@ -722,6 +783,32 @@ function jumpVis(){$('jump').classList.toggle('show',!atBottom(320))}
 $('feed').addEventListener('scroll',()=>{jumpVis();closeRpk();closeRmenu();if($('pk').classList.contains('open'))placePk()},{passive:true});
 addEventListener('resize',()=>{jumpVis();placePk()});
 $('jump').onclick=()=>toBottom(true);
+
+let pollSlots=['',''];
+function drawPollSlots(){
+  $('pollOpts').innerHTML=pollSlots.map((value,index)=>`<input class="f2" data-po="${index}" maxlength="40" placeholder="Opção ${index+1}" value="${esc(value)}">`).join('');
+}
+function openPoll(){
+  pollSlots=['',''];
+  $('pollQ').value='';
+  drawPollSlots();
+  $('pollov').classList.add('open');
+  $('pollov').setAttribute('aria-hidden','false');
+  $('pollQ').focus();
+}
+function closePoll(){$('pollov').classList.remove('open');$('pollov').setAttribute('aria-hidden','true')}
+$('pollx').onclick=closePoll;$('pollc').onclick=closePoll;
+$('pollov').onmousedown=e=>{if(e.target===$('pollov'))closePoll()};
+$('pollAdd').onclick=()=>{if(pollSlots.length>=6)return;pollSlots.push('');drawPollSlots()};
+$('pollOpts').oninput=e=>{const input=e.target.closest('[data-po]');if(input)pollSlots[+input.dataset.po]=input.value};
+$('pollf').onsubmit=e=>{
+  e.preventDefault();
+  const question=$('pollQ').value.trim();
+  const labels=pollSlots.map(item=>item.trim()).filter(Boolean);
+  if(!question||labels.length<2){toast('Escreva a pergunta e pelo menos duas opções');return}
+  draft.poll={q:question, options:labels.slice(0,6).map((label,index)=>({id:'o'+(index+1), label, votes:[]}))};
+  closePoll();drawPend();
+};
 
 async function boot(){
   try{
