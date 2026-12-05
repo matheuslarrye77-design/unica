@@ -854,24 +854,22 @@ function pieceReady(){
   return pieces.some(piece=>piece.type==='text'?(piece.text.trim()||piece.text.includes('\n')):true);
 }
 function upd(){$('send').disabled=!pieceReady()}
-function growField(field){field.style.height='44px'; field.style.height=Math.min(Math.max(field.scrollHeight,44),132)+'px'}
-function textPiece(piece){
-  const hint=replying?'Escreva uma resposta…':'Escreva uma mensagem…';
+function growField(field){field.style.height='28px'; field.style.height=Math.min(Math.max(field.scrollHeight,28),160)+'px'}
+function textPiece(piece, hint){
   return `<textarea class="msgin piece-text" data-piece="${piece.id}" rows="1" maxlength="1500" placeholder="${hint}" aria-label="${replying?'Resposta':'Mensagem'}">${esc(piece.text)}</textarea>`;
 }
-function extraPiece(piece){
-  if(piece.type==='text') return textPiece(piece);
+function extraPiece(piece, hint){
+  if(piece.type==='text') return textPiece(piece, hint);
   if(piece.type==='poll') return `<div class="pollrow"><button type="button" class="pollchip" data-editpoll><b>${esc(pollCfg.q||'Enquete')}</b><small>${(pollCfg.options||[]).length} opções${pollCfg.multiple?' · várias respostas':''}</small></button><button type="button" data-rmpoll aria-label="Remover enquete">×</button></div>`;
   if(piece.type==='image') return `<div class="piece ${piece.display?'chipmedia':'photo'}"><img src="${esc(piece.url)}" alt=""><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
   const label=piece.type==='video'?'Vídeo':piece.type==='audio'?'Áudio':'Arquivo';
   return `<div class="piece filechip"><b>${esc(piece.name||label)}</b><small>${label}</small><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
 }
 function drawPieces(){
-  const last=pieces[pieces.length-1];
-  const tail=last&&last.type==='text'?last:null;
-  const head=tail?pieces.slice(0,-1):pieces;
-  $('pieces').innerHTML=head.map(extraPiece).join('');
-  $('slot').innerHTML=tail?textPiece(tail):'';
+  const hint=replying?'Escreva uma resposta…':'Escreva uma mensagem…';
+  const lastText=[...pieces].reverse().find(piece=>piece.type==='text');
+  $('pieces').innerHTML=pieces.map(piece=>extraPiece(piece, piece===lastText?hint:'')).join('');
+  $('slot').innerHTML='';
   document.querySelectorAll('#comp textarea').forEach(growField);
   const field=pieceField(focusId);
   if(field){field.focus(); const end=field.value.length; field.setSelectionRange(end,end)}
@@ -1100,7 +1098,7 @@ let rec=null,stream=null,chunks=[],tmr=null,sec=0,cancelled=false,recTarget='mai
 $('wave').innerHTML=Array.from({length:50},(_,i)=>`<i style="animation-delay:${(i%9)*.11}s"></i>`).join('');
 function setRec(on){
   if(recTarget==='main'){
-    $('slot').classList.toggle('hide',on);$('recbar').classList.toggle('hide',!on);
+    $('pieces').classList.toggle('hide',on);$('recbar').classList.toggle('hide',!on);
     $('mic').classList.toggle('rec',on);$('mic').setAttribute('aria-label',on?'Parar gravação':'Gravar áudio');
     $('micIc').innerHTML=on?IC.stop:IC.mic;
   }else{

@@ -124,11 +124,13 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .flow .doc{display:inline-flex;align-items:center;gap:8px;border-radius:12px;border:1px solid #e8e4f4;padding:8px 12px;color:#1f1b2e;font-size:14px;font-weight:600;text-decoration:none}
 .editnote{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px;color:#4f33b8;font-size:13px;font-weight:700}
 .editnote button{border:0;background:transparent;color:#6b6682;font-weight:700;cursor:pointer}
-.pieces{display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto;margin-bottom:8px}
+.pieces{display:flex;flex-direction:column;gap:6px;max-height:280px;overflow:auto;margin-bottom:8px;background:var(--field);border:1.5px solid transparent;border-radius:22px;padding:8px 14px}
+.pieces:focus-within{border-color:var(--p400);background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
 .pieces:empty{display:none}
 .slot{flex:1;min-width:0}
 .slot .msgin{width:100%}
-.piece-text{width:100%}
+.piece-text{width:100%;min-height:28px;background:transparent;border:0;border-radius:0;padding:2px 0;box-shadow:none}
+.piece-text:focus{background:transparent;border:0;box-shadow:none}
 .piece{position:relative;display:flex;align-items:center;gap:8px}
 .piece.chipmedia img,.piece.photo img{width:72px;height:72px;object-fit:contain;border-radius:12px;background:#f5f1ff}
 .piece.photo img{width:100%;height:auto;max-height:180px;object-fit:cover}
@@ -205,6 +207,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .msgin{box-sizing:border-box;flex:1;min-width:0;min-height:44px;max-height:132px;resize:none;background:var(--field);border:1.5px solid transparent;border-radius:22px;padding:10px 18px;font-size:14.5px;line-height:1.45;outline:0;transition:border-color .15s,background .15s,box-shadow .15s;display:block}
 .msgin::placeholder{color:#b4b0c6}
 .msgin:focus{border-color:var(--p400);background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
+.pieces .msgin{min-height:28px;background:transparent;border:0;border-radius:0;padding:2px 0;box-shadow:none}
+.pieces .msgin:focus{background:transparent;border:0;box-shadow:none}
 .send{width:44px;height:44px;flex:none;margin-left:auto;border:0;border-radius:50%;background:var(--p600);color:#fff;cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:0 8px 18px -8px rgba(102,68,224,.8)}
 .send:hover:not(:disabled){background:var(--p700);transform:translateY(-1px)}
 .send:disabled{background:var(--p200);box-shadow:none;cursor:default}
@@ -473,7 +477,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="fo"><button type="button" class="btn ghost" id="pollc">Cancelar</button><button type="submit" class="btn main">Adicionar enquete</button></div>
   </form>
 </div>
-<script src="/emoji-library.js?v=20"></script>
-<script src="/feedbacks.js?v=20"></script>
+<script src="/emoji-library.js?v=21"></script>
+<script src="/feedbacks.js?v=21"></script>
 </body>
 </html>
