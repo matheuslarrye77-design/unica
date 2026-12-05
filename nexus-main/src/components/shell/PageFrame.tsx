@@ -9,7 +9,7 @@ export const PageFrame: FC<{ children: ReactNode; rail?: ReactNode; fitViewport?
   const surface = canvas === 'lilac' ? 'bg-[#F2F0FF]' : 'bg-slate-100';
 
   return (
-    <div className={bleed ? 'flex h-dvh min-h-0 flex-col overflow-hidden bg-white' : `flex min-h-svh flex-col overflow-x-clip ${surface}`}>
+    <div className={bleed ? 'flex h-dvh min-h-0 flex-col overflow-hidden bg-white lg:-ml-[104px] lg:w-[calc(100%+104px)] lg:pl-[104px]' : `flex min-h-svh flex-col overflow-x-clip ${surface}`}>
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Header tone={bleed ? 'plain' : canvas === 'lilac' ? 'lilac' : 'board'} trailing={dockAccount ? <div className="xl:hidden"><AccountCluster /></div> : <AccountCluster />} />

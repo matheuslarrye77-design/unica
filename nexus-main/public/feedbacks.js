@@ -70,42 +70,54 @@ function stripReply(reply){
 function stripMsg(message){
   const out={id:message.id, authorId:message.authorId||MY_ID, a:message.a||ME, text:message.text||'', media:message.media||[], rx:message.rx||{}, rep:(message.rep||[]).map(stripReply)};
   if(message.edited) out.edited=true;
+  if(message.sticker) out.sticker=message.sticker;
+  if(message.gif) out.gif=message.gif;
+  if(message.poll) out.poll={q:message.poll.q, options:(message.poll.options||[]).map(option=>({id:option.id, label:option.label, votes:[...(option.votes||[])]}))};
   return out;
 }
-let pushTimer=0, pushing=false, due=false, serverSnap='';
-function schedulePush(){due=true; clearTimeout(pushTimer); pushTimer=setTimeout(()=>{due=false; void push()}, 280)}
-async function push(){
+let pushTimer=0, pushing=false, due=false, serverSnap='', revision=0;
+function schedulePush(){
+  due=true;
+  const rev=++revision;
+  clearTimeout(pushTimer);
+  pushTimer=setTimeout(()=>{due=false; void push(rev)}, 280);
+}
+async function push(rev){
   pushing=true;
   try{
     const response=await fetch('/api/feedbacks',{method:'PUT', credentials:'include', headers:apiHeaders(), body:JSON.stringify({messages:msgs.map(stripMsg), announcement:bb})});
     if(!response.ok){toast('Não foi possível guardar'); return}
     const data=await response.json();
+    if(rev!==revision) return;
     serverSnap=JSON.stringify(data.messages||[]);
-    const localIds=msgs.map(message=>message.id).join(',');
-    const remoteIds=(data.messages||[]).map(message=>message.id).join(',');
-    if(localIds!==remoteIds && !document.querySelector('.rcomp,[data-medit],[data-redit]')){
-      applyServer(data, atBottom());
-    }
+    if(data.announcement){bb=data.announcement; drawBanner()}
   }catch(_){toast('Não foi possível guardar')}
   finally{pushing=false}
 }
 function applyServer(data, scroll){
+  const openIds=new Set(msgs.filter(message=>message.open).map(message=>message.id));
   msgs=(data.messages||[]).map(hydrate);
+  msgs.forEach(message=>{if(openIds.has(message.id)) message.open=true});
   nid=msgs.reduce((max,message)=>Math.max(max, Number(message.id)||0), 0)+1;
   drawAll(); updSaved();
   if(scroll) toBottom(false);
 }
 async function pull(){
   if(due||pushing) return;
+  const rev=revision;
   if(document.querySelector('.rcomp,[data-medit],[data-redit]')) return;
   if(rec&&rec.state==='recording') return;
   try{
     const response=await fetch('/api/feedbacks',{credentials:'include', headers:apiHeaders()});
-    if(!response.ok) return;
+    if(!response.ok||rev!==revision||due||pushing) return;
     const data=await response.json();
     const next=JSON.stringify(data.messages||[]);
     if(next!==serverSnap){serverSnap=next; applyServer(data, atBottom())}
-    if(data.announcement){bb=data.announcement; drawBanner()}
+    if(data.announcement){
+      const same=JSON.stringify(data.announcement)===JSON.stringify(bb);
+      bb=data.announcement;
+      if(!same) drawBanner();
+    }
   }catch(_){}
 }
 const byId=id=>msgs.find(m=>m.id===id);
@@ -219,11 +231,24 @@ function drawMtx(m){
   el.innerHTML=mtxHTML(m);
   const ta=el.querySelector('[data-medit]');if(ta){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}
 }
+function pollHTML(m){
+  if(!m.poll) return '';
+  const total=m.poll.options.reduce((sum,option)=>sum+(option.votes||[]).length,0);
+  return `<div class="poll" data-poll><b class="q">${esc(m.poll.q)}</b>${m.poll.options.map(option=>{
+    const count=(option.votes||[]).length;
+    const pct=total?Math.round(count/total*100):0;
+    const mine=(option.votes||[]).includes(ME);
+    return `<button type="button" class="opt${mine?' on':''}" data-opt="${esc(option.id)}"><span style="width:${pct}%"></span><em>${esc(option.label)}</em><b>${count}</b></button>`;
+  }).join('')}</div>`;
+}
+function extrasHTML(m){
+  return `${m.sticker?`<div class="stk">${m.sticker}</div>`:''}${m.gif?`<div class="gifb" style="--g:linear-gradient(135deg,${m.gif.cores||'#7c5cf5,#ec6fb0'})">${esc(m.gif.titulo)}</div>`:''}${pollHTML(m)}`;
+}
 function msgHTML(m,fresh){
   return `<article class="msg${m.mine?' me':''}${fresh?' fresh':''}" data-id="${m.id}">
     <div class="row">${m.mine?'':`<span class="av" style="--c:${colOf(m.a)}">${esc(ini(m.a))}</span>`}
       <div class="mc">${m.mine?'':`<div class="mh"><b>${esc(m.a)}</b></div>`}
-        <div data-mtx>${mtxHTML(m)}</div>${mediaHTML(m.media)}${rxHTML(m,String(m.id))}
+        <div data-mtx>${mtxHTML(m)}</div>${mediaHTML(m.media)}${extrasHTML(m)}${rxHTML(m,String(m.id))}
       </div></div>
     <div class="foot">${footHTML(m)}</div>
   </article>`;
@@ -286,6 +311,8 @@ document.addEventListener('mousedown',e=>{
   if(!e.target.closest('.tw')){$('menu').classList.remove('open');$('plus').classList.remove('on')}
   if(!e.target.closest('#rpk')&&!e.target.closest('[data-rpk]'))closeRpk();
   if(!e.target.closest('#rmenu')&&!e.target.closest('[data-rmore],[data-mmore]'))closeRmenu();
+  if(e.target.closest('.rcomp,#rpk,#pk,#rmenu,[data-reply],[data-rpk]')) return;
+  msgs.forEach(message=>{if(message.replying) closeComposer(message)});
 });
 
 let rd={mid:null,files:[],aud:null};
@@ -424,6 +451,18 @@ $('rmenu').onclick=e=>{
 $('feed').onclick=e=>{
   const card=e.target.closest('.msg');if(!card)return;
   const m=byId(+card.dataset.id); if(!m) return;
+  const opt=e.target.closest('[data-opt]');
+  if(opt&&m.poll){
+    const picked=m.poll.options.find(option=>option.id===opt.dataset.opt);
+    if(!picked) return;
+    const was=(picked.votes||[]).includes(ME);
+    m.poll.options.forEach(option=>{option.votes=(option.votes||[]).filter(name=>name!==ME)});
+    if(!was) picked.votes.push(ME);
+    const box=card.querySelector('[data-poll]');
+    if(box) box.outerHTML=pollHTML(m);
+    schedulePush();
+    return;
+  }
   const rx=e.target.closest('.rx'),key=rx&&rx.dataset.key;
   const ch=e.target.closest('[data-r]');
   if(ch){const t=find(key),em=ch.dataset.r; if(!t) return; toggleReact(t,em);updateRx(key,t.rx[em]?em:null);if(pkKey===key)drawPk();return}
@@ -592,14 +631,18 @@ const DIAS=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 let bb={on:true,days:[new Date().getDay()],dates:[],msg:'Quem enviar um feedback hoje ganha um bombom.'};
 let bbMinMem=false;
 const saveBb=()=>{try{localStorage.setItem('unica-feedbacks-anuncio', JSON.stringify(bb))}catch(_){} schedulePush()};
-const bbActive=()=>bb.on&&(bb.days.includes(new Date().getDay())||bb.dates.includes(dkey()));
+const bbActive=()=>!!bb.on&&((bb.days||[]).some(day=>Number(day)===new Date().getDay())||(bb.dates||[]).includes(dkey()));
 const bbMin=()=>{try{return localStorage.getItem('unica-feedbacks-anmin_'+dkey())==='1'}catch(_){return bbMinMem}};
 const setBbMin=v=>{bbMinMem=v;try{localStorage.setItem('unica-feedbacks-anmin_'+dkey(),v?'1':'0')}catch(_){}};
+let bannerSig='';
 function drawBanner(){
   const act=bbActive();
+  const mn=act&&bbMin();
+  const sig=act?`${mn?'1':'0'}|${bb.msg||''}|${(bb.days||[]).join(',')}|${(bb.dates||[]).join(',')}`:'off';
+  if(sig===bannerSig) return;
+  bannerSig=sig;
   document.querySelector('.top').classList.toggle('empty',!act);
   if(!act){$('bb').innerHTML='';return}
-  const mn=bbMin();
   $('bb').innerHTML=`<div class="an${mn?' min':''}" role="status"><p class="t">${esc(bb.msg||'')}</p><button type="button" class="anb" data-antog aria-expanded="${!mn}" aria-label="${mn?'Expandir anúncio':'Minimizar anúncio'}">${I('<path d="m6 9 6 6 6-6"/>',16)}</button></div>`;
 }
 $('bb').onclick=e=>{
@@ -607,6 +650,7 @@ $('bb').onclick=e=>{
   if(!an.classList.contains('min')&&!e.target.closest('[data-antog]'))return;
   const mn=!an.classList.contains('min');
   an.classList.toggle('min',mn);setBbMin(mn);
+  bannerSig=`${mn?'1':'0'}|${bb.msg||''}|${(bb.days||[]).join(',')}|${(bb.dates||[]).join(',')}`;
   const b=an.querySelector('[data-antog]');b.setAttribute('aria-expanded',!mn);b.setAttribute('aria-label',mn?'Expandir anúncio':'Minimizar anúncio');
 };
 let cfg=null;
@@ -653,6 +697,7 @@ async function boot(){
       if(data.announcement) bb=data.announcement;
     }
   }catch(_){}
+  msgs.forEach(message=>{if((message.rep||[]).length) message.open=true});
   drawAll(); drawPend(); grow(); drawBanner(); updSaved();
   requestAnimationFrame(()=>{toBottom(false); jumpVis()});
   setInterval(()=>{void pull()}, 4000);

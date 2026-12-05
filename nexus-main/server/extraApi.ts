@@ -727,6 +727,7 @@ export function extraApi(): Connect.NextHandleFunction {
     gif?: ChatGif;
     edited?: boolean;
   };
+  type ChatPoll = { q: string; options: { id: string; label: string; votes: string[] }[] };
   type ChatMessage = {
     id: number;
     authorId: string;
@@ -736,6 +737,9 @@ export function extraApi(): Connect.NextHandleFunction {
     rx: Record<string, string[]>;
     rep: ChatReply[];
     edited?: boolean;
+    sticker?: string;
+    gif?: ChatGif;
+    poll?: ChatPoll;
   };
   type ChatAnnouncement = { on: boolean; days: number[]; dates: string[]; msg: string };
 
@@ -802,6 +806,40 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
+  function cleanPoll(value: unknown): ChatPoll | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    const row = value as Record<string, unknown>;
+    const q = clip(row.q, 140).trim();
+    if (!q || !Array.isArray(row.options)) return undefined;
+    const options = row.options.slice(0, 6).flatMap((item) => {
+      if (!item || typeof item !== 'object') return [];
+      const option = item as Record<string, unknown>;
+      const id = clip(option.id, 20).trim();
+      const label = clip(option.label, 40).trim();
+      if (!id || !label) return [];
+      const votes = Array.isArray(option.votes)
+        ? [...new Set(option.votes.filter((name): name is string => typeof name === 'string' && name.trim().length > 0 && name.length <= 80))].slice(0, 80)
+        : [];
+      return [{ id, label, votes }];
+    });
+    if (options.length < 2) return undefined;
+    return { q, options };
+  }
+
+  function mergePoll(incoming: ChatPoll | undefined, stored: ChatPoll | undefined, userName: string): ChatPoll | undefined {
+    if (!stored) return incoming;
+    if (!incoming) return stored;
+    return {
+      q: stored.q,
+      options: stored.options.map((option) => {
+        const next = incoming.options.find((item) => item.id === option.id);
+        const others = option.votes.filter((name) => name !== userName);
+        const mine = next?.votes.includes(userName) ? [userName] : [];
+        return { ...option, votes: [...others, ...mine] };
+      }),
+    };
+  }
+
   function cleanMessage(value: unknown, user: Account, index: number): ChatMessage | null {
     if (!value || typeof value !== 'object') return null;
     const row = value as Record<string, unknown>;
@@ -813,7 +851,10 @@ export function extraApi(): Connect.NextHandleFunction {
       const next = cleanReply(item, user, `${id}.${replyIndex + 1}`);
       return next ? [next] : [];
     }) : [];
-    if (!text.trim() && !media.length && !rep.length) return null;
+    const sticker = clip(row.sticker, 16).trim();
+    const gif = cleanGif(row.gif);
+    const poll = cleanPoll(row.poll);
+    if (!text.trim() && !media.length && !rep.length && !sticker && !gif && !poll) return null;
     return {
       id,
       authorId: clip(row.authorId, 80).trim() || user.id,
@@ -823,6 +864,9 @@ export function extraApi(): Connect.NextHandleFunction {
       rx: cleanRx(row.rx),
       rep,
       ...(row.edited === true ? { edited: true } : {}),
+      ...(sticker ? { sticker } : {}),
+      ...(gif ? { gif } : {}),
+      ...(poll ? { poll } : {}),
     };
   }
 
@@ -866,21 +910,117 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
+  function picture(title: string, from: string, to: string) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="560"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="900" height="560" fill="url(#g)"/><circle cx="740" cy="120" r="120" fill="#fff" fill-opacity=".18"/><text x="48" y="300" font-family="sans-serif" font-size="52" font-weight="800" fill="#fff">${title}</text></svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  }
+
+  function exampleMessages(): ChatMessage[] {
+    return [
+      {
+        id: 1,
+        authorId: 'ex-camila',
+        a: 'Camila Souza',
+        text: 'Quero agradecer o pessoal do atendimento. O curso mudou a forma como eu organizo o dia.',
+        media: [],
+        rx: { '💜': ['Helena Duarte', 'Lucas Pereira'], '👏': ['Bruno Almeida'] },
+        rep: [
+          {
+            id: 'r1',
+            authorId: 'ex-helena',
+            a: 'Helena Duarte',
+            time: '09:12',
+            text: 'Que bom ler isso, Camila. Obrigada pelo carinho.',
+            media: [],
+            rx: { '❤️': ['Camila Souza'] },
+            kids: [{
+              id: 'r1a',
+              authorId: 'ex-camila',
+              a: 'Camila Souza',
+              time: '09:20',
+              text: '@Helena sempre!',
+              media: [],
+              rx: {},
+              kids: [],
+            }],
+          },
+        ],
+      },
+      {
+        id: 2,
+        authorId: 'ex-lucas',
+        a: 'Lucas Pereira',
+        text: 'Olha o resultado do projeto final da turma.',
+        media: [{ kind: 'img', url: picture('Projeto final', '#7c5cf5', '#ec6fb0') }],
+        rx: { '🤩': ['Camila Souza', 'Felipe Costa'] },
+        rep: [{
+          id: 'r2',
+          authorId: 'ex-helena',
+          a: 'Helena Duarte',
+          time: '11:04',
+          text: '',
+          sticker: '👏',
+          media: [],
+          rx: {},
+          kids: [],
+        }],
+      },
+      {
+        id: 3,
+        authorId: 'ex-beatriz',
+        a: 'Beatriz Nunes',
+        text: 'A campanha desta semana ficou com essa cara.',
+        media: [],
+        gif: { titulo: 'Arrasou', cores: '#7c5cf5,#ec6fb0' },
+        rx: { '🔥': ['Thiago Martins'] },
+        rep: [{
+          id: 'r3',
+          authorId: 'ex-larissa',
+          a: 'Larissa Rocha',
+          time: '15:41',
+          text: 'Ficou lindo.',
+          gif: { titulo: 'Palmas', cores: '#3b82f6,#7c5cf5' },
+          media: [],
+          rx: {},
+          kids: [],
+        }],
+      },
+      {
+        id: 4,
+        authorId: 'ex-juliana',
+        a: 'Juliana Fernandes',
+        text: 'Antes de fechar a próxima conversa da equipe, escolham um horário.',
+        media: [],
+        rx: {},
+        rep: [],
+        poll: {
+          q: 'Qual horário funciona melhor?',
+          options: [
+            { id: 'h9', label: '09h', votes: ['Camila Souza', 'Lucas Pereira'] },
+            { id: 'h14', label: '14h', votes: ['Helena Duarte'] },
+            { id: 'h16', label: '16h', votes: ['Bruno Almeida', 'Felipe Costa', 'Larissa Rocha'] },
+          ],
+        },
+      },
+    ];
+  }
+
   function loadFeedbackChat() {
     try {
-      const parsed = JSON.parse(fs.readFileSync(feedbackFile, 'utf8')) as { messages?: unknown; announcement?: unknown };
+      const parsed = JSON.parse(fs.readFileSync(feedbackFile, 'utf8')) as { messages?: unknown; announcement?: unknown; seeded?: unknown };
       return {
         messages: Array.isArray(parsed.messages) ? parsed.messages as ChatMessage[] : [],
         announcement: parsed.announcement,
+        seeded: parsed.seeded === true,
       };
     } catch {
-      return { messages: [] as ChatMessage[], announcement: null as unknown };
+      return { messages: [] as ChatMessage[], announcement: null as unknown, seeded: false };
     }
   }
 
-  function saveFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement }) {
+  function saveFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean }) {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(feedbackFile, JSON.stringify(store));
+    fs.writeFileSync(feedbackFile, JSON.stringify({ ...store, seeded: store.seeded === true }));
   }
 
   return async (req, res, next) => {
@@ -1606,10 +1746,15 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'GET' && url === '/api/feedbacks') {
         const current = loadFeedbackChat();
-        send(res, 200, {
-          messages: current.messages,
-          announcement: cleanAnnouncement(current.announcement, emptyAnnouncement()),
-        });
+        const announcement = cleanAnnouncement(current.announcement, emptyAnnouncement());
+        let messages = current.messages;
+        let seeded = current.seeded;
+        if (!messages.length && !seeded) {
+          messages = exampleMessages();
+          seeded = true;
+          saveFeedbackChat({ messages, announcement, seeded });
+        }
+        send(res, 200, { messages, announcement, seeded });
         return;
       }
 
@@ -1626,8 +1771,11 @@ export function extraApi(): Connect.NextHandleFunction {
           seen.add(item.id);
           const old = previous.get(item.id);
           if (!old) return { ...item, authorId: user.id, a: user.name };
-          if (old.authorId !== user.id) return { ...old, rx: item.rx, rep: mergeReplyList(item.rep, old.rep ?? [], user) };
-          return { ...item, authorId: old.authorId, a: old.a, rep: mergeReplyList(item.rep, old.rep ?? [], user) };
+          const poll = mergePoll(item.poll, old.poll, user.name);
+          const next = old.authorId !== user.id
+            ? { ...old, rx: item.rx, rep: mergeReplyList(item.rep, old.rep ?? [], user) }
+            : { ...item, authorId: old.authorId, a: old.a, rep: mergeReplyList(item.rep, old.rep ?? [], user) };
+          return poll ? { ...next, poll } : next;
         });
         for (const item of current.messages) {
           if (!seen.has(item.id) && item.authorId !== user.id) merged.push(item);
@@ -1636,6 +1784,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const next = {
           messages: merged.slice(0, 200),
           announcement: cleanAnnouncement(body.announcement, cleanAnnouncement(current.announcement, emptyAnnouncement())),
+          seeded: current.seeded,
         };
         saveFeedbackChat(next);
         send(res, 200, next);
