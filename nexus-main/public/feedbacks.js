@@ -5,7 +5,9 @@ const COL=['#ece6ff','#ffe3ef','#dff4ff','#fff0d6','#dff7ee','#f3e4ff','#ffe9e0'
 const colOf=n=>COL[[...String(n||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%COL.length];
 const I=(p,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const P={play:'<path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/>',pause:'<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>',aud:'<path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/>',reply:'<path d="M5 4v7a3 3 0 0 0 3 3h11M15 10l4 4-4 4"/>',chev:'<path d="m6 9 6 6 6-6"/>',smile:'<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>',send:'<path d="M21 3 3 10l7 3 3 7z"/><path d="m10 13 11-10"/>'};
-const EMOJI_RE=/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*/gu;
+function FMT(t){
+  return esc(t).replace(/(^|\s)(@[\p{L}\p{N}_]+)/gu,'$1<span class="mn">$2</span>').replace(/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*/gu,emoji=>emojiImg(emoji));
+}
 function emojiSrc(emoji){
   const code=[...emoji].map(ch=>(ch.codePointAt(0)||0).toString(16)).join('-');
   return `https://cdn.jsdelivr.net/npm/emoji-datasource-apple@15.1.2/img/apple/64/${code}.png`;
@@ -19,7 +21,6 @@ function emojiFail(img){
 function emojiImg(emoji){
   return `<img class="em" src="${emojiSrc(emoji)}" alt="${esc(emoji)}" draggable="false" onerror="emojiFail(this)">`;
 }
-const FMT=t=>esc(t).replace(/(^|\s)(@[\p{L}\p{N}_]+)/gu,'$1<span class="mn">$2</span>').replace(EMOJI_RE,emoji=>emojiImg(emoji));
 const HEART='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>';
 const IC={clip:'<path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/>',stk:'<path d="M15 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h7l8-8V6a3 3 0 0 0-3-3zM13 21v-4a4 4 0 0 1 4-4h4M8.5 9h.01M13.5 9h.01M8 13.5a3 3 0 0 0 3 1"/>',gif:'<rect x="2.5" y="5" width="19" height="14" rx="3.5"/><path d="M9 10.5a2 2 0 1 0 0 3v-1.5H8M13 10v4M16 14v-4h3M16 12h2"/>',mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>',dots:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',mark:'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/>',trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'};
 const hhmm=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
@@ -112,15 +113,40 @@ const pendingIds=new Set(), droppedIds=new Set();
 const hold=id=>{const key=String(id); droppedIds.delete(key); pendingIds.add(key)};
 const dropId=id=>{const key=String(id); pendingIds.delete(key); droppedIds.add(key)};
 function walkReplies(list, visit){(list||[]).forEach(item=>{visit(item); walkReplies(item.kids, visit)})}
+function mergeRx(local, remote){
+  const out={};
+  const keys=new Set([...Object.keys(local||{}), ...Object.keys(remote||{})]);
+  keys.forEach(emoji=>{
+    const localNames=(local&&local[emoji])||[];
+    const remoteNames=(remote&&remote[emoji])||[];
+    const names=remoteNames.filter(name=>name!==ME);
+    localNames.forEach(name=>{if(name!==ME&&!names.includes(name)) names.push(name)});
+    if(localNames.includes(ME)) names.push(ME);
+    if(names.length) out[emoji]=names;
+  });
+  return out;
+}
+function snapshotIds(list){
+  const ids=[];
+  (list||[]).forEach(message=>{
+    ids.push(String(message.id));
+    walkReplies(message.rep, item=>ids.push(String(item.id)));
+  });
+  return ids;
+}
 function mergeReplyTree(local, remote){
   const remoteList=(remote||[]).filter(item=>!droppedIds.has(String(item.id)));
   const localList=local||[];
   const remoteIds=new Set(remoteList.map(item=>String(item.id)));
   const merged=remoteList.map(item=>{
     const mine=localList.find(reply=>String(reply.id)===String(item.id));
-    return mine?{...item, kids:mergeReplyTree(mine.kids, item.kids)}:item;
+    return mine?{...item, rx:mergeRx(mine.rx, item.rx), kids:mergeReplyTree(mine.kids, item.kids)}:item;
   });
-  localList.forEach(item=>{if(!remoteIds.has(String(item.id))&&pendingIds.has(String(item.id))) merged.push(item)});
+  localList.forEach(item=>{
+    const id=String(item.id);
+    if(remoteIds.has(id)||droppedIds.has(id)) return;
+    if(pendingIds.has(id)||item.authorId===MY_ID||item.a===ME) merged.push(item);
+  });
   return merged;
 }
 function schedulePush(){
@@ -129,15 +155,29 @@ function schedulePush(){
   clearTimeout(pushTimer);
   pushTimer=setTimeout(()=>{due=false; void push(rev)}, 280);
 }
+let confirmedIds=new Set();
+let announceHold=0, announceTries=0;
+function rememberConfirmed(list){confirmedIds=new Set(snapshotIds(list))}
+function takeAnnouncement(next){
+  if(!next) return;
+  if(announceHold>Date.now()&&String(next.msg||'')!==String(bb.msg||'')) return;
+  const same=JSON.stringify(next)===JSON.stringify(bb);
+  bb=next;
+  if(!same) drawBanner();
+}
 async function push(rev){
   pushing=true;
+  const sentMsg=String(bb.msg||'');
   try{
-    const response=await fetch('/api/feedbacks',{method:'PUT', credentials:'include', headers:apiHeaders(), body:JSON.stringify({messages:msgs.map(stripMsg), announcement:bb})});
+    const response=await fetch('/api/feedbacks',{method:'PUT', credentials:'include', headers:apiHeaders(), body:JSON.stringify({messages:msgs.map(stripMsg), announcement:{on:!!bb.on, days:[...(bb.days||[])], dates:[...(bb.dates||[])], msg:sentMsg}})});
     if(!response.ok){toast('Não foi possível guardar'); return}
     const data=await response.json();
     if(rev!==revision) return;
     serverSnap=JSON.stringify(data.messages||[]);
-    if(data.announcement){bb=data.announcement; drawBanner()}
+    rememberConfirmed(data.messages||[]);
+    if(data.announcement&&String(data.announcement.msg||'')===sentMsg) announceHold=0;
+    else if(announceHold>Date.now()&&sentMsg&&announceTries<2){announceTries+=1; announceHold=Date.now()+20000; schedulePush()}
+    takeAnnouncement(data.announcement);
   }catch(_){toast('Não foi possível guardar')}
   finally{pushing=false}
 }
@@ -156,7 +196,7 @@ function applyServer(data, scroll){
   remote.forEach(message=>{
     if(droppedIds.has(String(message.id))) return;
     const local=localById.get(message.id);
-    const next=local?{...message, rep:mergeReplyTree(local.rep, message.rep)}:message;
+    const next=local?{...message, rx:mergeRx(local.rx, message.rx), rep:mergeReplyTree(local.rep, message.rep), saved:local.saved}:message;
     const hydrated=hydrate(next);
     if(local){hydrated.open=local.open; hydrated.replying=local.replying; hydrated.editing=local.editing}
     merged.push(hydrated);
@@ -177,13 +217,11 @@ async function pull(){
     const response=await fetch('/api/feedbacks',{credentials:'include', headers:apiHeaders()});
     if(!response.ok||rev!==revision||due||pushing) return;
     const data=await response.json();
+    const remoteIds=new Set(snapshotIds(data.messages||[]));
+    if([...confirmedIds].some(id=>!remoteIds.has(id))) return;
     const next=JSON.stringify(data.messages||[]);
-    if(next!==serverSnap){serverSnap=next; applyServer(data, atBottom())}
-    if(data.announcement){
-      const same=JSON.stringify(data.announcement)===JSON.stringify(bb);
-      bb=data.announcement;
-      if(!same) drawBanner();
-    }
+    if(next!==serverSnap){serverSnap=next; rememberConfirmed(data.messages||[]); applyServer(data, atBottom())}
+    takeAnnouncement(data.announcement);
   }catch(_){}
 }
 const byId=id=>msgs.find(m=>m.id===id);
@@ -455,7 +493,7 @@ function drawAll(){
   hydrateAudio($('feed'));
 }
 function updSaved(){const n=msgs.filter(m=>m.saved).length;$('cntSaved').textContent=n;$('cntSaved').classList.toggle('hide',!n);$('btnSaved').classList.toggle('on',viewSaved);$('btnSaved').setAttribute('aria-pressed',viewSaved)}
-$('btnSaved').onclick=()=>{viewSaved=!viewSaved;updSaved();drawAll();scroller().scrollTop=0};
+$('btnSaved').onclick=()=>{viewSaved=!viewSaved;updSaved();drawAll(); if(viewSaved) scroller().scrollTop=0; else toBottom(false)};
 function toggleSave(m){
   m.saved=!m.saved;
   if(m.saved) savedSet.add(m.id); else savedSet.delete(m.id);
@@ -503,6 +541,7 @@ $('pk').onclick=e=>{
   pkBtn=document.querySelector(`.rx[data-key="${key}"] [data-add]`);if(pkBtn)pkBtn.classList.add('on');
 };
 document.addEventListener('mousedown',e=>{
+  readPieces();
   if(!e.target.closest('#pk')&&!e.target.closest('[data-add]'))closePk();
   if(!e.target.closest('.tw')){$('menu').classList.remove('open');$('plus').classList.remove('on')}
   if(!e.target.closest('#rpk')&&!e.target.closest('[data-rpk]'))closeRpk();
@@ -528,7 +567,7 @@ function clearReply(){
   if(!replying) return;
   replying=null;
   const note=$('replynote'); if(note) note.classList.add('hide');
-  document.querySelectorAll('#slot textarea, #pieces textarea').forEach(field=>{field.placeholder='Escreva uma mensagem…'});
+  document.querySelectorAll('#slot textarea, #pieces textarea').forEach(field=>{field.placeholder='Escreva uma mensagem…'; paintLine(field)});
 }
 function openComposer(m,mention,ri){
   const name=mention||m.a;
@@ -587,8 +626,9 @@ async function refreshStickers(){
   }catch(_){}
 }
 function figsHTML(attr){
-  const saved=savedStickers.map(item=>`<button type="button" ${attr}="${esc(item.url)}" aria-label="Figurinha salva"><img src="${esc(item.url)}" alt=""><span class="pstk" data-pin="${esc(item.id)}">↑</span><span class="xstk" data-forget="${esc(item.id)}">×</span></button>`).join('');
-  return `<div class="stkbar"><button type="button" id="stkadd">Adicionar figurinha</button></div><div class="sg">${FIGS.map(([label,src])=>`<button type="button" ${attr}="${esc(src)}" aria-label="${esc(label)}"><img src="${src}" alt=""></button>`).join('')}${saved}</div><input type="file" id="stkfile" hidden accept="image/png,image/jpeg,image/webp,image/gif">`;
+  const plus=`<button type="button" class="stkplus" id="stkadd" aria-label="Enviar figurinha">${I('<path d="M12 5v14M5 12h14"/>',22)}</button>`;
+  const saved=savedStickers.map(item=>`<button type="button" ${attr}="${esc(item.url)}" aria-label="Figurinha salva"><img src="${esc(item.url)}" alt=""><span class="xstk" data-forget="${esc(item.id)}">×</span></button>`).join('');
+  return `<div class="sg">${plus}${FIGS.map(([label,src])=>`<button type="button" ${attr}="${esc(src)}" aria-label="${esc(label)}"><img src="${src}" alt=""></button>`).join('')}${saved}</div><input type="file" id="stkfile" hidden accept="image/png,image/jpeg,image/webp,image/gif">`;
 }
 function bindStk(){
   const add=$('stkadd'), file=$('stkfile');
@@ -628,11 +668,12 @@ function placeFixed(el,btn,w){
   const r=btn.getBoundingClientRect();
   const below=innerHeight-r.bottom-12, above=r.top-12;
   el.style.width=w+'px';
-  el.style.maxHeight='380px';
-  const natural=el.offsetHeight||320;
-  const openAbove=below<320 && above>below;
-  const room=Math.max(140, Math.floor(openAbove?above:below));
-  const h=Math.min(natural, room, 380);
+  el.style.maxHeight='none';
+  el.style.height='auto';
+  const natural=Math.max(el.scrollHeight||0, 320);
+  const openAbove=below<300 && above>below;
+  const room=Math.max(160, Math.floor(openAbove?above:below));
+  const h=Math.min(Math.max(natural, Math.min(320, room)), room, 420);
   el.style.maxHeight=h+'px';
   const left=Math.min(innerWidth-w-12,Math.max(12,r.left-8));
   const top=openAbove?Math.max(8,r.top-h-10):r.bottom+10;
@@ -854,23 +895,49 @@ function pieceReady(){
   return pieces.some(piece=>piece.type==='text'?(piece.text.trim()||piece.text.includes('\n')):true);
 }
 function upd(){$('send').disabled=!pieceReady()}
-function growField(field){field.style.height='28px'; field.style.height=Math.min(Math.max(field.scrollHeight,28),160)+'px'}
+function paintLine(field){
+  const box=field.closest('.linebox');
+  if(!box) return;
+  const mirror=box.querySelector('.linemirror');
+  const hint=field.getAttribute('placeholder')||'';
+  if(mirror) mirror.innerHTML=field.value?FMT(field.value):`<span class="ph">${esc(hint)}</span>`;
+  const h=Math.min(Math.max(mirror?mirror.offsetHeight:44, 44), 160);
+  box.style.height=h+'px';
+}
 function textPiece(piece, hint){
-  return `<textarea class="msgin piece-text" data-piece="${piece.id}" rows="1" maxlength="1500" placeholder="${hint}" aria-label="${replying?'Resposta':'Mensagem'}">${esc(piece.text)}</textarea>`;
+  const shown=piece.text?FMT(piece.text):`<span class="ph">${esc(hint||'')}</span>`;
+  return `<div class="linebox"><div class="linemirror" aria-hidden="true">${shown}</div><textarea class="piece-text ghost" data-piece="${piece.id}" rows="1" maxlength="1500" placeholder="${esc(hint||'')}" aria-label="${replying?'Resposta':'Mensagem'}">${esc(piece.text)}</textarea></div>`;
 }
 function extraPiece(piece, hint){
   if(piece.type==='text') return textPiece(piece, hint);
-  if(piece.type==='poll') return `<div class="pollrow"><button type="button" class="pollchip" data-editpoll><b>${esc(pollCfg.q||'Enquete')}</b><small>${(pollCfg.options||[]).length} opções${pollCfg.multiple?' · várias respostas':''}</small></button><button type="button" data-rmpoll aria-label="Remover enquete">×</button></div>`;
+  if(piece.type==='poll'){
+    const n=(pollCfg.options||[]).length;
+    return `<div class="pollrow"><button type="button" class="pollchip" data-editpoll><i>${I('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',18)}</i><span><b>${esc(pollCfg.q||'Enquete')}</b><small>Enquete · ${n} opções</small></span></button><button type="button" data-rmpoll aria-label="Remover enquete">×</button></div>`;
+  }
   if(piece.type==='image') return `<div class="piece ${piece.display?'chipmedia':'photo'}"><img src="${esc(piece.url)}" alt=""><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
-  const label=piece.type==='video'?'Vídeo':piece.type==='audio'?'Áudio':'Arquivo';
-  return `<div class="piece filechip"><b>${esc(piece.name||label)}</b><small>${label}</small><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
+  if(piece.type==='video') return `<div class="piece vidprev"><video src="${esc(piece.url)}" controls preload="metadata" playsinline></video><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
+  if(piece.type==='audio') return `<div class="piece audprev"><audio src="${esc(piece.url)}" controls preload="metadata"></audio><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
+  return `<div class="piece filechip"><b>${esc(piece.name||'Arquivo')}</b><small>Arquivo</small><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
+}
+function pieceHTML(list){
+  let html='', row=[];
+  const flush=()=>{if(!row.length) return; html+=`<div class="irow">${row.map(piece=>extraPiece(piece,'')).join('')}</div>`; row=[]};
+  list.forEach(piece=>{
+    if(piece.type==='image'&&piece.display){row.push(piece); return}
+    if(piece.type==='text'&&!String(piece.text||'').trim()) return;
+    flush();
+    html+=extraPiece(piece,'');
+  });
+  flush();
+  return html;
 }
 function drawPieces(){
   const hint=replying?'Escreva uma resposta…':'Escreva uma mensagem…';
-  const lastText=[...pieces].reverse().find(piece=>piece.type==='text');
-  $('pieces').innerHTML=pieces.map(piece=>extraPiece(piece, piece===lastText?hint:'')).join('');
-  $('slot').innerHTML='';
-  document.querySelectorAll('#comp textarea').forEach(growField);
+  const tail=pieces.length&&pieces[pieces.length-1].type==='text'?pieces[pieces.length-1]:null;
+  const head=tail?pieces.slice(0,-1):pieces.slice();
+  $('pieces').innerHTML=pieceHTML(head);
+  $('slot').innerHTML=tail?textPiece(tail, hint):'';
+  document.querySelectorAll('#comp textarea').forEach(paintLine);
   const field=pieceField(focusId);
   if(field){field.focus(); const end=field.value.length; field.setSelectionRange(end,end)}
   $('editnote').classList.toggle('hide',!editing);
@@ -890,8 +957,8 @@ function insertEmoji(emoji){
   if(!field) return;
   field.setRangeText(emoji, field.selectionStart, field.selectionEnd, 'end');
   host.text=field.value;
+  paintLine(field);
   field.focus();
-  growField(field);
   upd();
 }
 function insertBlocks(blocks){
@@ -993,7 +1060,7 @@ function send(){
     const target=replying;
     const message=byId(target.id);
     if(!message){resetPieces(); return}
-    const obj={id:'r'+nid++, authorId:MY_ID, a:ME, time:hhmm(), text:'', media:[], rx:{}, kids:[]};
+    const obj={id:'r'+Date.now().toString(36)+nid++, authorId:MY_ID, a:ME, time:hhmm(), text:'', media:[], rx:{}, kids:[]};
     applyContent(obj, blocks);
     delete obj.edited;
     hold(obj.id);
@@ -1002,6 +1069,8 @@ function send(){
     message.open=true;
     resetPieces();
     drawFoot(message);
+    const fresh=document.querySelector(`.msg[data-id="${message.id}"] .thread .rp:last-child`);
+    if(fresh) fresh.scrollIntoView({block:'nearest', behavior:'smooth'});
     schedulePush();
     return;
   }
@@ -1044,8 +1113,10 @@ async function uploadFile(file){
 }
 async function addFiles(files, forced){
   const batch=[];
+  const audios=[];
   for(const file of [...files]){
     const kind=forced||(file.type.startsWith('image/')?'image':file.type.startsWith('video/')?'video':file.type.startsWith('audio/')?'audio':'document');
+    if(kind==='audio'){audios.push(file); continue}
     try{
       const saved=await uploadFile(file);
       if(kind==='image') batch.push({type:'image', url:saved.url});
@@ -1053,6 +1124,7 @@ async function addFiles(files, forced){
     }catch(_){toast('Não foi possível enviar o arquivo')}
   }
   if(batch.length) insertBlocks(batch);
+  audios.forEach(openTrim);
 }
 $('plus').onclick=e=>{e.stopPropagation();const o=$('menu').classList.toggle('open');$('plus').classList.toggle('on',o)};
 $('menu').onclick=e=>{
@@ -1071,7 +1143,7 @@ $('comp').addEventListener('input',e=>{
   if(!e.target.matches('textarea')) return;
   const piece=pieces.find(item=>item.id===e.target.dataset.piece);
   if(piece) piece.text=e.target.value;
-  growField(e.target);
+  paintLine(e.target);
   upd();
 });
 $('comp').addEventListener('focusin',e=>{if(e.target.matches('textarea')) focusId=e.target.dataset.piece});
@@ -1095,9 +1167,113 @@ $('replycancel').onclick=()=>clearReply();
 drawPieces();
 
 let rec=null,stream=null,chunks=[],tmr=null,sec=0,cancelled=false,recTarget='main';
+let trimFile=null, trimUrl='', trimBusy=false, trimQueue=[];
+function encodeWav(buffer){
+  const channels=buffer.numberOfChannels, rate=buffer.sampleRate, length=buffer.length;
+  const data=channels*length*2;
+  const out=new ArrayBuffer(44+data);
+  const view=new DataView(out);
+  const write=s=>{for(let i=0;i<s.length;i++) view.setUint8(p++, s.charCodeAt(i))};
+  let p=0;
+  write('RIFF'); view.setUint32(p,36+data,true); p+=4; write('WAVE'); write('fmt ');
+  view.setUint32(p,16,true); p+=4; view.setUint16(p,1,true); p+=2; view.setUint16(p,channels,true); p+=2;
+  view.setUint32(p,rate,true); p+=4; view.setUint32(p,rate*channels*2,true); p+=4; view.setUint16(p,channels*2,true); p+=2; view.setUint16(p,16,true); p+=2;
+  write('data'); view.setUint32(p,data,true); p+=4;
+  const chans=[];
+  for(let c=0;c<channels;c++) chans.push(buffer.getChannelData(c));
+  for(let i=0;i<length;i++){
+    for(let c=0;c<channels;c++){
+      const sample=Math.max(-1, Math.min(1, chans[c][i]||0));
+      view.setInt16(p, sample<0?sample*0x8000:sample*0x7fff, true);
+      p+=2;
+    }
+  }
+  return new Blob([out],{type:'audio/wav'});
+}
+async function sliceAudio(file, start, duration){
+  const ctx=new AudioContext();
+  try{
+    const buffer=await ctx.decodeAudioData((await file.arrayBuffer()).slice(0));
+    const from=Math.max(0, Math.floor(start*buffer.sampleRate));
+    const count=Math.max(1, Math.min(buffer.length-from, Math.floor(duration*buffer.sampleRate)));
+    const cut=ctx.createBuffer(buffer.numberOfChannels, count, buffer.sampleRate);
+    for(let c=0;c<buffer.numberOfChannels;c++) cut.getChannelData(c).set(buffer.getChannelData(c).subarray(from, from+count));
+    return encodeWav(cut);
+  }finally{await ctx.close()}
+}
+function paintTrim(){
+  const start=Number($('trimStart').value)||0;
+  let end=Number($('trimEnd').value)||0;
+  if(end<start){$('trimEnd').value=start; end=start}
+  $('trimLen').textContent=mmss(Math.max(0, end-start));
+}
+function openTrim(file){
+  if(!file) return;
+  if($('trimov').classList.contains('open')){trimQueue.push(file); return}
+  trimFile=file;
+  if(trimUrl) URL.revokeObjectURL(trimUrl);
+  trimUrl=URL.createObjectURL(file);
+  const audio=$('trima');
+  audio.src=trimUrl;
+  $('trimov').classList.add('open');
+  $('trimov').setAttribute('aria-hidden','false');
+  audio.onloadedmetadata=()=>{
+    const total=Number.isFinite(audio.duration)?audio.duration:0;
+    $('trimStart').max=String(total);
+    $('trimEnd').max=String(total);
+    $('trimStart').value='0';
+    $('trimEnd').value=String(total);
+    paintTrim();
+  };
+}
+function closeTrim(){
+  $('trimov').classList.remove('open');
+  $('trimov').setAttribute('aria-hidden','true');
+  const audio=$('trima');
+  audio.pause();
+  audio.removeAttribute('src');
+  if(trimUrl) URL.revokeObjectURL(trimUrl);
+  trimUrl='';
+  trimFile=null;
+  const next=trimQueue.shift();
+  if(next) openTrim(next);
+}
+async function confirmTrim(event){
+  event.preventDefault();
+  if(!trimFile||trimBusy) return;
+  trimBusy=true;
+  const start=Number($('trimStart').value)||0;
+  const end=Number($('trimEnd').value)||start;
+  const duration=Math.max(0.2, end-start);
+  const source=trimFile;
+  try{
+    const blob=await sliceAudio(source, start, duration);
+    const saved=await uploadFile(new File([blob], 'audio.wav', {type:'audio/wav'}));
+    insertBlocks([{type:'audio', url:saved.url, name:'Áudio', duration:Math.round(duration)}]);
+  }catch(_){
+    try{
+      const saved=await uploadFile(source);
+      insertBlocks([{type:'audio', url:saved.url, name:source.name||'Áudio'}]);
+    }catch(__){toast('Não foi possível enviar o áudio')}
+  }
+  trimBusy=false;
+  closeTrim();
+}
+$('trimStart').oninput=()=>{$('trima').currentTime=Number($('trimStart').value)||0; paintTrim()};
+$('trimEnd').oninput=paintTrim;
+$('trima').ontimeupdate=()=>{
+  const end=Number($('trimEnd').value)||0;
+  if(end&&$('trima').currentTime>end){$('trima').pause(); $('trima').currentTime=Number($('trimStart').value)||0}
+};
+$('trimf').onsubmit=confirmTrim;
+$('trimx').onclick=closeTrim;
+$('trimc').onclick=closeTrim;
+$('trimov').onmousedown=e=>{if(e.target===$('trimov')) closeTrim()};
 $('wave').innerHTML=Array.from({length:50},(_,i)=>`<i style="animation-delay:${(i%9)*.11}s"></i>`).join('');
 function setRec(on){
   if(recTarget==='main'){
+    const bar=document.querySelector('#comp .bar');
+    if(bar) bar.classList.toggle('recording', on);
     $('pieces').classList.toggle('hide',on);$('recbar').classList.toggle('hide',!on);
     $('mic').classList.toggle('rec',on);$('mic').setAttribute('aria-label',on?'Parar gravação':'Gravar áudio');
     $('micIc').innerHTML=on?IC.stop:IC.mic;
@@ -1120,11 +1296,9 @@ async function startRec(target){
     if(cancelled||!chunks.length)return;
     const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'}), dur=sec;
     if(blob.size>1800000){toast('Esse áudio é grande demais para guardar'); return}
-    readData(blob).then(url=>{
-      const aud={url,dur};
-      if(recTarget==='main') insertBlocks([{type:'audio', url, name:'Áudio gravado', duration:dur}]);
-      else{rd.aud=aud;drawRPend()}
-    }).catch(()=>toast('Não foi possível guardar o áudio'));
+    const file=new File([blob], 'gravacao.webm', {type:blob.type||'audio/webm'});
+    if(recTarget==='main') openTrim(file);
+    else readData(blob).then(url=>{rd.aud={url,dur};drawRPend()}).catch(()=>toast('Não foi possível guardar o áudio'));
   };
   sec=0;if(tmEl())tmEl().textContent='0:00';setRec(true);rec.start();
   tmr=setInterval(()=>{sec++;const t=tmEl();if(t)t.textContent=mmss(sec)},1000);
@@ -1136,7 +1310,7 @@ const dkey=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2
 const DIAS=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 let bb={on:true,days:[new Date().getDay()],dates:[],msg:'Quem enviar um feedback hoje ganha um bombom.'};
 let bbMinMem=false;
-const saveBb=()=>{try{localStorage.setItem('unica-feedbacks-anuncio', JSON.stringify(bb))}catch(_){} schedulePush()};
+const saveBb=()=>{try{localStorage.setItem('unica-feedbacks-anuncio', JSON.stringify(bb))}catch(_){} announceHold=Date.now()+20000; announceTries=0; schedulePush()};
 const bbActive=()=>!!bb.on&&((bb.days||[]).some(day=>Number(day)===new Date().getDay())||(bb.dates||[]).includes(dkey()));
 const bbMin=()=>{try{return localStorage.getItem('unica-feedbacks-anmin_'+dkey())==='1'}catch(_){return bbMinMem}};
 const setBbMin=v=>{bbMinMem=v;try{localStorage.setItem('unica-feedbacks-anmin_'+dkey(),v?'1':'0')}catch(_){}};
@@ -1248,6 +1422,7 @@ async function boot(){
       msgs=(data.messages||[]).map(hydrate);
       nid=msgs.reduce((max,message)=>Math.max(max, Number(message.id)||0), 0)+1;
       if(data.announcement) bb=data.announcement;
+      rememberConfirmed(data.messages||[]);
     }
   }catch(_){}
   drawAll(); drawBanner(); updSaved();

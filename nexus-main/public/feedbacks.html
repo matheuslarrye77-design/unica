@@ -97,7 +97,7 @@ button{-webkit-tap-highlight-color:transparent}
 .pk{position:fixed;z-index:60;width:360px;background:#fff;border-radius:22px;padding:12px;box-shadow:var(--pop);opacity:0;visibility:hidden;transform:translateY(6px) scale(.97);transition:.16s}
 .pk.open{opacity:1;visibility:visible;transform:none}
 #rpk.open{display:flex;flex-direction:column;overflow:hidden}
-#rpk.open .eg,#rpk.open .gg,#rpk.open .sg{flex:1 1 auto;min-height:0;max-height:none}
+#rpk.open .eg,#rpk.open .gg,#rpk.open .sg{flex:1 1 auto;min-height:220px;max-height:none}
 #rpk.open .ecats{flex:none}
 .pk .lb{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:2px 4px 6px}
 .eq{display:block;width:100%;box-sizing:border-box;height:36px;margin:0 0 8px;border:0;border-radius:999px;padding:0 14px;font:inherit;font-size:14px;outline:none;background:#f2f2f4}
@@ -124,30 +124,43 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .flow .doc{display:inline-flex;align-items:center;gap:8px;border-radius:12px;border:1px solid #e8e4f4;padding:8px 12px;color:#1f1b2e;font-size:14px;font-weight:600;text-decoration:none}
 .editnote{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px;color:#4f33b8;font-size:13px;font-weight:700}
 .editnote button{border:0;background:transparent;color:#6b6682;font-weight:700;cursor:pointer}
-.pieces{display:flex;flex-direction:column;gap:6px;max-height:280px;overflow:auto;margin-bottom:8px;background:var(--field);border:1.5px solid transparent;border-radius:22px;padding:8px 14px}
-.pieces:focus-within{border-color:var(--p400);background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
-.pieces:empty{display:none}
+.pieces{display:flex;flex-direction:column;gap:8px;max-height:240px;overflow:auto;margin:0 0 8px;background:transparent;border:0;padding:0;box-shadow:none}
+.pieces:empty{display:none;margin:0}
+.irow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.linebox{position:relative;flex:1;min-width:0;min-height:44px;display:block;background:var(--field);border-radius:22px;border:1.5px solid transparent;transition:border-color .15s,background .15s,box-shadow .15s}
+.linebox:focus-within{border-color:var(--p400);background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
+.linemirror{width:100%;min-height:22px;padding:10px 16px;white-space:pre-wrap;word-break:break-word;font-size:14.5px;line-height:1.45;color:#1f1b2e;pointer-events:none}
+.linemirror .ph{color:#b4b0c6}
+.linebox .ghost{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:10px 16px;color:transparent;caret-color:#1f1b2e;background:transparent;border:0;box-shadow:none;resize:none}
+.linebox .em{width:1.2em;height:1.2em;vertical-align:-0.2em}
 .slot{flex:1;min-width:0}
-.slot .msgin{width:100%}
+.slot .linebox{width:100%}
 .piece-text{width:100%;min-height:28px;background:transparent;border:0;border-radius:0;padding:2px 0;box-shadow:none}
 .piece-text:focus{background:transparent;border:0;box-shadow:none}
-.piece{position:relative;display:flex;align-items:center;gap:8px}
-.piece.chipmedia img,.piece.photo img{width:72px;height:72px;object-fit:contain;border-radius:12px;background:#f5f1ff}
-.piece.photo img{width:100%;height:auto;max-height:180px;object-fit:cover}
-.piece>button,.pollrow>button{border:0;width:24px;height:24px;border-radius:50%;background:#fff;color:#8a85a0;cursor:pointer}
-.pollrow{display:flex;align-items:center;gap:8px}
-.pollchip{flex:1;border:0;border-radius:14px;background:#f6f5fa;text-align:left;padding:10px 12px;cursor:pointer}
-.pollchip b{display:block;color:#1f1b2e}
-.pollchip small{color:#8a85a0}
+.piece{position:relative}
+.piece.chipmedia{width:96px;height:96px;flex:none}
+.piece.chipmedia>button{position:absolute;top:4px;right:4px}
+.piece.chipmedia img{width:96px;height:96px;object-fit:contain;border-radius:12px;background:#f5f1ff}
+.piece.photo{width:100%}
+.piece.photo img{width:100%;height:auto;max-height:220px;object-fit:cover;border-radius:12px;background:#f5f1ff}
+.piece>button,.pollrow>button{border:0;width:22px;height:22px;border-radius:50%;background:#fff;color:#8a85a0;cursor:pointer}
+.piece.photo>button,.piece.vidprev>button,.piece.audprev>button{position:absolute;top:6px;right:6px}
+.pollrow{position:relative;display:inline-flex;max-width:100%}
+.pollchip{display:inline-flex;align-items:center;gap:10px;max-width:280px;border:0;border-radius:18px;background:#fff;text-align:left;padding:8px 36px 8px 8px;cursor:pointer;box-shadow:var(--sh2),0 0 0 1px #e8e4f4;position:relative}
+.pollchip i{width:44px;height:44px;border-radius:13px;background:#f6f3ff;color:#6644e0;display:grid;place-items:center;flex:none}
+.pollchip b{display:block;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1f1b2e}
+.pollchip small{display:block;color:#8a85a0;font-weight:500}
+.pollrow>button[data-rmpoll]{position:absolute;top:50%;right:8px;transform:translateY(-50%)}
+.vidprev,.audprev{position:relative;width:100%}
+.vidprev video{display:block;width:100%;max-height:220px;border-radius:12px;background:#000}
+.audprev audio{display:block;width:100%}
 .filechip{border-radius:14px;background:#f6f5fa;padding:8px 36px 8px 12px}
 .filechip b{display:block}
 .filechip small{color:#8a85a0}
-.stkbar{display:flex;justify-content:flex-end;margin-bottom:8px}
-.stkbar button{border:0;background:transparent;color:#6644e0;font-weight:700;cursor:pointer}
-.sg button{position:relative}
-.sg .xstk,.sg .pstk{position:absolute;top:2px;width:18px;height:18px;border-radius:50%;background:#fff;font-size:12px;line-height:18px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.15)}
-.sg .xstk{right:2px;color:#9d174d}
-.sg .pstk{left:2px;color:#4600f3}
+.sg .stkplus{width:100%;height:72px;border:1px dashed #d4c8fc;border-radius:16px;background:#fbf7fd;color:#4600f3;cursor:pointer;display:grid;place-items:center;box-shadow:none}
+#trima{display:block;width:100%;margin:4px 0 14px}
+#trimf input[type=range]{width:100%;margin:0 0 12px}
+.sg .xstk{position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;background:#fff;color:#9d174d;font-size:12px;line-height:18px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.15)}
 .prow{display:flex;align-items:center;gap:8px}
 .pn{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:#ece6ff;color:#4f33b8;font-size:11px;font-weight:800;flex:none}
 .prow .f2{flex:1}
@@ -193,6 +206,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .pc>button{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;font-size:16px;line-height:1}
 .pc>button:hover{background:#fff1f1;color:var(--red)}
 .bar{display:flex;align-items:flex-end;gap:10px}
+.bar.recording .slot{display:none}
+.bar.recording .recbar{display:flex;flex:1;min-width:0}
 .rb{position:relative;width:44px;height:44px;flex:none;border:0;border-radius:50%;background:#fff;color:var(--p600);cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:var(--sh2)}
 .rb:hover{background:var(--p50);transform:translateY(-1px)}
 .rb.on{background:var(--p50);box-shadow:0 0 0 1.5px var(--p500)}
@@ -271,7 +286,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .rcomp.recording .rrec{display:flex}
 .rcomp.recording .rhide{display:none}
 .rbar .sb{margin-left:4px}
-.sg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:3px;max-height:216px;overflow-y:auto}
+.sg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:3px;max-height:280px;overflow-y:auto}
+.sg button{position:relative}
 .sg button{height:72px;border-radius:16px;background:#fff;box-shadow:var(--sh2);display:grid;place-items:center}
 .sg img{width:52px;height:52px;object-fit:contain;pointer-events:none}
 .gq{width:100%;height:40px;border:1.5px solid transparent;background:var(--field);border-radius:999px;padding:0 16px;font-size:13px;outline:0;margin-bottom:10px}
@@ -477,7 +493,19 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="fo"><button type="button" class="btn ghost" id="pollc">Cancelar</button><button type="submit" class="btn main">Adicionar enquete</button></div>
   </form>
 </div>
-<script src="/emoji-library.js?v=21"></script>
-<script src="/feedbacks.js?v=21"></script>
+<div class="ov" id="trimov" aria-hidden="true">
+  <form class="modal" id="trimf" autocomplete="off">
+    <div class="mhd"><h2>Cortar áudio</h2><button type="button" class="x" id="trimx" aria-label="Fechar">×</button></div>
+    <audio id="trima" controls preload="metadata"></audio>
+    <span class="lbl">Começa</span>
+    <input type="range" id="trimStart" min="0" max="1" step="0.1" value="0">
+    <span class="lbl">Termina</span>
+    <input type="range" id="trimEnd" min="0" max="1" step="0.1" value="1">
+    <p class="bbst" id="trimLen">0:00</p>
+    <div class="fo"><button type="button" class="btn ghost" id="trimc">Cancelar</button><button type="submit" class="btn main">Usar trecho</button></div>
+  </form>
+</div>
+<script src="/emoji-library.js?v=23"></script>
+<script src="/feedbacks.js?v=23"></script>
 </body>
 </html>
