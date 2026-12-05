@@ -127,7 +127,7 @@ export function SidebarBrand({
         collapsed && 'justify-center px-0',
       )}
     >
-      <img src="/marca-unica.png" alt="" className="h-8 w-8 shrink-0 rounded-[6px] object-cover shadow-sm" />
+      <img src="/marca-unica.png" alt="" className={cn('shrink-0 object-contain', collapsed ? 'h-7 w-11' : 'h-8 w-8 rounded-[10px] bg-[var(--unica-rail)] p-1')} />
       {collapsed ? <span className="sr-only">{label}</span> : (
         <span className="ml-3 flex min-w-0 overflow-hidden">
           <span className="unica-display truncate text-[14px] leading-none text-[var(--ds-ink)]">
@@ -169,9 +169,9 @@ export function SidebarNav({
   return (
     <div className={cn('flex h-full w-full flex-col bg-transparent p-3 font-sans', className)}>
       {header}
-      <div className="mt-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="mt-1 flex min-h-0 flex-1 flex-col overflow-y-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {groups.map((group) => (
-          <div key={group.heading ?? group.items[0]?.id} className="flex flex-col gap-0.5">
+          <div key={group.heading ?? group.items[0]?.id} className={cn('flex flex-col', collapsed ? 'min-h-0 flex-1 justify-between gap-1' : 'gap-1')}>
             {group.heading && !collapsed ? (
               <span className="mb-1.5 px-2.5 text-[11px] font-medium tracking-[0.04em] text-[var(--ds-muted)]">
                 {group.heading}

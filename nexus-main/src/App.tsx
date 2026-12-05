@@ -21,6 +21,7 @@ import { ResourcesPage } from './pages/ResourcesPage';
 import { HelpDeskPage } from './pages/HelpDeskPage';
 import { TimeOffPage } from './pages/TimeOffPage';
 import { FeedbacksPage } from './pages/FeedbacksPage';
+import { FeedbacksChatPage } from './pages/FeedbacksChatPage';
 import { LoginPage } from './pages/LoginPage';
 import { PostPage } from './pages/PostPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -105,6 +106,7 @@ const AppRoutes: FC = () => {
           <SettingsPage />
         }
       />
+      <Route path="/feedbacks" element={<FeedbacksChatPage />} />
       <Route path="/sugestoes" element={<FeedbacksPage />} />
       <Route path="/gestao/feedbacks" element={<Navigate to="/sugestoes" replace />} />
       <Route path="/gestao/configuracoes" element={<Navigate to="/configuracoes" replace />} />

@@ -4,11 +4,12 @@ import {
   Award,
   CalendarDays,
   FileText,
-  ListChecks,
   Home,
+  ListChecks,
   LogOut,
   Megaphone,
   MessageSquare,
+  MessagesSquare,
   Settings,
   Users,
   X,
@@ -23,25 +24,15 @@ import { logout } from '@/lib/session';
 
 const GROUPS: NavGroupData[] = [
   {
-    heading: 'Social',
     items: [
       { id: 'mural', title: 'Mural', icon: Home, href: '/' },
       { id: 'jornal', title: 'Jornal', icon: Megaphone, href: '/announcements' },
       { id: 'reconhecimento', title: 'Reconhecimento', icon: Award, href: '/kudos' },
-    ],
-  },
-  {
-    heading: 'Trabalho',
-    items: [
+      { id: 'feedbacks', title: 'Feedbacks', icon: MessagesSquare, href: '/feedbacks' },
       { id: 'atividades', title: 'Atividades', icon: ListChecks, href: '/projects' },
       { id: 'documentos', title: 'Documentos', icon: FileText, href: '/resources' },
-      { id: 'calendarios', title: 'Calendários', icon: CalendarDays, href: '/calendar' },
+      { id: 'calendario', title: 'Calendário', icon: CalendarDays, href: '/calendar' },
       { id: 'sugestoes', title: 'Sugestões', icon: MessageSquare, href: '/sugestoes' },
-    ],
-  },
-  {
-    heading: 'Gestão',
-    items: [
       { id: 'equipe', title: 'Equipe', icon: Users, href: '/employees' },
     ],
   },

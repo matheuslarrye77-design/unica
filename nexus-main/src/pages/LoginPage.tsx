@@ -28,7 +28,9 @@ export const LoginPage: FC = () => {
     <div className="flex min-h-svh items-center justify-center bg-transparent px-4">
       <form onSubmit={(event) => void submit(event)} className="unica-surface w-full max-w-sm p-8">
         <div className="mb-6 flex items-center gap-2">
-          <img src="/marca-unica.png" alt="" className="h-8 w-8 rounded-full object-cover" />
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[var(--unica-rail)]">
+            <img src="/marca-unica.png" alt="" className="h-5 w-7 object-contain" />
+          </span>
           <span className="unica-display text-lg">
             Única{' '}
             <span className="text-[var(--ds-purple)]">Conecta</span>

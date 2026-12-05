@@ -710,6 +710,179 @@ export function extraApi(): Connect.NextHandleFunction {
     return accountFrom(req);
   }
 
+  const feedbackFile = path.join(dir, 'feedbacks.json');
+
+  type ChatMedia = { kind: 'img' | 'vid' | 'aud'; url: string; dur?: number };
+  type ChatGif = { titulo: string; cores?: string };
+  type ChatReply = {
+    id: string;
+    authorId: string;
+    a: string;
+    time: string;
+    text: string;
+    media: ChatMedia[];
+    rx: Record<string, string[]>;
+    kids: ChatReply[];
+    sticker?: string;
+    gif?: ChatGif;
+    edited?: boolean;
+  };
+  type ChatMessage = {
+    id: number;
+    authorId: string;
+    a: string;
+    text: string;
+    media: ChatMedia[];
+    rx: Record<string, string[]>;
+    rep: ChatReply[];
+    edited?: boolean;
+  };
+  type ChatAnnouncement = { on: boolean; days: number[]; dates: string[]; msg: string };
+
+  function cleanRx(value: unknown) {
+    const out: Record<string, string[]> = {};
+    if (!value || typeof value !== 'object') return out;
+    for (const [emoji, names] of Object.entries(value as Record<string, unknown>).slice(0, 24)) {
+      const mark = [...emoji].slice(0, 8).join('');
+      if (!mark || !Array.isArray(names)) continue;
+      const list = [...new Set(names.filter((name): name is string => typeof name === 'string' && name.trim().length > 0 && name.length <= 80))].slice(0, 80);
+      if (list.length) out[mark] = list;
+    }
+    return out;
+  }
+
+  function cleanChatMedia(value: unknown): ChatMedia[] {
+    if (!Array.isArray(value)) return [];
+    return value.slice(0, 6).flatMap((item) => {
+      if (!item || typeof item !== 'object') return [];
+      const row = item as Record<string, unknown>;
+      const kind = row.kind === 'img' || row.kind === 'vid' || row.kind === 'aud' ? row.kind : null;
+      const url = String(row.url ?? '');
+      if (!kind || url.length < 12 || url.length > 1_800_000) return [];
+      if (!url.startsWith('data:image/') && !url.startsWith('data:video/') && !url.startsWith('data:audio/')) return [];
+      const dur = Number(row.dur);
+      return [{ kind, url, ...(Number.isFinite(dur) && dur > 0 ? { dur: Math.round(Math.min(dur, 3600)) } : {}) }];
+    });
+  }
+
+  function cleanGif(value: unknown): ChatGif | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    const row = value as Record<string, unknown>;
+    const titulo = clip(row.titulo, 40).trim();
+    if (!titulo) return undefined;
+    const cores = clip(row.cores, 48).trim();
+    return cores ? { titulo, cores } : { titulo };
+  }
+
+  function cleanReply(value: unknown, user: Account, fallbackId: string): ChatReply | null {
+    if (!value || typeof value !== 'object') return null;
+    const row = value as Record<string, unknown>;
+    const id = clip(row.id, 40).trim() || fallbackId;
+    const text = clip(row.text, 500);
+    const sticker = clip(row.sticker, 16).trim();
+    const gif = cleanGif(row.gif);
+    const media = cleanChatMedia(row.media);
+    const kids = Array.isArray(row.kids) ? row.kids.slice(0, 40).flatMap((kid, index) => {
+      const next = cleanReply(kid, user, `${id}.${index + 1}`);
+      return next ? [next] : [];
+    }) : [];
+    if (!text.trim() && !sticker && !gif && !media.length && !kids.length) return null;
+    return {
+      id,
+      authorId: clip(row.authorId, 80).trim() || user.id,
+      a: clip(row.a, 80).trim() || user.name,
+      time: clip(row.time, 8),
+      text,
+      media,
+      rx: cleanRx(row.rx),
+      kids,
+      ...(sticker ? { sticker } : {}),
+      ...(gif ? { gif } : {}),
+      ...(row.edited === true ? { edited: true } : {}),
+    };
+  }
+
+  function cleanMessage(value: unknown, user: Account, index: number): ChatMessage | null {
+    if (!value || typeof value !== 'object') return null;
+    const row = value as Record<string, unknown>;
+    const rawId = Number(row.id);
+    const id = Number.isInteger(rawId) && rawId > 0 && rawId < 1_000_000_000 ? rawId : index + 1;
+    const text = clip(row.text, 1500);
+    const media = cleanChatMedia(row.media);
+    const rep = Array.isArray(row.rep) ? row.rep.slice(0, 80).flatMap((item, replyIndex) => {
+      const next = cleanReply(item, user, `${id}.${replyIndex + 1}`);
+      return next ? [next] : [];
+    }) : [];
+    if (!text.trim() && !media.length && !rep.length) return null;
+    return {
+      id,
+      authorId: clip(row.authorId, 80).trim() || user.id,
+      a: clip(row.a, 80).trim() || user.name,
+      text,
+      media,
+      rx: cleanRx(row.rx),
+      rep,
+      ...(row.edited === true ? { edited: true } : {}),
+    };
+  }
+
+  function mergeReplyList(incoming: ChatReply[], stored: ChatReply[], user: Account): ChatReply[] {
+    const previous = new Map(stored.map((item) => [item.id, item]));
+    const seen = new Set<string>();
+    const merged: ChatReply[] = incoming.map((item): ChatReply => {
+      seen.add(item.id);
+      const old = previous.get(item.id);
+      if (!old) return { ...item, authorId: user.id, a: user.name };
+      if (old.authorId !== user.id) return { ...old, rx: item.rx, kids: mergeReplyList(item.kids, old.kids, user) };
+      return { ...item, authorId: old.authorId, a: old.a, kids: mergeReplyList(item.kids, old.kids, user) };
+    });
+    for (const item of stored) {
+      if (!seen.has(item.id) && item.authorId !== user.id) merged.push(item);
+    }
+    return merged.slice(0, 80);
+  }
+
+  function emptyAnnouncement(): ChatAnnouncement {
+    return { on: true, days: [new Date().getDay()], dates: [], msg: 'Quem enviar um feedback hoje ganha um bombom.' };
+  }
+
+  function cleanAnnouncement(value: unknown, fallback: ChatAnnouncement): ChatAnnouncement {
+    if (!value || typeof value !== 'object') return fallback;
+    const row = value as Record<string, unknown>;
+    const days = Array.isArray(row.days)
+      ? [...new Set(row.days.flatMap((day) => {
+        const number = Number(day);
+        return Number.isInteger(number) && number >= 0 && number <= 6 ? [number] : [];
+      }))]
+      : fallback.days;
+    const dates = Array.isArray(row.dates)
+      ? [...new Set(row.dates.filter((day): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)))].slice(0, 40)
+      : fallback.dates;
+    return {
+      on: typeof row.on === 'boolean' ? row.on : fallback.on,
+      days,
+      dates,
+      msg: clip(row.msg, 200).trim() || fallback.msg,
+    };
+  }
+
+  function loadFeedbackChat() {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(feedbackFile, 'utf8')) as { messages?: unknown; announcement?: unknown };
+      return {
+        messages: Array.isArray(parsed.messages) ? parsed.messages as ChatMessage[] : [],
+        announcement: parsed.announcement,
+      };
+    } catch {
+      return { messages: [] as ChatMessage[], announcement: null as unknown };
+    }
+  }
+
+  function saveFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement }) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(feedbackFile, JSON.stringify(store));
+  }
+
   return async (req, res, next) => {
     const incoming = String(req.url ?? '');
     if (incoming.includes('nested=')) {
@@ -731,8 +904,9 @@ export function extraApi(): Connect.NextHandleFunction {
     const stickerRoute = url === '/api/stickers' || url.startsWith('/api/stickers/');
     const goalsRoute = url === '/api/goals' || url.startsWith('/api/goals/');
     const journalRoute = url === '/api/journal' || url === '/api/journal/saved';
+    const feedbackChatRoute = url === '/api/feedbacks';
     const birthdayRoute = url === '/api/birthday-card' || url.startsWith('/api/birthday-card/');
-    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && !feedRoute && !uploadRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
+    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && !feedRoute && !uploadRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
       return next();
     }
     try {
@@ -776,7 +950,7 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
-      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute) ? muralUser(req) : accountFrom(req);
+      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute) ? muralUser(req) : accountFrom(req);
       if (goalsRoute) {
         if (!user) return send(res, 401, { error: 'unauthorized' });
         await handleGoals(req, res, user, dir, loadAuth().colleagues, teamRoster, send, readBody);
@@ -1427,6 +1601,44 @@ export function extraApi(): Connect.NextHandleFunction {
         auth.passwords = { ...(auth.passwords ?? {}), [email]: { salt, hash: hashPassword(password, salt), mustChange: body.forceChange !== false } };
         saveAuth(auth);
         send(res, 200, { ok: true, method: 'temp', password });
+        return;
+      }
+
+      if (req.method === 'GET' && url === '/api/feedbacks') {
+        const current = loadFeedbackChat();
+        send(res, 200, {
+          messages: current.messages,
+          announcement: cleanAnnouncement(current.announcement, emptyAnnouncement()),
+        });
+        return;
+      }
+
+      if (req.method === 'PUT' && url === '/api/feedbacks') {
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { messages?: unknown; announcement?: unknown };
+        const current = loadFeedbackChat();
+        const incoming = (Array.isArray(body.messages) ? body.messages : []).slice(0, 200).flatMap((item, index) => {
+          const message = cleanMessage(item, user, index);
+          return message ? [message] : [];
+        });
+        const previous = new Map(current.messages.map((item) => [item.id, item]));
+        const seen = new Set<number>();
+        const merged = incoming.map((item) => {
+          seen.add(item.id);
+          const old = previous.get(item.id);
+          if (!old) return { ...item, authorId: user.id, a: user.name };
+          if (old.authorId !== user.id) return { ...old, rx: item.rx, rep: mergeReplyList(item.rep, old.rep ?? [], user) };
+          return { ...item, authorId: old.authorId, a: old.a, rep: mergeReplyList(item.rep, old.rep ?? [], user) };
+        });
+        for (const item of current.messages) {
+          if (!seen.has(item.id) && item.authorId !== user.id) merged.push(item);
+        }
+        merged.sort((left, right) => left.id - right.id);
+        const next = {
+          messages: merged.slice(0, 200),
+          announcement: cleanAnnouncement(body.announcement, cleanAnnouncement(current.announcement, emptyAnnouncement())),
+        };
+        saveFeedbackChat(next);
+        send(res, 200, next);
         return;
       }
 
