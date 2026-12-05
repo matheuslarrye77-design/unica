@@ -5,10 +5,41 @@ import { createPortal } from 'react-dom';
 import { MURAL_FIGURINES } from '@/data/muralStickers';
 import { fitSticker } from '@/lib/cutout';
 import { forgetSticker, listStickers, prioritizeSticker, saveSticker, subscribeStickerLibrary, useSticker, type SavedSticker } from '@/lib/stickers';
+import { EMOJI_LIBRARY } from '@/data/emojiLibrary';
 import { GifPicker } from './GifPicker';
-import { EMOJI_GROUPS } from './mediaCatalog';
 
 type Panel = 'emoji' | 'sticker' | 'gif' | null;
+
+function fold(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+const EmojiLibrary: FC<{ query: string; onQuery: (value: string) => void; onEmoji: (emoji: string) => void }> = ({ query, onQuery, onEmoji }) => {
+  const needle = fold(query.trim());
+  const groups = EMOJI_LIBRARY.map((group) => ({
+    ...group,
+    items: needle ? group.items.filter((item) => item.s.includes(needle) || item.e.includes(query.trim())) : group.items,
+  })).filter((group) => group.items.length > 0);
+  return (
+    <div>
+      <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Buscar emoji" aria-label="Buscar emoji" className="mb-2 h-9 w-full rounded-xl border border-[#E6E8EF] px-3 text-[14px] text-[#1F1B2E] outline-none focus:border-[#C9B8FF]" />
+      <div className="max-h-64 overflow-y-auto">
+        {groups.length ? groups.map((group) => (
+          <div key={group.id}>
+            <p className="px-1 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#8B849E]">{group.label}</p>
+            <div className="grid grid-cols-8 gap-0.5">
+              {group.items.map((item) => (
+                <button key={`${group.id}-${item.e}`} type="button" title={item.n} aria-label={item.n} className="grid h-9 place-items-center rounded-lg text-[24px] leading-none hover:bg-[#F5F1FF]" onClick={() => onEmoji(item.e)}>
+                  <Emoji emoji={item.e} />
+                </button>
+              ))}
+            </div>
+          </div>
+        )) : <p className="px-1 py-6 text-center text-[13px] text-[#8B849E]">Nenhum emoji encontrado</p>}
+      </div>
+    </div>
+  );
+};
 
 export const ComposerExtras: FC<{
   onEmoji: (emoji: string) => void;
@@ -27,7 +58,7 @@ export const ComposerExtras: FC<{
     if (!controlled) setLocalPanel(next);
     onPanel?.(next);
   }
-  const emojis = [...new Set(EMOJI_GROUPS.flatMap((item) => item.items))];
+  const [emojiQuery, setEmojiQuery] = useState('');
   const [savedStickers, setSavedStickers] = useState<SavedSticker[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -115,11 +146,7 @@ export const ComposerExtras: FC<{
   const body = (
     <>
       {active === 'emoji' ? (
-        <div className="grid grid-cols-8 gap-0.5">
-          {emojis.map((emoji) => (
-            <button key={emoji} type="button" className="grid h-8 place-items-center rounded-lg hover:bg-[#F5F1FF]" onClick={() => onEmoji(emoji)}><Emoji emoji={emoji} className="h-5 w-5" /></button>
-          ))}
-        </div>
+        <EmojiLibrary query={emojiQuery} onQuery={setEmojiQuery} onEmoji={onEmoji} />
       ) : null}
       {active === 'sticker' ? (
         <>

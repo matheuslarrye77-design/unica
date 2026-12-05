@@ -206,10 +206,31 @@ function mediaHTML(media){
   return out.length?`<div class="media">${out.join('')}</div>`:'';
 }
 
-const QUICK=['👍','❤️','😍','👏','🔥','🎉','😂','🥰'];
-const EMO='😀😃😄😁😆😅😂🤣😊😇🙂😉😍🥰😘😋😎🤩🥳😏😌😴🤔🤗😮😢😭😤🥺😱👍👎🙌🙏💪👀✨💜💙💚💛🧡💯✅⭐🌟🏆🎁🚀🤝👋🤞✌️👌🎶☕🌈'.match(/\p{Extended_Pictographic}(\uFE0F)?/gu);
-$('quick').innerHTML=QUICK.map(e=>`<button type="button" data-e="${e}">${emojiImg(e)}</button>`).join('');
-$('eg').innerHTML=EMO.map(e=>`<button type="button" data-e="${e}">${emojiImg(e)}</button>`).join('');
+function foldEmoji(value){return value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()}
+function emojiHTML(query, attr){
+  const needle=foldEmoji(query.trim());
+  const lib=window.EMOJI_LIBRARY||[];
+  let html='';
+  for(const group of lib){
+    const items=needle?group.items.filter(item=>item.s.includes(needle)||item.e.includes(query.trim())):group.items;
+    if(!items.length) continue;
+    html+=`<p class="lb">${esc(group.label)}</p><div class="erow">${items.map(item=>`<button type="button" ${attr}="${item.e}" title="${esc(item.n)}" aria-label="${esc(item.n)}">${emojiImg(item.e)}</button>`).join('')}</div>`;
+  }
+  return html||`<p class="gn">Nenhum emoji encontrado</p>`;
+}
+function paintEmojiBox(box, attr){
+  const input=box.querySelector('.eq'), grid=box.querySelector('.eg');
+  if(!grid) return;
+  grid.innerHTML=emojiHTML(input?input.value:'', attr);
+  if(box.id==='pk') drawPk();
+}
+function bindEmojiBox(box, attr){
+  const input=box.querySelector('.eq');
+  paintEmojiBox(box, attr);
+  if(!input||input.dataset.bound) return;
+  input.dataset.bound='1';
+  input.addEventListener('input',()=>paintEmojiBox(box, attr));
+}
 const MAXCHIPS=10,showAll=new Set();
 function rxHTML(t,key){
   const ems=Object.keys(t.rx||{}).filter(e=>t.rx[e].length).sort((a,b)=>{
@@ -398,10 +419,11 @@ function addMsg(m){
 }
 
 let pkKey=null,pkBtn=null;
-function drawPk(){const t=find(pkKey); if(!t) return; document.querySelectorAll('#pk [data-e]').forEach(b=>b.classList.toggle('mine',((t.rx||{})[b.dataset.e]||[]).includes(ME)))}
+bindEmojiBox($('pk'),'data-e');
+function drawPk(){const t=pkKey&&find(pkKey); if(!t) return; document.querySelectorAll('#pk [data-e]').forEach(b=>b.classList.toggle('mine',((t.rx||{})[b.dataset.e]||[]).includes(ME)))}
 function placePk(){
   if(!pkBtn||!document.body.contains(pkBtn))return;
-  const r=pkBtn.getBoundingClientRect(),w=312;
+  const r=pkBtn.getBoundingClientRect(),w=360;
   let left=Math.min(innerWidth-w-12,Math.max(12,r.left-8)),top=r.bottom+10;
   if(top+340>innerHeight)top=Math.max(12,r.top-348);
   $('pk').style.left=left+'px';$('pk').style.top=top+'px';
@@ -410,6 +432,7 @@ function openPk(btn,key){
   const was=$('pk').classList.contains('open')&&pkKey===key;
   closePk();if(was)return;
   pkKey=key;pkBtn=btn;btn.classList.add('on');drawPk();placePk();$('pk').classList.add('open');
+  const eq=$('eq'); if(eq) eq.focus();
 }
 function closePk(){$('pk').classList.remove('open');document.querySelectorAll('.add.on').forEach(b=>b.classList.remove('on'));pkKey=null;pkBtn=null}
 $('pk').onclick=e=>{
@@ -527,7 +550,7 @@ function bindStk(){
     }catch(_){toast('Não foi possível guardar a figurinha')}
   };
 }
-function emojiGrid(attr){return `<div class="eg">${EMO.map(emoji=>`<button type="button" ${attr}="${emoji}">${emojiImg(emoji)}</button>`).join('')}</div>`}
+function emojiGrid(){return `<input class="eq" placeholder="Buscar emoji" aria-label="Buscar emoji"><div class="eg"></div>`}
 let gifNote='';
 async function buscarGifs(q){
   gifNote='';
@@ -550,13 +573,14 @@ function placeFixed(el,btn,w){
 function closeRpk(){$('rpk').classList.remove('open');rpkM=null;rpkMode=null}
 async function drawRGifs(){const r=await buscarGifs($('rgq').value.trim());$('rgg')._r=r;$('rgg').innerHTML=gifButtons(r)}
 function fillRpk(mode){
-  $('rpk').innerHTML=mode==='e'?emojiGrid('data-ee')
+  $('rpk').innerHTML=mode==='e'?emojiGrid()
     :mode==='s'?figsHTML('data-ss')
     :`<input class="gq" id="rgq" placeholder="Buscar GIFs…" aria-label="Buscar GIFs"><div class="gg" id="rgg"></div>`;
 }
 function paintTools(mode){
   fillRpk(mode);
   if(mode==='g'){$('rpk').style.width='360px';drawRGifs();$('rgq').oninput=drawRGifs;$('rgq').focus()}
+  else if(mode==='e'){$('rpk').style.width='360px'; bindEmojiBox($('rpk'),'data-ee'); const eq=$('rpk').querySelector('.eq'); if(eq) eq.focus()}
   else{$('rpk').style.width=''; if(mode==='s') bindStk()}
 }
 function openRpk(btn,mode,m){
