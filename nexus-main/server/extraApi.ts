@@ -715,6 +715,12 @@ export function extraApi(): Connect.NextHandleFunction {
 
   type ChatMedia = { kind: 'img' | 'vid' | 'aud'; url: string; dur?: number };
   type ChatGif = { titulo: string; cores?: string; url?: string };
+  type ChatPoll = { q: string; options: { id: string; label: string; votes: string[] }[] };
+  type ChatBlock =
+    | { type: 'text'; text: string }
+    | { type: 'image'; url: string; display?: 'sticker' | 'gif' }
+    | { type: 'video' | 'audio' | 'document'; url: string; name: string; duration?: number }
+    | { type: 'poll' };
   type ChatReply = {
     id: string;
     authorId: string;
@@ -727,8 +733,12 @@ export function extraApi(): Connect.NextHandleFunction {
     sticker?: string;
     gif?: ChatGif;
     edited?: boolean;
+    blocks?: ChatBlock[];
+    poll?: ChatPoll;
+    pollMultiple?: boolean;
+    pollShowVoters?: boolean;
+    pollClosesAt?: string;
   };
-  type ChatPoll = { q: string; options: { id: string; label: string; votes: string[] }[] };
   type ChatMessage = {
     id: number;
     authorId: string;
@@ -741,6 +751,10 @@ export function extraApi(): Connect.NextHandleFunction {
     sticker?: string;
     gif?: ChatGif;
     poll?: ChatPoll;
+    blocks?: ChatBlock[];
+    pollMultiple?: boolean;
+    pollShowVoters?: boolean;
+    pollClosesAt?: string;
   };
   type ChatAnnouncement = { on: boolean; days: number[]; dates: string[]; msg: string };
 
@@ -787,19 +801,80 @@ export function extraApi(): Connect.NextHandleFunction {
     return cores ? { titulo, cores } : { titulo };
   }
 
+  function allowedMediaUrl(value: unknown) {
+    const url = String(value ?? '').trim();
+    if (/^\/figurinhas\/[a-z0-9-]+\.png$/.test(url)) return url;
+    if (/^\/api\/stickers\/stk-[a-f0-9]{16}$/.test(url)) return url;
+    if (/^\/api\/uploads\/up-[a-f0-9]{16}$/.test(url)) return url;
+    const gif = gifMediaUrl(url);
+    if (gif) return gif;
+    if ((url.startsWith('data:image/') || url.startsWith('data:video/') || url.startsWith('data:audio/') || url.startsWith('data:application/')) && url.length >= 12 && url.length <= 1_800_000) return url;
+    return '';
+  }
+
+  function cleanChatBlocks(value: unknown): ChatBlock[] {
+    if (!Array.isArray(value)) return [];
+    const blocks: ChatBlock[] = [];
+    for (const item of value.slice(0, 40)) {
+      if (!item || typeof item !== 'object') continue;
+      const row = item as Record<string, unknown>;
+      if (row.type === 'text') {
+        const text = clip(row.text, 1500);
+        if (text.trim() || text.includes('\n')) blocks.push({ type: 'text', text });
+      } else if (row.type === 'image') {
+        const url = allowedMediaUrl(row.url);
+        if (!url) continue;
+        const display = row.display === 'sticker' || row.display === 'gif' ? row.display : undefined;
+        blocks.push({ type: 'image', url, ...(display ? { display } : {}) });
+      } else if (row.type === 'video' || row.type === 'audio' || row.type === 'document') {
+        const url = allowedMediaUrl(row.url);
+        if (!url) continue;
+        const name = clip(row.name, 120).trim() || 'Arquivo';
+        const duration = Number(row.duration);
+        blocks.push({ type: row.type, url, name, ...(Number.isFinite(duration) && duration > 0 ? { duration: Math.round(Math.min(duration, 3600)) } : {}) });
+      } else if (row.type === 'poll' && !blocks.some((block) => block.type === 'poll')) {
+        blocks.push({ type: 'poll' });
+      }
+    }
+    return blocks;
+  }
+
+  function cleanFlags(row: Record<string, unknown>) {
+    const closes = clip(row.pollClosesAt, 40).trim();
+    const close = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(closes) ? closes.slice(0, 16) : '';
+    return {
+      ...(row.pollMultiple === true ? { pollMultiple: true as const } : {}),
+      ...(row.pollShowVoters === true ? { pollShowVoters: true as const } : {}),
+      ...(close ? { pollClosesAt: close } : {}),
+    };
+  }
+
+  function attachPoll<T extends ChatMessage | ChatReply>(base: T, source: { poll?: ChatPoll; pollMultiple?: boolean; pollShowVoters?: boolean; pollClosesAt?: string }): T {
+    const { poll: _poll, pollMultiple: _multiple, pollShowVoters: _show, pollClosesAt: _closes, ...rest } = base;
+    return {
+      ...(rest as T),
+      ...(source.poll ? { poll: source.poll } : {}),
+      ...(source.pollMultiple ? { pollMultiple: true } : {}),
+      ...(source.pollShowVoters ? { pollShowVoters: true } : {}),
+      ...(source.pollClosesAt ? { pollClosesAt: source.pollClosesAt } : {}),
+    };
+  }
+
   function cleanReply(value: unknown, user: Account, fallbackId: string): ChatReply | null {
     if (!value || typeof value !== 'object') return null;
     const row = value as Record<string, unknown>;
     const id = clip(row.id, 40).trim() || fallbackId;
-    const text = clip(row.text, 500);
+    const text = clip(row.text, 1500);
     const sticker = cleanSticker(row.sticker);
     const gif = cleanGif(row.gif);
     const media = cleanChatMedia(row.media);
+    const blocks = cleanChatBlocks(row.blocks);
+    const poll = cleanPoll(row.poll);
     const kids = Array.isArray(row.kids) ? row.kids.slice(0, 40).flatMap((kid, index) => {
       const next = cleanReply(kid, user, `${id}.${index + 1}`);
       return next ? [next] : [];
     }) : [];
-    if (!text.trim() && !sticker && !gif && !media.length && !kids.length) return null;
+    if (!text.trim() && !sticker && !gif && !media.length && !kids.length && !blocks.length && !poll) return null;
     return {
       id,
       authorId: clip(row.authorId, 80).trim() || user.id,
@@ -812,6 +887,8 @@ export function extraApi(): Connect.NextHandleFunction {
       ...(sticker ? { sticker } : {}),
       ...(gif ? { gif } : {}),
       ...(row.edited === true ? { edited: true } : {}),
+      ...(blocks.length ? { blocks } : {}),
+      ...(poll ? { poll, ...cleanFlags(row) } : {}),
     };
   }
 
@@ -824,7 +901,7 @@ export function extraApi(): Connect.NextHandleFunction {
       if (!item || typeof item !== 'object') return [];
       const option = item as Record<string, unknown>;
       const id = clip(option.id, 20).trim();
-      const label = clip(option.label, 40).trim();
+      const label = clip(option.label, 60).trim();
       if (!id || !label) return [];
       const votes = Array.isArray(option.votes)
         ? [...new Set(option.votes.filter((name): name is string => typeof name === 'string' && name.trim().length > 0 && name.length <= 80))].slice(0, 80)
@@ -835,7 +912,26 @@ export function extraApi(): Connect.NextHandleFunction {
     return { q, options };
   }
 
-  function mergePoll(incoming: ChatPoll | undefined, stored: ChatPoll | undefined, userName: string): ChatPoll | undefined {
+  function pollIsClosed(closesAt?: string) {
+    if (!closesAt) return false;
+    const time = Date.parse(closesAt);
+    return Number.isFinite(time) && time <= Date.now();
+  }
+
+  function mergePoll(incoming: ChatPoll | undefined, stored: ChatPoll | undefined, userName: string, owner: boolean): ChatPoll | undefined {
+    if (owner) {
+      if (!incoming) return undefined;
+      if (!stored) return incoming;
+      return {
+        q: incoming.q,
+        options: incoming.options.map((option) => {
+          const previous = stored.options.find((item) => item.id === option.id);
+          const others = (previous?.votes ?? []).filter((name) => name !== userName);
+          const mine = option.votes.includes(userName) ? [userName] : [];
+          return { ...option, votes: [...others, ...mine] };
+        }),
+      };
+    }
     if (!stored) return incoming;
     if (!incoming) return stored;
     return {
@@ -863,7 +959,8 @@ export function extraApi(): Connect.NextHandleFunction {
     const sticker = cleanSticker(row.sticker);
     const gif = cleanGif(row.gif);
     const poll = cleanPoll(row.poll);
-    if (!text.trim() && !media.length && !rep.length && !sticker && !gif && !poll) return null;
+    const blocks = cleanChatBlocks(row.blocks);
+    if (!text.trim() && !media.length && !rep.length && !sticker && !gif && !poll && !blocks.length) return null;
     return {
       id,
       authorId: clip(row.authorId, 80).trim() || user.id,
@@ -875,7 +972,8 @@ export function extraApi(): Connect.NextHandleFunction {
       ...(row.edited === true ? { edited: true } : {}),
       ...(sticker ? { sticker } : {}),
       ...(gif ? { gif } : {}),
-      ...(poll ? { poll } : {}),
+      ...(blocks.length ? { blocks } : {}),
+      ...(poll ? { poll, ...cleanFlags(row) } : {}),
     };
   }
 
@@ -887,7 +985,11 @@ export function extraApi(): Connect.NextHandleFunction {
       const old = previous.get(item.id);
       if (!old) return { ...item, authorId: user.id, a: user.name };
       if (old.authorId !== user.id) return { ...old, rx: item.rx, kids: mergeReplyList(item.kids, old.kids, user) };
-      return { ...item, authorId: old.authorId, a: old.a, kids: mergeReplyList(item.kids, old.kids, user) };
+      const poll = mergePoll(item.poll, old.poll, user.name, true);
+      return attachPoll(
+        { ...item, authorId: old.authorId, a: old.a, kids: mergeReplyList(item.kids, old.kids, user) },
+        { poll, pollMultiple: item.pollMultiple, pollShowVoters: item.pollShowVoters, pollClosesAt: item.pollClosesAt },
+      );
     });
     for (const item of stored) {
       if (!seen.has(item.id) && item.authorId !== user.id) merged.push(item);
@@ -1825,11 +1927,14 @@ export function extraApi(): Connect.NextHandleFunction {
           seen.add(item.id);
           const old = previous.get(item.id);
           if (!old) return { ...item, authorId: user.id, a: user.name };
-          const poll = mergePoll(item.poll, old.poll, user.name);
-          const next = old.authorId !== user.id
-            ? { ...old, rx: item.rx, rep: mergeReplyList(item.rep, old.rep ?? [], user) }
-            : { ...item, authorId: old.authorId, a: old.a, rep: mergeReplyList(item.rep, old.rep ?? [], user) };
-          return poll ? { ...next, poll } : next;
+          const owner = old.authorId === user.id;
+          const closed = !owner && pollIsClosed(old.pollClosesAt);
+          const poll = closed ? old.poll : mergePoll(item.poll, old.poll, user.name, owner);
+          const flags = owner ? item : old;
+          const next = owner
+            ? { ...item, authorId: old.authorId, a: old.a, rep: mergeReplyList(item.rep, old.rep ?? [], user) }
+            : { ...old, rx: item.rx, rep: mergeReplyList(item.rep, old.rep ?? [], user) };
+          return attachPoll(next, { poll, pollMultiple: flags.pollMultiple, pollShowVoters: flags.pollShowVoters, pollClosesAt: flags.pollClosesAt });
         });
         for (const item of current.messages) {
           if (!seen.has(item.id) && item.authorId !== user.id) merged.push(item);
