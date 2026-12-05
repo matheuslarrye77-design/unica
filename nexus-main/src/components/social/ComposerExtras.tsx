@@ -1,5 +1,5 @@
 import { Emoji } from '@/components/Emoji';
-import { Apple, ArrowUp, Car, Clock, Flag, Heart, ImagePlay, Lightbulb, PawPrint, Plus, Smile, Sticker, Trophy, User, X } from 'lucide-react';
+import { Apple, ArrowUp, Car, Clock, Flag, Hash, Heart, ImagePlay, Lightbulb, PawPrint, Plus, Smile, Sticker, Trophy, User, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { MURAL_FIGURINES } from '@/data/muralStickers';
@@ -14,17 +14,19 @@ function fold(value: string) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-const EMOJI_ORDER = ['smileys_emotion', 'people_body', 'animals_nature', 'food_drink', 'activities', 'travel_places', 'objects', 'symbols', 'flags'];
+const EMOJI_ORDER = ['smileys_emotion', 'hearts', 'people_body', 'animals_nature', 'food_drink', 'activities', 'travel_places', 'objects', 'symbols', 'flags'];
+const HEART_EMOJI = ['❤️', '🧡', '💛', '💚', '💙', '🩵', '💜', '🖤', '🤍', '🤎', '🩷', '🩶', '💔', '❣️', '💕', '💞', '💓', '💗', '💖', '💘', '💝', '💟', '♥️', '💌', '❤️‍🔥', '❤️‍🩹', '🫶'];
 const CATEGORY_ICON = {
   recent: Clock,
   smileys_emotion: Smile,
+  hearts: Heart,
   people_body: User,
   animals_nature: PawPrint,
   food_drink: Apple,
   activities: Trophy,
   travel_places: Car,
   objects: Lightbulb,
-  symbols: Heart,
+  symbols: Hash,
   flags: Flag,
 } as const;
 
@@ -46,13 +48,15 @@ const EmojiLibrary: FC<{ query: string; onQuery: (value: string) => void; onEmoj
   const [category, setCategory] = useState('smileys_emotion');
   const [recent, setRecent] = useState<string[]>(() => readRecent());
   const needle = fold(query.trim());
-  const ordered = EMOJI_ORDER.map((id) => EMOJI_LIBRARY.find((group) => group.id === id)).filter((group): group is (typeof EMOJI_LIBRARY)[number] => !!group);
-  const tabs = recent.length ? [{ id: 'recent', label: 'Recentes' }, ...ordered] : ordered;
+  const named = new Map(EMOJI_LIBRARY.flatMap((group) => group.items.map((item) => [item.e, item])));
+  const hearts = { id: 'hearts', label: 'Corações', items: HEART_EMOJI.map((emoji) => named.get(emoji) ?? { e: emoji, n: 'coração', s: 'coracao heart' }) };
+  const ordered = EMOJI_ORDER.map((id) => (id === 'hearts' ? hearts : EMOJI_LIBRARY.find((group) => group.id === id))).filter((group): group is (typeof EMOJI_LIBRARY)[number] => !!group);
+  const tabs = [{ id: 'recent', label: 'Recentes' }, ...ordered];
   const active = ordered.find((group) => group.id === category) ?? ordered[0];
   const items = needle
     ? EMOJI_LIBRARY.flatMap((group) => group.items.filter((item) => item.s.includes(needle) || item.e.includes(query.trim())))
     : category === 'recent'
-      ? recent.map((emoji) => ({ e: emoji, n: emoji, s: '' }))
+      ? recent.map((emoji) => named.get(emoji) ?? { e: emoji, n: emoji, s: '' })
       : active?.items ?? [];
   return (
     <div className={fill ? 'flex h-full min-h-0 flex-col' : 'flex h-[340px] flex-col'}>
@@ -66,7 +70,7 @@ const EmojiLibrary: FC<{ query: string; onQuery: (value: string) => void; onEmoj
               </button>
             ))}
           </div>
-        ) : <p className="px-1 py-6 text-center text-[13px] text-[#8E8E93]">Nenhum emoji encontrado</p>}
+        ) : <p className="px-1 py-6 text-center text-[13px] text-[#8E8E93]">{category === 'recent' && !needle ? 'Nenhum emoji usado recentemente' : 'Nenhum emoji encontrado'}</p>}
       </div>
       {needle ? null : (
         <div className="mt-1 flex shrink-0 items-center justify-between border-t border-[#ECECF1] pt-1">

@@ -3,6 +3,6 @@ import { type FC } from 'react';
 
 export const FeedbacksChatPage: FC = () => (
   <PageFrame bleed>
-    <iframe title="Feedbacks" src="/feedbacks.html?v=16" className="block h-full w-full border-0 bg-white" />
+    <iframe title="Feedbacks" src="/feedbacks.html?v=17" className="block h-full w-full border-0 bg-white" />
   </PageFrame>
 );

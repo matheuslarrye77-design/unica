@@ -221,15 +221,17 @@ function mediaHTML(media){
 function foldEmoji(value){return value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()}
 const EMOJI_CATS=[
   ['smileys_emotion','Sorrisos','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M8.5 13.5a4 4 0 0 0 7 0"/><path d="M9 10h.01M15 10h.01" stroke-linecap="round"/></svg>'],
+  ['hearts','Corações','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 19s-6-3.6-6-8a3.4 3.4 0 0 1 6-2 3.4 3.4 0 0 1 6 2c0 4.4-6 8-6 8Z"/></svg>'],
   ['people_body','Pessoas','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3"/><path d="M6 19c1.2-3 3.2-4.5 6-4.5s4.8 1.5 6 4.5" stroke-linecap="round"/></svg>'],
   ['animals_nature','Animais','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.5" cy="8" r="2"/><circle cx="17.5" cy="8" r="2"/><circle cx="8" cy="15" r="2"/><circle cx="16" cy="15" r="2"/><circle cx="12" cy="11.5" r="3"/></svg>'],
   ['food_drink','Comida','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20c4-1 6-4.5 6-8-2 0-3.2-1.2-4-2.5C13.2 10.8 12 12 10 12c0 3.5 2 7 2 8Z"/><path d="M12 7c0-2 1-3.5 1-3.5" stroke-linecap="round"/></svg>'],
   ['activities','Atividades','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 20h8M12 16v4M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M7 6H5a3 3 0 0 0 3 3M17 6h2a3 3 0 0 1-3 3" stroke-linecap="round"/></svg>'],
   ['travel_places','Lugares','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16h16M6 16l1.5-5h9L18 16" stroke-linecap="round"/><circle cx="8" cy="17.5" r="1.5"/><circle cx="16" cy="17.5" r="1.5"/></svg>'],
   ['objects','Objetos','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M8 14a5 5 0 1 1 8 0c-.7.8-1 1.6-1 2.5H9c0-.9-.3-1.7-1-2.5Z" stroke-linecap="round"/></svg>'],
-  ['symbols','Símbolos','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 19s-6-3.6-6-8a3.4 3.4 0 0 1 6-2 3.4 3.4 0 0 1 6 2c0 4.4-6 8-6 8Z"/></svg>'],
+  ['symbols','Símbolos','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 9h14M5 15h14M9 4l-2 16M17 4l-2 16" stroke-linecap="round"/></svg>'],
   ['flags','Bandeiras','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 21V4M6 5h10l-2 3.5L16 12H6" stroke-linecap="round" stroke-linejoin="round"/></svg>'],
 ];
+const HEARTS=['❤️','🧡','💛','💚','💙','🩵','💜','🖤','🤍','🤎','🩷','🩶','💔','❣️','💕','💞','💓','💗','💖','💘','💝','💟','♥️','💌','❤️‍🔥','❤️‍🩹','🫶'];
 function recentEmoji(){
   try{const list=JSON.parse(localStorage.getItem('unica-emoji-recent')||'[]'); return Array.isArray(list)?list.filter(item=>typeof item==='string').slice(0,32):[]}catch(_){return []}
 }
@@ -238,9 +240,12 @@ function rememberEmoji(emoji){
   localStorage.setItem('unica-emoji-recent', JSON.stringify(next));
 }
 function catBar(){
-  const recent=recentEmoji();
-  const cats=recent.length?[['recent','Recentes','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2" stroke-linecap="round"/></svg>'],...EMOJI_CATS]:EMOJI_CATS;
-  return cats.map(([id,label,icon])=>`<button type="button" data-cat="${id}" aria-label="${esc(label)}">${icon}</button>`).join('');
+  const clock=['recent','Recentes','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2" stroke-linecap="round"/></svg>'];
+  return [clock,...EMOJI_CATS].map(([id,label,icon])=>`<button type="button" data-cat="${id}" aria-label="${esc(label)}">${icon}</button>`).join('');
+}
+function heartItems(){
+  const named=new Map((window.EMOJI_LIBRARY||[]).flatMap(group=>group.items.map(item=>[item.e,item])));
+  return HEARTS.map(emoji=>named.get(emoji)||{e:emoji,n:'coração'});
 }
 function emojiHTML(query, attr, cat){
   const needle=foldEmoji(query.trim());
@@ -248,8 +253,9 @@ function emojiHTML(query, attr, cat){
   let items=[];
   if(needle) items=lib.flatMap(group=>group.items.filter(item=>item.s.includes(needle)||item.e.includes(query.trim())));
   else if(cat==='recent') items=recentEmoji().map(emoji=>({e:emoji,n:emoji}));
+  else if(cat==='hearts') items=heartItems();
   else{const group=lib.find(item=>item.id===cat)||lib[0]; items=group?group.items:[]}
-  if(!items.length) return `<p class="gn">Nenhum emoji encontrado</p>`;
+  if(!items.length) return `<p class="gn">${cat==='recent'&&!needle?'Nenhum emoji usado recentemente':'Nenhum emoji encontrado'}</p>`;
   return `<div class="erow">${items.map(item=>`<button type="button" ${attr}="${item.e}" title="${esc(item.n)}" aria-label="${esc(item.n)}">${emojiImg(item.e)}</button>`).join('')}</div>`;
 }
 function paintEmojiBox(box, attr){
