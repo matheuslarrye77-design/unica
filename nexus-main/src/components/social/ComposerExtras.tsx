@@ -78,7 +78,7 @@ const EmojiLibrary: FC<{ query: string; onQuery: (value: string) => void; onEmoj
             const Icon = CATEGORY_ICON[tab.id as keyof typeof CATEGORY_ICON] ?? Smile;
             const on = tab.id === category;
             return (
-              <button key={tab.id} type="button" aria-label={tab.label} aria-pressed={on} className={`grid h-7 w-7 place-items-center rounded-full ${on ? 'bg-[#E8E8ED] text-[#1C1C1E]' : 'text-[#8E8E93] hover:bg-[#F2F2F4]'}`} onClick={() => { setCategory(tab.id); onQuery(''); }}>
+              <button key={tab.id} type="button" aria-label={tab.label} aria-pressed={on} className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${on ? 'bg-[#E8E8ED] text-[#1C1C1E]' : 'text-[#8E8E93] hover:bg-[#F2F2F4]'}`} onClick={() => { setCategory(tab.id); onQuery(''); }}>
                 <Icon className="h-[16px] w-[16px]" strokeWidth={1.8} />
               </button>
             );
@@ -113,7 +113,7 @@ export const ComposerExtras: FC<{
   const [editing, setEditing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [box, setBox] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number } | null>(null);
 
   useEffect(() => subscribeStickerLibrary(setSavedStickers), []);
 
@@ -154,7 +154,18 @@ export const ComposerExtras: FC<{
   function placeBox() {
     const rect = barRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setBox({ top: rect.top, left: Math.max(8, Math.min(rect.left, window.innerWidth - 368)), width: Math.min(360, window.innerWidth - 16) });
+    const width = Math.min(360, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const below = window.innerHeight - rect.bottom - 8;
+    const above = rect.top - 8;
+    const openAbove = below < 320 && above > below;
+    setBox({
+      top: openAbove ? undefined : rect.bottom + 8,
+      bottom: openAbove ? window.innerHeight - rect.top + 8 : undefined,
+      left,
+      width,
+      maxHeight: Math.min(360, Math.max(0, openAbove ? above : below)),
+    });
   }
 
   function toggle(next: 'emoji' | 'sticker' | 'gif') {
@@ -164,7 +175,8 @@ export const ComposerExtras: FC<{
 
   useEffect(() => {
     if (embedded || !panel) return;
-    function place() {
+    function place(event?: Event) {
+      if (event?.target instanceof Element && event.target.closest('[data-composer-menu]')) return;
       placeBox();
     }
     function outside(event: MouseEvent) {
@@ -175,26 +187,21 @@ export const ComposerExtras: FC<{
       if (document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-composer-tool], [data-comment-tool]')) document.activeElement.blur();
       setPanel(null);
     }
-    function close(event: Event) {
-      const target = event.target;
-      if (target instanceof Element && target.closest('[data-composer-menu]')) return;
-      setPanel(null);
-    }
     place();
     document.addEventListener('mousedown', outside);
     window.addEventListener('resize', place);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', place, true);
     return () => {
       document.removeEventListener('mousedown', outside);
       window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', place, true);
     };
   }, [embedded, panel]);
 
   const body = (
     <>
       {active === 'emoji' ? (
-        <EmojiLibrary query={emojiQuery} onQuery={setEmojiQuery} onEmoji={onEmoji} fill={embedded === 'emoji'} />
+        <EmojiLibrary query={emojiQuery} onQuery={setEmojiQuery} onEmoji={onEmoji} fill />
       ) : null}
       {active === 'sticker' ? (
         <>
@@ -249,7 +256,7 @@ export const ComposerExtras: FC<{
       </div>
       )}
       {panel && box ? createPortal(
-        <div data-composer-menu className={`fixed z-[80] overscroll-contain rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg ${panel === 'emoji' ? 'overflow-hidden' : 'max-h-72 overflow-y-auto'}`} style={{ top: Math.max(8, box.top - 8), left: box.left, width: box.width, transform: 'translateY(-100%)' }}>
+        <div data-composer-menu className={`fixed z-[80] flex flex-col overscroll-contain rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg ${panel === 'emoji' ? 'overflow-hidden' : 'overflow-y-auto'}`} style={{ top: box.top, bottom: box.bottom, left: box.left, width: box.width, maxHeight: box.maxHeight, height: panel === 'emoji' ? box.maxHeight : undefined }}>
           {body}
         </div>,
         document.body,

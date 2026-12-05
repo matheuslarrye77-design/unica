@@ -149,7 +149,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const [moodId, setMoodId] = useState<string | null>(seed?.moodId ?? null);
   const [menu, setMenu] = useState<'face' | 'lock' | 'add' | null>(null);
   const [faceTab, setFaceTab] = useState<'emoji' | 'mood' | 'gif' | 'sticker'>('emoji');
-  const [anchor, setAnchor] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number } | null>(null);
   const [audience, setAudience] = useState<'team' | 'management'>(seed?.audience ?? 'team');
   const [moodAudience, setMoodAudience] = useState<'team' | 'management' | 'self'>(seed?.moodAudience ?? 'team');
   const [shareMood, setShareMood] = useState(seed?.shareMood ?? true);
@@ -161,6 +161,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const videoRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const menuBtn = useRef<HTMLElement | null>(null);
   const videoTickets = useRef(new Set<string>());
 
   function insertPiece(block: DraftBlock) {
@@ -1096,19 +1097,46 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     return <div key="pecas" className="flex flex-col gap-1">{pieces}</div>;
   }
 
+  function placeMenu(next: 'face' | 'lock' | 'add', rect: DOMRect) {
+    const width = next === 'face' ? Math.min(360, window.innerWidth - 16) : next === 'lock' ? Math.min(250, window.innerWidth - 16) : Math.min(230, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const below = window.innerHeight - rect.bottom - 8;
+    const above = rect.top - 8;
+    const openAbove = below < 320 && above > below;
+    const maxHeight = Math.min(360, Math.max(0, openAbove ? above : below));
+    setAnchor({
+      top: openAbove ? undefined : rect.bottom + 8,
+      bottom: openAbove ? window.innerHeight - rect.top + 8 : undefined,
+      left,
+      width,
+      maxHeight,
+    });
+  }
   function toggleMenu(next: 'face' | 'lock' | 'add', event: MouseEvent<HTMLButtonElement>) {
     if (menu === next) {
       setMenu(null);
       return;
     }
-    const rect = event.currentTarget.getBoundingClientRect();
-    const width = next === 'face' ? Math.min(360, window.innerWidth - 16) : next === 'lock' ? Math.min(250, window.innerWidth - 16) : Math.min(230, window.innerWidth - 16);
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const top = rect.bottom + 8;
-    const maxHeight = Math.min(360, Math.max(160, window.innerHeight - top - 8));
-    setAnchor({ top, left, width, maxHeight });
+    menuBtn.current = event.currentTarget;
+    placeMenu(next, event.currentTarget.getBoundingClientRect());
     setMenu(next);
   }
+
+  useEffect(() => {
+    if (!menu) return;
+    function place(event?: Event) {
+      if (event?.target instanceof Element && event.target.closest('[data-composer-menu]')) return;
+      const node = menuBtn.current;
+      if (!node || !menu) return;
+      placeMenu(menu, node.getBoundingClientRect());
+    }
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [menu]);
 
   return (
     <form
@@ -1215,7 +1243,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         </div>
       </div>
       {menu && anchor ? createPortal(
-          <div data-composer-menu className={`composer-pop fixed z-[80] flex flex-col rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4] ${menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'}`} style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight, height: menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? anchor.maxHeight : undefined }}>
+          <div data-composer-menu className={`composer-pop fixed z-[80] flex flex-col rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4] ${menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'}`} style={{ top: anchor.top, bottom: anchor.bottom, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight, height: menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? anchor.maxHeight : undefined }}>
             {menu === 'face' ? (
               <div className={faceTab === 'gif' || faceTab === 'emoji' ? 'flex min-h-0 flex-1 flex-col' : undefined}>
                 <div role="tablist" aria-label="Conteúdo da publicação" className="mb-3 flex shrink-0 gap-1.5">

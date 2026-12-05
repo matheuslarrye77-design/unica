@@ -623,15 +623,27 @@ async function buscarGifs(q){
   return [];
 }
 function gifButtons(list){return list.length?list.map((gif,index)=>`<button type="button" class="hasimg" data-gg="${index}"><img src="${esc(gif.preview||gif.url)}" alt="${esc(gif.titulo)}"></button>`).join(''):`<p class="gn">${esc(gifNote||'Nenhum GIF encontrado')}</p>`}
-let rpkM=null,rpkMode=null,toolFor='reply';
+let rpkM=null,rpkMode=null,toolFor='reply',toolAnchor=null;
 function placeFixed(el,btn,w){
-  const r=btn.getBoundingClientRect(),h=el.offsetHeight;
-  let left=Math.min(innerWidth-w-12,Math.max(12,r.left-8)),top=r.bottom+10;
-  if(top+h>innerHeight-8)top=Math.max(12,r.top-h-10);
+  const r=btn.getBoundingClientRect();
+  const below=innerHeight-r.bottom-12, above=r.top-12;
+  el.style.width=w+'px';
+  el.style.maxHeight='380px';
+  const natural=el.offsetHeight||320;
+  const openAbove=below<320 && above>below;
+  const room=Math.max(140, Math.floor(openAbove?above:below));
+  const h=Math.min(natural, room, 380);
+  el.style.maxHeight=h+'px';
+  const left=Math.min(innerWidth-w-12,Math.max(12,r.left-8));
+  const top=openAbove?Math.max(8,r.top-h-10):r.bottom+10;
   el.style.left=left+'px';el.style.top=top+'px';
 }
+function repositionTools(){
+  if(!$('rpk').classList.contains('open')||!toolAnchor) return;
+  placeFixed($('rpk'),toolAnchor,parseInt($('rpk').style.width,10)||360);
+}
 function closeRpk(){$('rpk').classList.remove('open');rpkM=null;rpkMode=null}
-async function drawRGifs(){const r=await buscarGifs($('rgq').value.trim());$('rgg')._r=r;$('rgg').innerHTML=gifButtons(r)}
+async function drawRGifs(){const r=await buscarGifs($('rgq').value.trim());$('rgg')._r=r;$('rgg').innerHTML=gifButtons(r);repositionTools()}
 function fillRpk(mode){
   $('rpk').innerHTML=mode==='e'?emojiGrid()
     :mode==='s'?figsHTML('data-ss')
@@ -643,21 +655,27 @@ function paintTools(mode){
   else if(mode==='e'){$('rpk').style.width='360px'; bindEmojiBox($('rpk'),'data-ee'); const eq=$('rpk').querySelector('.eq'); if(eq) eq.focus()}
   else{$('rpk').style.width=''; if(mode==='s') bindStk()}
 }
+function showTools(btn,mode,width){
+  toolAnchor=btn;
+  paintTools(mode);
+  $('rpk').classList.add('open');
+  placeFixed($('rpk'),btn,width);
+}
 function openRpk(btn,mode,m){
   const was=$('rpk').classList.contains('open')&&rpkMode===mode&&rpkM===m.id&&toolFor==='reply';
   closeRpk();closePk();closeRmenu();if(was)return;
   toolFor='reply';rpkM=m.id;rpkMode=mode;
-  placeFixed($('rpk'),btn,312);$('rpk').classList.add('open');
-  if(mode==='s'){void refreshStickers().then(()=>paintTools(mode)); return}
-  paintTools(mode);
+  const width=mode==='s'?312:360;
+  if(mode==='s'){void refreshStickers().then(()=>showTools(btn,mode,width)); return}
+  showTools(btn,mode,width);
 }
 function openMainTools(mode){
   const was=$('rpk').classList.contains('open')&&rpkMode===mode&&toolFor==='main';
   closeRpk();closePk();closeRmenu();if(was)return;
   toolFor='main';rpkM='main';rpkMode=mode;
-  placeFixed($('rpk'),$('plus'),mode==='s'?312:360);$('rpk').classList.add('open');
-  if(mode==='s'){void refreshStickers().then(()=>paintTools(mode)); return}
-  paintTools(mode);
+  const width=mode==='s'?312:360;
+  if(mode==='s'){void refreshStickers().then(()=>showTools($('plus'),mode,width)); return}
+  showTools($('plus'),mode,width);
 }
 $('rpk').onclick=async e=>{
   const pin=e.target.closest('[data-pin]');
