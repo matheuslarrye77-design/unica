@@ -97,12 +97,14 @@ button{-webkit-tap-highlight-color:transparent}
 .pk{position:fixed;z-index:60;width:312px;background:#fff;border-radius:22px;padding:12px;box-shadow:var(--pop);opacity:0;visibility:hidden;transform:translateY(6px) scale(.97);transition:.16s}
 .pk.open{opacity:1;visibility:visible;transform:none}
 .pk .lb{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:2px 4px 6px}
-.eg,.quick{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
+.eg,.quick{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
 .eg{max-height:204px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--p200) transparent}
 .quick{padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
-.em{width:1.2em;height:1.2em;object-fit:contain;display:inline-block;vertical-align:-0.22em;pointer-events:none}
-.pk .em,.sg .em{width:22px;height:22px;vertical-align:middle}
-.chip .em{width:16px;height:16px;vertical-align:middle}
+.em{width:1.35em;height:1.35em;min-width:1.35em;object-fit:contain;flex:none;display:inline-block;vertical-align:-0.25em;pointer-events:none}
+.em.native{width:auto;min-width:0;font-size:1.15em;line-height:1}
+.pk .em,.eg .em,.quick .em{width:24px;height:24px;min-width:24px;vertical-align:middle}
+.chip .em{width:20px;height:20px;min-width:20px;vertical-align:middle}
+.pk button,.eg button,.quick button{display:grid;place-items:center;padding:0}
 .stki{width:112px;height:112px;object-fit:contain;display:block;margin-top:6px}
 .gifimg{width:min(260px,100%);max-height:180px;object-fit:cover;border-radius:14px;display:block;margin-top:6px}
 .flow{display:flex;flex-direction:column;gap:8px}
@@ -115,8 +117,10 @@ button{-webkit-tap-highlight-color:transparent}
 .flow .doc{display:inline-flex;align-items:center;gap:8px;border-radius:12px;border:1px solid #e8e4f4;padding:8px 12px;color:#1f1b2e;font-size:14px;font-weight:600;text-decoration:none}
 .editnote{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px;color:#4f33b8;font-size:13px;font-weight:700}
 .editnote button{border:0;background:transparent;color:#6b6682;font-weight:700;cursor:pointer}
-.pieces{display:flex;flex-direction:column;gap:8px;max-height:280px;overflow:auto;margin-bottom:8px}
+.pieces{display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto;margin-bottom:8px}
 .pieces:empty{display:none}
+.slot{flex:1;min-width:0}
+.slot .msgin{width:100%}
 .piece-text{width:100%}
 .piece{position:relative;display:flex;align-items:center;gap:8px}
 .piece.chipmedia img,.piece.photo img{width:72px;height:72px;object-fit:contain;border-radius:12px;background:#f5f1ff}
@@ -154,9 +158,9 @@ button{-webkit-tap-highlight-color:transparent}
 .faces i{display:grid;width:24px;height:24px;margin-left:-8px;place-items:center;border-radius:50%;border:2px solid #fff;font-size:8px;font-style:normal;font-weight:800;color:#4a4560}
 .faces i:first-child{margin-left:0}
 .faces i.more{background:#ece6ff;color:#4f33b8;font-size:10px}
-.pk button{border:0;background:transparent;border-radius:12px;font-size:21px;height:36px;cursor:pointer;transition:.12s}
-.quick button{font-size:23px;height:38px}
-.pk button:hover{background:var(--p50);transform:scale(1.2)}
+.pk button{border:0;background:transparent;border-radius:12px;cursor:pointer;transition:.12s}
+.eg button,.quick button{aspect-ratio:1;width:100%;height:auto}
+.pk button:hover{background:var(--p50)}
 .pk button.mine{background:var(--p100);box-shadow:inset 0 0 0 1.5px var(--p500)}
 .dock{position:sticky;bottom:0;padding:14px 88px 18px 12px;background:linear-gradient(to top,#fff 70%,rgba(255,255,255,0));z-index:20}
 .jump{position:absolute;right:8px;top:-34px;width:40px;height:40px;border:0;border-radius:50%;background:#fff;color:var(--p600);cursor:pointer;display:grid;place-items:center;box-shadow:var(--sh2),0 0 0 1px rgba(31,27,46,.04);opacity:0;visibility:hidden;transform:translateY(8px);transition:.2s}
@@ -186,7 +190,7 @@ button{-webkit-tap-highlight-color:transparent}
 .menu button{border:0;border-radius:999px;height:40px;padding:0 16px;display:flex;align-items:center;gap:12px;background:#fff;color:#4a4560;font-weight:600;font-size:13.5px;cursor:pointer;transition:.15s;box-shadow:var(--sh2);text-align:left}
 .menu button svg{color:var(--p500);flex:none}
 .menu button:hover{background:var(--p50);color:var(--p700);transform:translateX(2px)}
-.msgin{flex:1;min-width:0;min-height:44px;max-height:132px;resize:none;background:var(--field);border:1.5px solid transparent;border-radius:22px;padding:11px 18px;font-size:14.5px;line-height:1.5;outline:0;transition:border-color .15s,background .15s,box-shadow .15s;display:block}
+.msgin{box-sizing:border-box;flex:1;min-width:0;min-height:44px;max-height:132px;resize:none;background:var(--field);border:1.5px solid transparent;border-radius:22px;padding:10px 18px;font-size:14.5px;line-height:1.45;outline:0;transition:border-color .15s,background .15s,box-shadow .15s;display:block}
 .msgin::placeholder{color:#b4b0c6}
 .msgin:focus{border-color:var(--p400);background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
 .send{width:44px;height:44px;flex:none;margin-left:auto;border:0;border-radius:50%;background:var(--p600);color:#fff;cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:0 8px 18px -8px rgba(102,68,224,.8)}
@@ -255,10 +259,10 @@ button{-webkit-tap-highlight-color:transparent}
 .sg img{width:52px;height:52px;object-fit:contain;pointer-events:none}
 .gq{width:100%;height:40px;border:1.5px solid transparent;background:var(--field);border-radius:999px;padding:0 16px;font-size:13px;outline:0;margin-bottom:10px}
 .gq:focus{border-color:var(--p400);background:#fff}
-.gg{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:190px;overflow-y:auto;padding:3px}
-.gg button{height:92px;border-radius:14px;background:var(--g);color:#fff;font-weight:800;font-size:13px;padding:8px;overflow:hidden}
+.gg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;max-height:248px;overflow-y:auto;padding:3px}
+.gg button{aspect-ratio:1;height:auto;width:100%;border-radius:12px;background:#fbf7fd;padding:0;overflow:hidden}
 .gg button.hasimg{padding:0}
-.gg img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.gg img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;background:#fbf7fd}
 .gn{font-size:11.5px;color:var(--muted);padding:6px 4px}
 .rmenu{position:fixed;z-index:60;background:#fff;border-radius:18px;padding:6px;box-shadow:var(--pop);min-width:170px;display:none}
 .rmenu.open{display:block}
@@ -378,6 +382,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <button type="button" class="jump" id="jump" aria-label="Ir para as mensagens mais recentes"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
     <div class="comp" id="comp">
       <div class="editnote hide" id="editnote"><span id="editlabel">Editando mensagem</span><button type="button" id="editcancel">Cancelar</button></div>
+      <div class="editnote hide" id="replynote"><span id="replylabel">Respondendo</span><button type="button" id="replycancel">Cancelar</button></div>
       <div class="pieces" id="pieces"></div>
       <div class="pend" id="pend"></div>
       <div class="bar">
@@ -394,6 +399,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
             <button type="button" data-f="doc"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>Documento</button>
           </div>
         </div>
+        <div class="slot" id="slot"></div>
         <div class="recbar hide" id="recbar">
           <button type="button" class="trash" id="trash" aria-label="Descartar gravação"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
           <span class="dot"></span><span class="tm" id="tm">0:00</span><div class="wave" id="wave"></div><span class="rl">Gravando…</span>
@@ -453,6 +459,6 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="fo"><button type="button" class="btn ghost" id="pollc">Cancelar</button><button type="submit" class="btn main">Adicionar enquete</button></div>
   </form>
 </div>
-<script src="/feedbacks.js?v=7"></script>
+<script src="/feedbacks.js?v=12"></script>
 </body>
 </html>
