@@ -17,6 +17,7 @@ import { handleCelebrations } from './celebrations/api.mjs';
 import { gifMediaUrl, searchGifs } from './giphy.mjs';
 import { handleStickerRequest, stickerMediaUrl } from './stickers.mjs';
 import { dataDir } from './dataDir.mjs';
+import { commitDocument } from './durable.mjs';
 import { handleUpload } from './uploads.js';
 import { handleGoals } from './goalsApi.mjs';
 import { canSeeMood, canSeePost, cleanAudience, cleanMood, cleanMoodAudience } from './postPrivacy.mjs';
@@ -1005,22 +1006,67 @@ export function extraApi(): Connect.NextHandleFunction {
     ];
   }
 
+  function relabelReply(reply: ChatReply, id: string, used: Set<string>): ChatReply {
+    let next = id;
+    while (used.has(next)) next = `${next}x`;
+    used.add(next);
+    return {
+      ...reply,
+      id: next,
+      kids: (reply.kids ?? []).map((kid, index) => relabelReply(kid, `${next}.${index + 1}`, used)),
+    };
+  }
+
+  function placeExamples(messages: ChatMessage[]) {
+    const authors = new Set(messages.map((item) => item.authorId));
+    const missing = exampleMessages().filter((item) => !authors.has(item.authorId));
+    if (!missing.length) return messages;
+    let nextId = messages.reduce((max, item) => Math.max(max, item.id), 0);
+    const used = new Set<string>();
+    const collect = (list: ChatReply[] | undefined) => {
+      for (const reply of list ?? []) {
+        used.add(reply.id);
+        collect(reply.kids);
+      }
+    };
+    for (const message of messages) collect(message.rep);
+    const added = missing.map((message) => {
+      nextId += 1;
+      return {
+        ...message,
+        id: nextId,
+        rep: message.rep.map((reply, index) => relabelReply(reply, `ex${nextId}.${index + 1}`, used)),
+      };
+    });
+    return [...messages, ...added];
+  }
+
   function loadFeedbackChat() {
     try {
-      const parsed = JSON.parse(fs.readFileSync(feedbackFile, 'utf8')) as { messages?: unknown; announcement?: unknown; seeded?: unknown };
+      const parsed = JSON.parse(fs.readFileSync(feedbackFile, 'utf8')) as { messages?: unknown; announcement?: unknown; seeded?: unknown; examples?: unknown };
       return {
         messages: Array.isArray(parsed.messages) ? parsed.messages as ChatMessage[] : [],
         announcement: parsed.announcement,
         seeded: parsed.seeded === true,
+        examples: parsed.examples === true,
       };
     } catch {
-      return { messages: [] as ChatMessage[], announcement: null as unknown, seeded: false };
+      return { messages: [] as ChatMessage[], announcement: null as unknown, seeded: false, examples: false };
     }
   }
 
-  function saveFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean }) {
+  function saveFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean }) {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(feedbackFile, JSON.stringify({ ...store, seeded: store.seeded === true }));
+    fs.writeFileSync(feedbackFile, JSON.stringify({ ...store, seeded: store.seeded === true, examples: store.examples === true }));
+  }
+
+  async function keepFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean }) {
+    saveFeedbackChat(store);
+    try {
+      await commitDocument('feedbacks', { ...store, seeded: store.seeded === true, examples: store.examples === true });
+    } catch {
+      console.error('[unica] feedbacks write', 'failed');
+    }
   }
 
   return async (req, res, next) => {
@@ -1748,13 +1794,13 @@ export function extraApi(): Connect.NextHandleFunction {
         const current = loadFeedbackChat();
         const announcement = cleanAnnouncement(current.announcement, emptyAnnouncement());
         let messages = current.messages;
-        let seeded = current.seeded;
-        if (!messages.length && !seeded) {
-          messages = exampleMessages();
-          seeded = true;
-          saveFeedbackChat({ messages, announcement, seeded });
+        let examples = current.examples;
+        if (!examples) {
+          messages = placeExamples(messages);
+          examples = true;
+          await keepFeedbackChat({ messages, announcement, seeded: true, examples });
         }
-        send(res, 200, { messages, announcement, seeded });
+        send(res, 200, { messages, announcement, seeded: true, examples });
         return;
       }
 
@@ -1784,9 +1830,10 @@ export function extraApi(): Connect.NextHandleFunction {
         const next = {
           messages: merged.slice(0, 200),
           announcement: cleanAnnouncement(body.announcement, cleanAnnouncement(current.announcement, emptyAnnouncement())),
-          seeded: current.seeded,
+          seeded: true,
+          examples: current.examples,
         };
-        saveFeedbackChat(next);
+        await keepFeedbackChat(next);
         send(res, 200, next);
         return;
       }

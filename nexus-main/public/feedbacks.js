@@ -76,6 +76,21 @@ function stripMsg(message){
   return out;
 }
 let pushTimer=0, pushing=false, due=false, serverSnap='', revision=0;
+const pendingIds=new Set(), droppedIds=new Set();
+const hold=id=>{const key=String(id); droppedIds.delete(key); pendingIds.add(key)};
+const dropId=id=>{const key=String(id); pendingIds.delete(key); droppedIds.add(key)};
+function walkReplies(list, visit){(list||[]).forEach(item=>{visit(item); walkReplies(item.kids, visit)})}
+function mergeReplyTree(local, remote){
+  const remoteList=(remote||[]).filter(item=>!droppedIds.has(String(item.id)));
+  const localList=local||[];
+  const remoteIds=new Set(remoteList.map(item=>String(item.id)));
+  const merged=remoteList.map(item=>{
+    const mine=localList.find(reply=>String(reply.id)===String(item.id));
+    return mine?{...item, kids:mergeReplyTree(mine.kids, item.kids)}:item;
+  });
+  localList.forEach(item=>{if(!remoteIds.has(String(item.id))&&pendingIds.has(String(item.id))) merged.push(item)});
+  return merged;
+}
 function schedulePush(){
   due=true;
   const rev=++revision;
@@ -95,9 +110,28 @@ async function push(rev){
   finally{pushing=false}
 }
 function applyServer(data, scroll){
-  const openIds=new Set(msgs.filter(message=>message.open).map(message=>message.id));
-  msgs=(data.messages||[]).map(hydrate);
-  msgs.forEach(message=>{if(openIds.has(message.id)) message.open=true});
+  const remote=data.messages||[];
+  const present=new Set();
+  remote.forEach(message=>{
+    present.add(String(message.id));
+    walkReplies(message.rep, item=>present.add(String(item.id)));
+  });
+  for(const id of [...pendingIds]) if(present.has(id)) pendingIds.delete(id);
+  for(const id of [...droppedIds]) if(!present.has(id)) droppedIds.delete(id);
+  const localById=new Map(msgs.map(message=>[message.id, message]));
+  const remoteIds=new Set(remote.map(message=>message.id));
+  const merged=[];
+  remote.forEach(message=>{
+    if(droppedIds.has(String(message.id))) return;
+    const local=localById.get(message.id);
+    const next=local?{...message, rep:mergeReplyTree(local.rep, message.rep)}:message;
+    const hydrated=hydrate(next);
+    if(local){hydrated.open=local.open; hydrated.replying=local.replying; hydrated.editing=local.editing}
+    merged.push(hydrated);
+  });
+  msgs.forEach(message=>{if(!remoteIds.has(message.id)&&pendingIds.has(String(message.id))) merged.push(message)});
+  merged.sort((left,right)=>left.id-right.id);
+  msgs=merged;
   nid=msgs.reduce((max,message)=>Math.max(max, Number(message.id)||0), 0)+1;
   drawAll(); updSaved();
   if(scroll) toBottom(false);
@@ -348,6 +382,7 @@ function sendReply(m,extra={}){
   if(!text&&!media.length&&!extra.sticker&&!extra.gif)return;
   cancelRec();
   const obj={id:'r'+nid++, authorId:MY_ID, a:ME, time:hhmm(), text, media, rx:{}, kids:[], ...extra}, ri=rd.ri;
+  hold(obj.id);
   if(ri!==undefined&&m.rep[ri])(m.rep[ri].kids=m.rep[ri].kids||[]).push(obj);else m.rep.push(obj);
   m.replying=false;m.open=true;rd={mid:null,files:[],aud:null};closeRpk();drawFoot(m);
   schedulePush();
@@ -403,17 +438,18 @@ $('rpk').onclick=e=>{
 
 function closeRmenu(){$('rmenu').classList.remove('open')}
 function delMsg(m){
-  const i=msgs.indexOf(m); if(i<0) return; msgs.splice(i,1);
+  const i=msgs.indexOf(m); if(i<0) return; dropId(m.id); walkReplies(m.rep, item=>dropId(item.id)); msgs.splice(i,1);
   const el=document.querySelector(`.msg[data-id="${m.id}"]`);
   if(el){el.style.transition='opacity .22s,transform .22s';el.style.opacity='0';el.style.transform='scale(.96)'}
   setTimeout(()=>{drawAll();updSaved()},220);
   schedulePush();
-  toast('Mensagem excluída',()=>{msgs.splice(i,0,m);drawAll();updSaved();schedulePush();$('toast').classList.remove('show')});
+  toast('Mensagem excluída',()=>{hold(m.id); walkReplies(m.rep, item=>hold(item.id)); msgs.splice(i,0,m);drawAll();updSaved();schedulePush();$('toast').classList.remove('show')});
 }
 function delReply(m,path){
   const arr=listOf(m,path),i=+path.split('.').pop(),r=arr.splice(i,1)[0];
+  if(r){dropId(r.id); walkReplies(r.kids, item=>dropId(item.id))}
   if(!m.rep.length)m.open=false;drawFoot(m); schedulePush();
-  toast('Resposta excluída',()=>{arr.splice(i,0,r);m.open=true;drawFoot(m);schedulePush();$('toast').classList.remove('show')});
+  toast('Resposta excluída',()=>{if(r){hold(r.id); walkReplies(r.kids, item=>hold(item.id))} arr.splice(i,0,r);m.open=true;drawFoot(m);schedulePush();$('toast').classList.remove('show')});
 }
 function openMenu(btn,items,t){
   closeRpk();closePk();closeRmenu();
@@ -583,6 +619,7 @@ function send(){
   const text=$('in').value.trim();
   if(!text&&!media.length) return;
   const m={id:nid++,mine:true,authorId:MY_ID,a:ME,text,media,rx:{},rep:[],open:false,replying:false};
+  hold(m.id);
   msgs.push(m);pend=[];pendAud=null;$('in').value='';grow();drawPend();
   if(viewSaved){viewSaved=false;updSaved();drawAll()}else addMsg(m);
   requestAnimationFrame(()=>toBottom(true));

@@ -187,6 +187,11 @@ async function writeDocument(id, payload) {
   return supabaseOk;
 }
 
+export async function commitDocument(id, payload) {
+  if (!blobToken() && supabaseConfigError()) return false;
+  return writeDocument(id, payload);
+}
+
 async function writeRaw(pathname, body, contentType) {
   const token = blobToken();
   const storeId = activeStoreId();
