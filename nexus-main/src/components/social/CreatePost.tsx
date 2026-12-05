@@ -1215,15 +1215,15 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         </div>
       </div>
       {menu && anchor ? createPortal(
-          <div data-composer-menu className={`composer-pop fixed z-[80] flex flex-col rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4] ${menu === 'face' && faceTab === 'gif' ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'}`} style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight, height: menu === 'face' && faceTab === 'gif' ? anchor.maxHeight : undefined }}>
+          <div data-composer-menu className={`composer-pop fixed z-[80] flex flex-col rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4] ${menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'}`} style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight, height: menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? anchor.maxHeight : undefined }}>
             {menu === 'face' ? (
-              <div className={faceTab === 'gif' ? 'flex min-h-0 flex-1 flex-col' : undefined}>
+              <div className={faceTab === 'gif' || faceTab === 'emoji' ? 'flex min-h-0 flex-1 flex-col' : undefined}>
                 <div role="tablist" aria-label="Conteúdo da publicação" className="mb-3 flex shrink-0 gap-1.5">
                   {([['emoji', 'Emojis'], ['mood', 'Humor'], ['gif', 'GIFs'], ['sticker', 'Figurinhas']] as const).map(([id, label]) => (
                     <button key={id} type="button" role="tab" aria-selected={faceTab === id} className={`composer-tab h-[34px] min-w-0 overflow-hidden rounded-full px-1.5 text-[12.5px] font-semibold whitespace-nowrap ${faceTab === id ? 'bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,.7)]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`} onClick={() => setFaceTab(id)}>{label}</button>
                   ))}
                 </div>
-                {faceTab === 'emoji' ? <ComposerExtras embedded="emoji" onEmoji={insertEmoji} /> : null}
+                {faceTab === 'emoji' ? <div className="min-h-0 flex-1"><ComposerExtras embedded="emoji" onEmoji={insertEmoji} /></div> : null}
                 {faceTab === 'gif' ? <div className="min-h-0 flex-1"><ComposerExtras embedded="gif" onEmoji={insertEmoji} onGif={(url) => { if (blocks.filter((block) => block.type === 'image').length < 10) placeImage(url, 'gif'); }} onPicked={() => setMenu(null)} /></div> : null}
                 {faceTab === 'sticker' ? <ComposerExtras embedded="sticker" onEmoji={insertEmoji} onSticker={(url) => { if (blocks.filter((block) => block.type === 'image').length < 10) placeImage(url, 'sticker'); }} onPicked={() => setMenu(null)} /> : null}
                 {faceTab === 'mood' ? (

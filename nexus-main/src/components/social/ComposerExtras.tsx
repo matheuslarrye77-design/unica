@@ -1,5 +1,5 @@
 import { Emoji } from '@/components/Emoji';
-import { ArrowUp, ImagePlay, Plus, Smile, Sticker, X } from 'lucide-react';
+import { Apple, ArrowUp, Car, Clock, Flag, Heart, ImagePlay, Lightbulb, PawPrint, Plus, Smile, Sticker, Trophy, User, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { MURAL_FIGURINES } from '@/data/muralStickers';
@@ -14,29 +14,73 @@ function fold(value: string) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-const EmojiLibrary: FC<{ query: string; onQuery: (value: string) => void; onEmoji: (emoji: string) => void }> = ({ query, onQuery, onEmoji }) => {
+const EMOJI_ORDER = ['smileys_emotion', 'people_body', 'animals_nature', 'food_drink', 'activities', 'travel_places', 'objects', 'symbols', 'flags'];
+const CATEGORY_ICON = {
+  recent: Clock,
+  smileys_emotion: Smile,
+  people_body: User,
+  animals_nature: PawPrint,
+  food_drink: Apple,
+  activities: Trophy,
+  travel_places: Car,
+  objects: Lightbulb,
+  symbols: Heart,
+  flags: Flag,
+} as const;
+
+function readRecent() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('unica-emoji-recent') || '[]') as unknown;
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string').slice(0, 32) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberEmoji(emoji: string) {
+  const next = [emoji, ...readRecent().filter((item) => item !== emoji)].slice(0, 32);
+  localStorage.setItem('unica-emoji-recent', JSON.stringify(next));
+}
+
+const EmojiLibrary: FC<{ query: string; onQuery: (value: string) => void; onEmoji: (emoji: string) => void; fill?: boolean }> = ({ query, onQuery, onEmoji, fill = false }) => {
+  const [category, setCategory] = useState('smileys_emotion');
+  const [recent, setRecent] = useState<string[]>(() => readRecent());
   const needle = fold(query.trim());
-  const groups = EMOJI_LIBRARY.map((group) => ({
-    ...group,
-    items: needle ? group.items.filter((item) => item.s.includes(needle) || item.e.includes(query.trim())) : group.items,
-  })).filter((group) => group.items.length > 0);
+  const ordered = EMOJI_ORDER.map((id) => EMOJI_LIBRARY.find((group) => group.id === id)).filter((group): group is (typeof EMOJI_LIBRARY)[number] => !!group);
+  const tabs = recent.length ? [{ id: 'recent', label: 'Recentes' }, ...ordered] : ordered;
+  const active = ordered.find((group) => group.id === category) ?? ordered[0];
+  const items = needle
+    ? EMOJI_LIBRARY.flatMap((group) => group.items.filter((item) => item.s.includes(needle) || item.e.includes(query.trim())))
+    : category === 'recent'
+      ? recent.map((emoji) => ({ e: emoji, n: emoji, s: '' }))
+      : active?.items ?? [];
   return (
-    <div>
-      <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Buscar emoji" aria-label="Buscar emoji" className="mb-2 h-9 w-full rounded-xl border border-[#E6E8EF] px-3 text-[14px] text-[#1F1B2E] outline-none focus:border-[#C9B8FF]" />
-      <div className="max-h-64 overflow-y-auto">
-        {groups.length ? groups.map((group) => (
-          <div key={group.id}>
-            <p className="px-1 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#8B849E]">{group.label}</p>
-            <div className="grid grid-cols-8 gap-0.5">
-              {group.items.map((item) => (
-                <button key={`${group.id}-${item.e}`} type="button" title={item.n} aria-label={item.n} className="grid h-9 place-items-center rounded-lg text-[24px] leading-none hover:bg-[#F5F1FF]" onClick={() => onEmoji(item.e)}>
-                  <Emoji emoji={item.e} />
-                </button>
-              ))}
-            </div>
+    <div className={fill ? 'flex h-full min-h-0 flex-col' : 'flex h-[340px] flex-col'}>
+      <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Buscar Emoji" aria-label="Buscar emoji" className="mb-2 h-9 w-full shrink-0 rounded-full bg-[#F2F2F4] px-4 text-[14px] text-[#1F1B2E] outline-none placeholder:text-[#8E8E93]" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {items.length ? (
+          <div className="grid grid-cols-8 gap-0.5">
+            {items.map((item) => (
+              <button key={`${category}-${item.e}`} type="button" title={item.n} aria-label={item.n} className="grid aspect-square place-items-center rounded-lg hover:bg-[#F2F2F4]" onClick={() => { rememberEmoji(item.e); setRecent(readRecent()); onEmoji(item.e); }}>
+                <Emoji emoji={item.e} className="h-8 w-8" />
+              </button>
+            ))}
           </div>
-        )) : <p className="px-1 py-6 text-center text-[13px] text-[#8B849E]">Nenhum emoji encontrado</p>}
+        ) : <p className="px-1 py-6 text-center text-[13px] text-[#8E8E93]">Nenhum emoji encontrado</p>}
       </div>
+      {needle ? null : (
+        <div className="mt-1 flex shrink-0 items-center justify-between border-t border-[#ECECF1] pt-1">
+          {tabs.map((tab) => {
+            const Icon = CATEGORY_ICON[tab.id as keyof typeof CATEGORY_ICON] ?? Smile;
+            const on = tab.id === category;
+            return (
+              <button key={tab.id} type="button" aria-label={tab.label} aria-pressed={on} className={`grid h-7 w-7 place-items-center rounded-full ${on ? 'bg-[#E8E8ED] text-[#1C1C1E]' : 'text-[#8E8E93] hover:bg-[#F2F2F4]'}`} onClick={() => { setCategory(tab.id); onQuery(''); }}>
+                <Icon className="h-[16px] w-[16px]" strokeWidth={1.8} />
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };
@@ -146,7 +190,7 @@ export const ComposerExtras: FC<{
   const body = (
     <>
       {active === 'emoji' ? (
-        <EmojiLibrary query={emojiQuery} onQuery={setEmojiQuery} onEmoji={onEmoji} />
+        <EmojiLibrary query={emojiQuery} onQuery={setEmojiQuery} onEmoji={onEmoji} fill={embedded === 'emoji'} />
       ) : null}
       {active === 'sticker' ? (
         <>
@@ -189,7 +233,7 @@ export const ComposerExtras: FC<{
     </>
   );
 
-  if (embedded) return <div className={embedded === 'gif' ? 'flex h-full min-h-0 flex-col' : 'min-w-0'}>{body}</div>;
+  if (embedded) return <div className={embedded === 'gif' || embedded === 'emoji' ? 'flex h-full min-h-0 flex-col' : 'min-w-0'}>{body}</div>;
 
   return (
     <div className="min-w-0" ref={barRef}>
@@ -201,7 +245,7 @@ export const ComposerExtras: FC<{
       </div>
       )}
       {panel && box ? createPortal(
-        <div data-composer-menu className="fixed z-[80] max-h-72 overflow-y-auto overscroll-contain rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg" style={{ top: Math.max(8, box.top - 8), left: box.left, width: box.width, transform: 'translateY(-100%)' }}>
+        <div data-composer-menu className={`fixed z-[80] overscroll-contain rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg ${panel === 'emoji' ? 'overflow-hidden' : 'max-h-72 overflow-y-auto'}`} style={{ top: Math.max(8, box.top - 8), left: box.left, width: box.width, transform: 'translateY(-100%)' }}>
           {body}
         </div>,
         document.body,

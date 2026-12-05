@@ -6,7 +6,19 @@ const colOf=n=>COL[[...String(n||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%COL.len
 const I=(p,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const P={play:'<path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/>',pause:'<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>',aud:'<path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/>',reply:'<path d="M5 4v7a3 3 0 0 0 3 3h11M15 10l4 4-4 4"/>',chev:'<path d="m6 9 6 6 6-6"/>',smile:'<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>',send:'<path d="M21 3 3 10l7 3 3 7z"/><path d="m10 13 11-10"/>'};
 const EMOJI_RE=/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*/gu;
-function emojiImg(emoji){return `<span class="em" role="img">${emoji}</span>`}
+function emojiSrc(emoji){
+  const code=[...emoji].map(ch=>(ch.codePointAt(0)||0).toString(16)).join('-');
+  return `https://cdn.jsdelivr.net/npm/emoji-datasource-apple@15.1.2/img/apple/64/${code}.png`;
+}
+function emojiFail(img){
+  const span=document.createElement('span');
+  span.className='em';
+  span.textContent=img.alt||'';
+  img.replaceWith(span);
+}
+function emojiImg(emoji){
+  return `<img class="em" src="${emojiSrc(emoji)}" alt="${esc(emoji)}" draggable="false" onerror="emojiFail(this)">`;
+}
 const FMT=t=>esc(t).replace(/(^|\s)(@[\p{L}\p{N}_]+)/gu,'$1<span class="mn">$2</span>').replace(EMOJI_RE,emoji=>emojiImg(emoji));
 const HEART='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>';
 const IC={clip:'<path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/>',stk:'<path d="M15 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h7l8-8V6a3 3 0 0 0-3-3zM13 21v-4a4 4 0 0 1 4-4h4M8.5 9h.01M13.5 9h.01M8 13.5a3 3 0 0 0 3 1"/>',gif:'<rect x="2.5" y="5" width="19" height="14" rx="3.5"/><path d="M9 10.5a2 2 0 1 0 0 3v-1.5H8M13 10v4M16 14v-4h3M16 12h2"/>',mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>',dots:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',mark:'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/>',trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'};
@@ -207,29 +219,70 @@ function mediaHTML(media){
 }
 
 function foldEmoji(value){return value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()}
-function emojiHTML(query, attr){
+const EMOJI_CATS=[
+  ['smileys_emotion','Sorrisos','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M8.5 13.5a4 4 0 0 0 7 0"/><path d="M9 10h.01M15 10h.01" stroke-linecap="round"/></svg>'],
+  ['people_body','Pessoas','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3"/><path d="M6 19c1.2-3 3.2-4.5 6-4.5s4.8 1.5 6 4.5" stroke-linecap="round"/></svg>'],
+  ['animals_nature','Animais','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.5" cy="8" r="2"/><circle cx="17.5" cy="8" r="2"/><circle cx="8" cy="15" r="2"/><circle cx="16" cy="15" r="2"/><circle cx="12" cy="11.5" r="3"/></svg>'],
+  ['food_drink','Comida','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20c4-1 6-4.5 6-8-2 0-3.2-1.2-4-2.5C13.2 10.8 12 12 10 12c0 3.5 2 7 2 8Z"/><path d="M12 7c0-2 1-3.5 1-3.5" stroke-linecap="round"/></svg>'],
+  ['activities','Atividades','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 20h8M12 16v4M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M7 6H5a3 3 0 0 0 3 3M17 6h2a3 3 0 0 1-3 3" stroke-linecap="round"/></svg>'],
+  ['travel_places','Lugares','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16h16M6 16l1.5-5h9L18 16" stroke-linecap="round"/><circle cx="8" cy="17.5" r="1.5"/><circle cx="16" cy="17.5" r="1.5"/></svg>'],
+  ['objects','Objetos','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M8 14a5 5 0 1 1 8 0c-.7.8-1 1.6-1 2.5H9c0-.9-.3-1.7-1-2.5Z" stroke-linecap="round"/></svg>'],
+  ['symbols','Símbolos','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 19s-6-3.6-6-8a3.4 3.4 0 0 1 6-2 3.4 3.4 0 0 1 6 2c0 4.4-6 8-6 8Z"/></svg>'],
+  ['flags','Bandeiras','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 21V4M6 5h10l-2 3.5L16 12H6" stroke-linecap="round" stroke-linejoin="round"/></svg>'],
+];
+function recentEmoji(){
+  try{const list=JSON.parse(localStorage.getItem('unica-emoji-recent')||'[]'); return Array.isArray(list)?list.filter(item=>typeof item==='string').slice(0,32):[]}catch(_){return []}
+}
+function rememberEmoji(emoji){
+  const next=[emoji,...recentEmoji().filter(item=>item!==emoji)].slice(0,32);
+  localStorage.setItem('unica-emoji-recent', JSON.stringify(next));
+}
+function catBar(){
+  const recent=recentEmoji();
+  const cats=recent.length?[['recent','Recentes','<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2" stroke-linecap="round"/></svg>'],...EMOJI_CATS]:EMOJI_CATS;
+  return cats.map(([id,label,icon])=>`<button type="button" data-cat="${id}" aria-label="${esc(label)}">${icon}</button>`).join('');
+}
+function emojiHTML(query, attr, cat){
   const needle=foldEmoji(query.trim());
   const lib=window.EMOJI_LIBRARY||[];
-  let html='';
-  for(const group of lib){
-    const items=needle?group.items.filter(item=>item.s.includes(needle)||item.e.includes(query.trim())):group.items;
-    if(!items.length) continue;
-    html+=`<p class="lb">${esc(group.label)}</p><div class="erow">${items.map(item=>`<button type="button" ${attr}="${item.e}" title="${esc(item.n)}" aria-label="${esc(item.n)}">${emojiImg(item.e)}</button>`).join('')}</div>`;
-  }
-  return html||`<p class="gn">Nenhum emoji encontrado</p>`;
+  let items=[];
+  if(needle) items=lib.flatMap(group=>group.items.filter(item=>item.s.includes(needle)||item.e.includes(query.trim())));
+  else if(cat==='recent') items=recentEmoji().map(emoji=>({e:emoji,n:emoji}));
+  else{const group=lib.find(item=>item.id===cat)||lib[0]; items=group?group.items:[]}
+  if(!items.length) return `<p class="gn">Nenhum emoji encontrado</p>`;
+  return `<div class="erow">${items.map(item=>`<button type="button" ${attr}="${item.e}" title="${esc(item.n)}" aria-label="${esc(item.n)}">${emojiImg(item.e)}</button>`).join('')}</div>`;
 }
 function paintEmojiBox(box, attr){
-  const input=box.querySelector('.eq'), grid=box.querySelector('.eg');
+  const input=box.querySelector('.eq'), grid=box.querySelector('.eg'), cats=box.querySelector('.ecats');
   if(!grid) return;
-  grid.innerHTML=emojiHTML(input?input.value:'', attr);
+  const query=input?input.value:'';
+  const cat=box.dataset.cat||'smileys_emotion';
+  grid.innerHTML=emojiHTML(query, attr, cat);
+  if(cats){
+    cats.hidden=!!query.trim();
+    cats.querySelectorAll('[data-cat]').forEach(btn=>btn.classList.toggle('on', btn.dataset.cat===cat));
+  }
   if(box.id==='pk') drawPk();
 }
 function bindEmojiBox(box, attr){
   const input=box.querySelector('.eq');
+  const cats=box.querySelector('.ecats');
+  if(cats && !cats.dataset.ready){cats.dataset.ready='1'; cats.innerHTML=catBar()}
   paintEmojiBox(box, attr);
-  if(!input||input.dataset.bound) return;
-  input.dataset.bound='1';
-  input.addEventListener('input',()=>paintEmojiBox(box, attr));
+  if(input && !input.dataset.bound){
+    input.dataset.bound='1';
+    input.addEventListener('input',()=>paintEmojiBox(box, attr));
+  }
+  if(cats && !cats.dataset.bound){
+    cats.dataset.bound='1';
+    cats.addEventListener('click',event=>{
+      const btn=event.target.closest('[data-cat]');
+      if(!btn) return;
+      box.dataset.cat=btn.dataset.cat;
+      if(input) input.value='';
+      paintEmojiBox(box, attr);
+    });
+  }
 }
 const MAXCHIPS=10,showAll=new Set();
 function rxHTML(t,key){
@@ -439,6 +492,7 @@ $('pk').onclick=e=>{
   const b=e.target.closest('[data-e]');if(!b||!pkKey)return;
   const key=pkKey,t=find(key),em=b.dataset.e;
   if(!t)return;
+  rememberEmoji(em);
   toggleReact(t,em);updateRx(key,t.rx[em]?em:null);drawPk();
   pkBtn=document.querySelector(`.rx[data-key="${key}"] [data-add]`);if(pkBtn)pkBtn.classList.add('on');
 };
@@ -550,7 +604,7 @@ function bindStk(){
     }catch(_){toast('Não foi possível guardar a figurinha')}
   };
 }
-function emojiGrid(){return `<input class="eq" placeholder="Buscar emoji" aria-label="Buscar emoji"><div class="eg"></div>`}
+function emojiGrid(){return `<input class="eq" placeholder="Buscar Emoji" aria-label="Buscar emoji"><div class="eg"></div><div class="ecats"></div>`}
 let gifNote='';
 async function buscarGifs(q){
   gifNote='';
@@ -616,13 +670,13 @@ $('rpk').onclick=async e=>{
   const ss=e.target.closest('[data-ss]');
   const gg=e.target.closest('[data-gg]');
   if(toolFor==='main'){
-    if(ee){insertEmoji(ee.dataset.ee); return}
+    if(ee){rememberEmoji(ee.dataset.ee); insertEmoji(ee.dataset.ee); return}
     if(ss){insertBlocks([{type:'image', url:ss.dataset.ss, display:'sticker'}]); const found=/^\/api\/stickers\/(stk-[a-f0-9]{16})$/.exec(ss.dataset.ss); if(found) void fetch('/api/stickers',{method:'POST', credentials:'include', headers:apiHeaders(), body:JSON.stringify({use:found[1]})}); closeRpk(); return}
     if(gg){const g=$('rgg')._r[+gg.dataset.gg]; if(!g||!g.url){toast('Não foi possível carregar esse GIF'); return} insertBlocks([{type:'image', url:g.url, display:'gif'}]); closeRpk()}
     return;
   }
   const m=byId(rpkM);if(!m)return;
-  if(ee){const i=document.querySelector(`.msg[data-id="${m.id}"] [data-rin]`);if(i){i.setRangeText(ee.dataset.ee,i.selectionStart,i.selectionEnd,'end');i.focus();updRSend()}return}
+  if(ee){rememberEmoji(ee.dataset.ee); const i=document.querySelector(`.msg[data-id="${m.id}"] [data-rin]`);if(i){i.setRangeText(ee.dataset.ee,i.selectionStart,i.selectionEnd,'end');i.focus();updRSend()}return}
   if(ss){closeRpk();sendReply(m,{sticker:ss.dataset.ss});return}
   if(gg){const g=$('rgg')._r[+gg.dataset.gg]; if(!g||!g.url){toast('Não foi possível carregar esse GIF'); return} closeRpk();sendReply(m,{gif:g})}
 };
