@@ -1079,7 +1079,6 @@ $('comp').addEventListener('input',e=>{
 $('comp').addEventListener('focusin',e=>{if(e.target.matches('textarea')) focusId=e.target.dataset.piece});
 $('comp').addEventListener('keydown',e=>{
   if(!e.target.matches('textarea')) return;
-  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault(); if(!$('send').disabled) send()}
   if(e.key==='Escape'&&editing){e.preventDefault(); resetPieces()}
   if(e.key==='Escape'&&replying){e.preventDefault(); clearReply()}
 });
