@@ -139,7 +139,15 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .piece-text:focus{background:transparent;border:0;box-shadow:none}
 .piece{position:relative}
 .piece.chipmedia{width:96px;height:96px;flex:none}
-.piece.chipmedia>button{position:absolute;top:4px;right:4px}
+.piece.chipmedia>button[data-rm]{position:absolute;top:4px;right:4px;z-index:6}
+.rim{position:absolute;z-index:4;border:0;background:transparent;cursor:text;padding:0}
+.rim.l{left:0;top:0;bottom:0;width:18px}
+.rim.r{right:0;top:24px;bottom:0;width:18px}
+.piece.carel::before,.piece.carer::after{content:'';position:absolute;top:50%;width:1.5px;height:22px;background:#1f1b2e;transform:translateY(-50%);z-index:6}
+.piece.carel::before{left:2px}
+.piece.carer::after{right:2px}
+.brk{width:100%}
+.caretgrab{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0}
 .piece.chipmedia img{width:96px;height:96px;object-fit:contain;border-radius:12px;background:#f5f1ff}
 .piece.photo{width:100%}
 .piece.photo img{width:100%;height:auto;max-height:220px;object-fit:cover;border-radius:12px;background:#f5f1ff}
@@ -418,6 +426,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
       <div class="editnote hide" id="editnote"><span id="editlabel">Editando mensagem</span><button type="button" id="editcancel">Cancelar</button></div>
       <div class="editnote hide" id="replynote"><span id="replylabel">Respondendo</span><button type="button" id="replycancel">Cancelar</button></div>
       <div class="pieces" id="pieces"></div>
+      <textarea id="caret" class="caretgrab" aria-label="Cursor da mídia"></textarea>
       <div class="pend" id="pend"></div>
       <div class="bar">
         <div class="tw">
@@ -505,7 +514,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="fo"><button type="button" class="btn ghost" id="trimc">Cancelar</button><button type="submit" class="btn main">Usar trecho</button></div>
   </form>
 </div>
-<script src="/emoji-library.js?v=23"></script>
-<script src="/feedbacks.js?v=23"></script>
+<script src="/emoji-library.js?v=24"></script>
+<script src="/feedbacks.js?v=24"></script>
 </body>
 </html>

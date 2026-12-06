@@ -880,15 +880,20 @@ addEventListener('keydown',e=>{
   if($('vw').classList.contains('open')&&vItems.length>1){if(e.key==='ArrowLeft')$('vp').click();if(e.key==='ArrowRight')$('vn').click()}
 });
 
-let pieceSeq=1, focusId='p0', editing=null;
+let pieceSeq=1, focusId='p0', editing=null, caret=null;
 let pieces=[{id:'p0', type:'text', text:''}];
 let pollCfg={q:'', options:[], multiple:false, showVoters:false, closes:''};
 const pieceId=()=>'p'+(pieceSeq++);
 function pieceField(id){return document.querySelector(`#comp [data-piece="${id}"]`)}
+function splitLead(text){
+  const lead=(String(text||'').match(/^\n*/)||[''])[0];
+  return {lead:lead.length, body:String(text||'').slice(lead.length)};
+}
 function readPieces(){
   document.querySelectorAll('#comp textarea[data-piece]').forEach(field=>{
     const piece=pieces.find(item=>item.id===field.dataset.piece);
-    if(piece&&piece.type==='text') piece.text=field.value;
+    if(!piece||piece.type!=='text') return;
+    piece.text='\n'.repeat(Number(field.dataset.lead)||0)+field.value;
   });
 }
 function pieceReady(){
@@ -904,9 +909,17 @@ function paintLine(field){
   const h=Math.min(Math.max(mirror?mirror.offsetHeight:44, 44), 160);
   box.style.height=h+'px';
 }
-function textPiece(piece, hint){
+function textPiece(piece, hint, lead){
   const shown=piece.text?FMT(piece.text):`<span class="ph">${esc(hint||'')}</span>`;
-  return `<div class="linebox"><div class="linemirror" aria-hidden="true">${shown}</div><textarea class="piece-text ghost" data-piece="${piece.id}" rows="1" maxlength="1500" placeholder="${esc(hint||'')}" aria-label="${replying?'Resposta':'Mensagem'}">${esc(piece.text)}</textarea></div>`;
+  return `<div class="linebox"><div class="linemirror" aria-hidden="true">${shown}</div><textarea class="piece-text ghost" data-piece="${piece.id}" data-lead="${lead||0}" rows="1" maxlength="1500" placeholder="${esc(hint||'')}" aria-label="${replying?'Resposta':'Mensagem'}">${esc(piece.text)}</textarea></div>`;
+}
+function breakGap(count){
+  const extra=Math.max(0, count-1);
+  return `<div class="brk" style="height:${14+extra*22}px"></div>`;
+}
+function inlineChip(piece){
+  const side=caret&&caret.id===piece.id?caret.rim:'';
+  return `<div class="piece chipmedia${side==='left'?' carel':''}${side==='right'?' carer':''}"><button type="button" class="rim l" data-rim="left" data-rimid="${piece.id}" aria-label="Antes"></button><button type="button" class="rim r" data-rim="right" data-rimid="${piece.id}" aria-label="Depois"></button><img src="${esc(piece.url)}" alt=""><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
 }
 function extraPiece(piece, hint){
   if(piece.type==='text') return textPiece(piece, hint);
@@ -914,38 +927,98 @@ function extraPiece(piece, hint){
     const n=(pollCfg.options||[]).length;
     return `<div class="pollrow"><button type="button" class="pollchip" data-editpoll><i>${I('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',18)}</i><span><b>${esc(pollCfg.q||'Enquete')}</b><small>Enquete · ${n} opções</small></span></button><button type="button" data-rmpoll aria-label="Remover enquete">×</button></div>`;
   }
-  if(piece.type==='image') return `<div class="piece ${piece.display?'chipmedia':'photo'}"><img src="${esc(piece.url)}" alt=""><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
+  if(piece.type==='image'&&piece.display) return inlineChip(piece);
+  if(piece.type==='image') return `<div class="piece photo"><img src="${esc(piece.url)}" alt=""><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
   if(piece.type==='video') return `<div class="piece vidprev"><video src="${esc(piece.url)}" controls preload="metadata" playsinline></video><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
   if(piece.type==='audio') return `<div class="piece audprev"><audio src="${esc(piece.url)}" controls preload="metadata"></audio><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
   return `<div class="piece filechip"><b>${esc(piece.name||'Arquivo')}</b><small>Arquivo</small><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
 }
-function pieceHTML(list){
-  let html='', row=[];
-  const flush=()=>{if(!row.length) return; html+=`<div class="irow">${row.map(piece=>extraPiece(piece,'')).join('')}</div>`; row=[]};
-  list.forEach(piece=>{
-    if(piece.type==='image'&&piece.display){row.push(piece); return}
-    if(piece.type==='text'&&!String(piece.text||'').trim()) return;
-    flush();
-    html+=extraPiece(piece,'');
+function tidyPieces(){
+  const next=[];
+  pieces.forEach(piece=>{
+    const prev=next[next.length-1];
+    if(piece.type==='text'&&prev?.type==='text'){
+      if(focusId===piece.id) focusId=prev.id;
+      prev.text+=piece.text;
+      return;
+    }
+    next.push(piece);
   });
-  flush();
-  return html;
+  if(!next.length||next[next.length-1].type!=='text') next.push({id:pieceId(), type:'text', text:''});
+  pieces=next;
+  if(!pieces.some(piece=>piece.id===focusId)) focusId=([...pieces].reverse().find(piece=>piece.type==='text')||pieces[0]).id;
 }
 function drawPieces(){
   const hint=replying?'Escreva uma resposta…':'Escreva uma mensagem…';
-  const tail=pieces.length&&pieces[pieces.length-1].type==='text'?pieces[pieces.length-1]:null;
-  const head=tail?pieces.slice(0,-1):pieces.slice();
-  $('pieces').innerHTML=pieceHTML(head);
-  $('slot').innerHTML=tail?textPiece(tail, hint):'';
-  document.querySelectorAll('#comp textarea').forEach(paintLine);
-  const field=pieceField(focusId);
-  if(field){field.focus(); const end=field.value.length; field.setSelectionRange(end,end)}
+  const lastText=[...pieces].reverse().find(piece=>piece.type==='text')||null;
+  let html='', row=[];
+  const flush=()=>{if(!row.length) return; html+=`<div class="irow">${row.join('')}</div>`; row=[]};
+  pieces.forEach((piece, index)=>{
+    const next=pieces[index+1];
+    if(piece.type==='image'&&piece.display){row.push(inlineChip(piece)); return}
+    if(piece.type==='text'){
+      const bare=!piece.text.replace(/\n/g,'');
+      if(bare&&!piece.text.includes('\n')&&row.length&&next&&next.type==='image'&&next.display) return;
+      if(piece===lastText){
+        flush();
+        const {lead}=splitLead(piece.text);
+        if(lead) html+=breakGap(lead);
+        return;
+      }
+      flush();
+      if(bare){if(piece.text.includes('\n')) html+=breakGap(piece.text.length); return}
+      const {lead, body}=splitLead(piece.text);
+      if(lead) html+=breakGap(lead);
+      if(body) html+=textPiece({...piece, text:body}, '', lead);
+      return;
+    }
+    flush();
+    html+=extraPiece(piece, '');
+  });
+  flush();
+  $('pieces').innerHTML=html;
+  if(lastText){
+    const {lead, body}=splitLead(lastText.text);
+    $('slot').innerHTML=textPiece({...lastText, text:body}, hint, lead);
+  }else $('slot').innerHTML='';
+  document.querySelectorAll('#comp textarea[data-piece]').forEach(paintLine);
+  if(caret){const box=$('caret'); if(box) box.focus()}
+  else{
+    const field=pieceField(focusId);
+    if(field){field.focus(); const end=field.value.length; field.setSelectionRange(end,end)}
+  }
   $('editnote').classList.toggle('hide',!editing);
   if(editing) $('editlabel').textContent=editing.path!==undefined?'Editando resposta':'Editando mensagem';
   $('replynote').classList.toggle('hide',!replying||!!editing);
   if(replying) $('replylabel').textContent='Respondendo '+replying.name;
   $('send').setAttribute('aria-label', editing?'Salvar':'Enviar');
   upd();
+}
+function focusCaret(id, rim){
+  caret={id, rim};
+  drawPieces();
+}
+function breakBefore(id){
+  readPieces();
+  const index=pieces.findIndex(piece=>piece.id===id);
+  if(index<0) return;
+  const previous=pieces[index-1];
+  if(previous?.type==='text'){previous.text+='\n'; focusId=previous.id}
+  else{const text={id:pieceId(), type:'text', text:'\n'}; pieces.splice(index, 0, text); focusId=text.id}
+  caret=null;
+  tidyPieces();
+  drawPieces();
+}
+function breakAfter(id){
+  readPieces();
+  const index=pieces.findIndex(piece=>piece.id===id);
+  if(index<0) return;
+  const following=pieces[index+1];
+  if(following?.type==='text'){following.text='\n'+following.text; focusId=following.id}
+  else{const text={id:pieceId(), type:'text', text:'\n'}; pieces.splice(index+1, 0, text); focusId=text.id}
+  caret=null;
+  tidyPieces();
+  drawPieces();
 }
 function focusedText(){
   return pieces.find(piece=>piece.id===focusId&&piece.type==='text')||[...pieces].reverse().find(piece=>piece.type==='text');
@@ -963,19 +1036,34 @@ function insertEmoji(emoji){
 }
 function insertBlocks(blocks){
   readPieces();
+  const made=blocks.map(block=>({...block, id:pieceId()}));
+  if(caret){
+    const index=pieces.findIndex(piece=>piece.id===caret.id);
+    const at=(caret.rim==='left'||caret.rim==='top')?index:index+1;
+    pieces.splice(Math.max(0, at), 0, ...made);
+    const after=pieces[Math.max(0, at)+made.length];
+    if(after?.type==='text') focusId=after.id;
+    else{const text={id:pieceId(), type:'text', text:''}; pieces.splice(Math.max(0, at)+made.length, 0, text); focusId=text.id}
+    caret=null;
+    drawPieces();
+    return;
+  }
   const host=focusedText();
   const field=host&&pieceField(host.id);
-  const at=field?field.selectionStart:(host?host.text.length:0);
-  if(host){
+  const index=host?pieces.indexOf(host):-1;
+  const at=field?(Number(field.dataset.lead)||0)+(field.selectionStart||0):(host?host.text.length:0);
+  if(host&&at===0){
+    pieces.splice(index, 0, ...made);
+    focusId=host.id;
+  }else if(host){
     const before=host.text.slice(0,at), after=host.text.slice(at);
     host.text=before;
     const next={id:pieceId(), type:'text', text:after};
-    const made=blocks.map(block=>({...block, id:pieceId()}));
-    pieces.splice(pieces.indexOf(host)+1, 0, ...made, next);
+    pieces.splice(index+1, 0, ...made, next);
     focusId=next.id;
   }else{
     const next={id:pieceId(), type:'text', text:''};
-    pieces.push(...blocks.map(block=>({...block, id:pieceId()})), next);
+    pieces.push(...made, next);
     focusId=next.id;
   }
   drawPieces();
@@ -1142,19 +1230,28 @@ $('comp').addEventListener('paste',e=>{if(!e.target.matches('textarea'))return; 
 $('comp').addEventListener('input',e=>{
   if(!e.target.matches('textarea')) return;
   const piece=pieces.find(item=>item.id===e.target.dataset.piece);
-  if(piece) piece.text=e.target.value;
+  if(piece) piece.text='\n'.repeat(Number(e.target.dataset.lead)||0)+e.target.value;
   paintLine(e.target);
   upd();
 });
-$('comp').addEventListener('focusin',e=>{if(e.target.matches('textarea')) focusId=e.target.dataset.piece});
+$('comp').addEventListener('focusin',e=>{
+  if(e.target.id==='caret') return;
+  if(e.target.matches('textarea[data-piece]')){caret=null; focusId=e.target.dataset.piece}
+});
 $('comp').addEventListener('keydown',e=>{
+  if(e.target.id==='caret'&&caret){
+    if(e.key==='Enter'){e.preventDefault(); if(caret.rim==='left'||caret.rim==='top') breakBefore(caret.id); else breakAfter(caret.id)}
+    return;
+  }
   if(!e.target.matches('textarea')) return;
   if(e.key==='Escape'&&editing){e.preventDefault(); resetPieces()}
   if(e.key==='Escape'&&replying){e.preventDefault(); clearReply()}
 });
 $('comp').onclick=e=>{
+  const rim=e.target.closest('[data-rim]');
+  if(rim){e.preventDefault(); focusCaret(rim.dataset.rimid, rim.dataset.rim); return}
   const remove=e.target.closest('[data-rm]');
-  if(remove){readPieces(); pieces=pieces.filter(piece=>piece.id!==remove.dataset.rm); if(!pieces.some(piece=>piece.type==='text')) pieces.push({id:pieceId(), type:'text', text:''}); focusId=([...pieces].reverse().find(piece=>piece.type==='text')||pieces[0]).id; drawPieces(); return}
+  if(remove){readPieces(); caret=null; pieces=pieces.filter(piece=>piece.id!==remove.dataset.rm); tidyPieces(); drawPieces(); return}
   if(e.target.closest('[data-rmpoll]')){readPieces(); pieces=pieces.filter(piece=>piece.type!=='poll'); pollCfg={q:'', options:[], multiple:false, showVoters:false, closes:''}; drawPieces(); return}
   if(e.target.closest('[data-editpoll]')) openPoll();
 };
