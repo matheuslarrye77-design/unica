@@ -153,7 +153,7 @@ function schedulePush(){
   due=true;
   const rev=++revision;
   clearTimeout(pushTimer);
-  pushTimer=setTimeout(()=>{due=false; void push(rev)}, 280);
+  pushTimer=setTimeout(()=>{void push(rev)}, 280);
 }
 let confirmedIds=new Set();
 let announceHold=0, announceTries=0;
@@ -179,7 +179,7 @@ async function push(rev){
     else if(announceHold>Date.now()&&sentMsg&&announceTries<2){announceTries+=1; announceHold=Date.now()+20000; schedulePush()}
     takeAnnouncement(data.announcement);
   }catch(_){toast('Não foi possível guardar')}
-  finally{pushing=false}
+  finally{pushing=false; if(rev===revision) due=false}
 }
 function applyServer(data, scroll){
   const remote=data.messages||[];
@@ -339,27 +339,38 @@ function rxHTML(t,key){
     return `<div class="rx rr" data-key="${key}">
       <button type="button" class="act like ${mineH?'on':''}" data-r="❤️" aria-label="Curtir" aria-pressed="${mineH}">${I(HEART,15)}<span>${h.length}</span></button>
       <button type="button" class="act" data-reply data-top="${key.split('.')[1]}" data-mention="${esc(t.a)}">${I(P.reply,15)}Responder</button>
-      ${others.map(e=>`<button type="button" class="chip sm ${t.rx[e].includes(ME)?'mine':''}" data-r="${e}" title="${esc(t.rx[e].join(', '))}">${emojiImg(e)}<b>${t.rx[e].length}</b></button>`).join('')}
+      ${others.map(e=>`<button type="button" class="chip sm ${t.rx[e].includes(ME)?'mine':''}" data-r="${encodeURIComponent(e)}" title="${esc(t.rx[e].join(', '))}">${emojiImg(e)}<b>${t.rx[e].length}</b></button>`).join('')}
       <button type="button" class="act ico ${open?'on':''}" data-add aria-label="Reagir">${I(P.smile,15)}</button>
       <button type="button" class="act ico" data-rmore aria-label="Mais ações">${I(IC.dots,15)}</button></div>`;
   }
   const all=showAll.has(key),list=all?ems:ems.slice(0,MAXCHIPS),extra=ems.length-MAXCHIPS;
   return `<div class="rx" data-key="${key}">
-    ${list.map(e=>`<button type="button" class="chip ${t.rx[e].includes(ME)?'mine':''}" data-r="${e}" title="${esc(t.rx[e].join(', '))}" aria-label="${e} ${t.rx[e].length}">${emojiImg(e)}<b>${t.rx[e].length}</b></button>`).join('')}
+    ${list.map(e=>`<button type="button" class="chip ${t.rx[e].includes(ME)?'mine':''}" data-r="${encodeURIComponent(e)}" title="${esc(t.rx[e].join(', '))}" aria-label="${esc(e)} ${t.rx[e].length}">${emojiImg(e)}<b>${t.rx[e].length}</b></button>`).join('')}
     ${extra>0?`<button type="button" class="chip more" data-more>${all?'Menos':'+'+extra}</button>`:''}
     <button type="button" class="add ${pkKey===key&&$('pk').classList.contains('open')?'on':''}" data-add aria-label="Adicionar reação">${I(P.smile,16)}</button>
     <span class="sp"></span>
     <button type="button" class="act ico ${t.saved?'sv':''}" data-save aria-label="${t.saved?'Remover dos salvos':'Salvar mensagem'}" aria-pressed="${!!t.saved}" title="${t.saved?'Remover dos salvos':'Salvar'}">${I(IC.mark,16)}</button>
     <button type="button" class="act ico" data-mmore aria-label="Mais ações" title="Mais ações">${I(IC.dots,16)}</button></div>`;
 }
-function find(key){const a=key.split('.').map(Number),m=byId(a[0]);if(!m||a.length===1)return m;const r=m.rep[a[1]];return a.length===2?r:r&&r.kids[a[2]]}
+function find(key){
+  const parts=String(key||'').split('.');
+  const m=byId(Number(parts[0]));
+  if(!m||parts.length<2) return m;
+  let node=m.rep&&m.rep[Number(parts[1])];
+  for(let i=2;i<parts.length&&node;i++) node=(node.kids||[])[Number(parts[i])];
+  return node||null;
+}
+function rxOf(node){try{return decodeURIComponent(node.getAttribute('data-r')||'')}catch(_){return node.getAttribute('data-r')||''}}
 function getR(m,path){const a=path.split('.').map(Number);return a.length===1?m.rep[a[0]]:m.rep[a[0]].kids[a[1]]}
 function listOf(m,path){const a=path.split('.').map(Number);return a.length===1?m.rep:m.rep[a[0]].kids}
 function updateRx(key,popEmoji){
-  const el=document.querySelector(`.rx[data-key="${key}"]`);if(!el)return;
   const found=find(key); if(!found) return;
+  const sel=`.rx[data-key="${CSS.escape(String(key))}"]`;
+  const el=document.querySelector(sel); if(!el) return;
   el.outerHTML=rxHTML(found,key);
-  if(popEmoji){const c=document.querySelector(`.rx[data-key="${key}"] [data-r="${popEmoji}"]`);c&&c.classList.add('pop')}
+  if(!popEmoji) return;
+  const row=document.querySelector(sel); if(!row) return;
+  row.querySelectorAll('[data-r]').forEach(node=>{if(rxOf(node)===popEmoji) node.classList.add('pop')});
 }
 function toggleReact(t,e){if(!t)return; t.rx=t.rx||{}; const l=(t.rx[e]=t.rx[e]||[]),i=l.indexOf(ME);i>=0?l.splice(i,1):l.push(ME);if(!l.length)delete t.rx[e]; schedulePush()}
 
@@ -449,7 +460,7 @@ function flowHTML(item, path){
     if(block.type==='image') html+=`<button type="button" class="photo" data-gal="${esc(block.url)}"><img src="${esc(block.url)}" alt="Foto"></button>`;
     else if(block.type==='video') html+=`<div class="vid"><video src="${esc(block.url)}" controls preload="metadata" playsinline></video></div>`;
     else if(block.type==='audio') html+=audHTML(block.url, block.duration||0);
-    else if(block.type==='document') html+=`<a class="doc" href="${esc(block.url)}" download="${esc(block.name||'Arquivo')}">${esc(block.name||'Arquivo')}</a>`;
+    else if(block.type==='document') html+=`<a class="doc" href="${esc(block.url)}" download="${esc(block.name||'Arquivo')}">${I('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',16)}<span>${esc(block.name||'Arquivo')}</span></a>`;
     else if(block.type==='poll') html+=pollHTML(item, path||'');
   });
   flush();
@@ -534,7 +545,7 @@ function openPk(btn,key){
 function closePk(){$('pk').classList.remove('open');document.querySelectorAll('.add.on').forEach(b=>b.classList.remove('on'));pkKey=null;pkBtn=null}
 $('pk').onclick=e=>{
   const b=e.target.closest('[data-e]');if(!b||!pkKey)return;
-  const key=pkKey,t=find(key),em=b.dataset.e;
+  const key=pkKey,t=find(key),em=b.getAttribute('data-e');
   if(!t)return;
   rememberEmoji(em);
   toggleReact(t,em);updateRx(key,t.rx[em]?em:null);drawPk();
@@ -567,7 +578,7 @@ function clearReply(){
   if(!replying) return;
   replying=null;
   const note=$('replynote'); if(note) note.classList.add('hide');
-  document.querySelectorAll('#slot textarea, #pieces textarea').forEach(field=>{field.placeholder='Escreva uma mensagem…'; paintLine(field)});
+  document.querySelectorAll('#pieces textarea[data-piece]').forEach(field=>{field.dataset.hint=field.value?'':'Escreva uma mensagem…'; paintLine(field)});
 }
 function openComposer(m,mention,ri){
   const name=mention||m.a;
@@ -815,7 +826,7 @@ $('feed').onclick=e=>{
   }
   const rx=e.target.closest('.rx'),key=rx&&rx.dataset.key;
   const ch=e.target.closest('[data-r]');
-  if(ch){const t=find(key),em=ch.dataset.r; if(!t) return; toggleReact(t,em);updateRx(key,t.rx[em]?em:null);if(pkKey===key)drawPk();return}
+  if(ch){const t=find(key),em=rxOf(ch); if(!t||!em) return; toggleReact(t,em);updateRx(key,t.rx[em]?em:null);if(pkKey===key)drawPk();return}
   if(e.target.closest('[data-more]')){showAll.has(key)?showAll.delete(key):showAll.add(key);updateRx(key);return}
   const add=e.target.closest('[data-add]');if(add){closeRpk();closeRmenu();openPk(add,key);return}
   if(e.target.closest('[data-tog]')){if(m.open)hideReplies(m);else{m.open=true;drawFoot(m)}return}
@@ -885,53 +896,50 @@ let pieces=[{id:'p0', type:'text', text:''}];
 let pollCfg={q:'', options:[], multiple:false, showVoters:false, closes:''};
 const pieceId=()=>'p'+(pieceSeq++);
 function pieceField(id){return document.querySelector(`#comp [data-piece="${id}"]`)}
-function splitLead(text){
-  const lead=(String(text||'').match(/^\n*/)||[''])[0];
-  return {lead:lead.length, body:String(text||'').slice(lead.length)};
-}
+const FILE_SVG='<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>';
 function readPieces(){
   document.querySelectorAll('#comp textarea[data-piece]').forEach(field=>{
     const piece=pieces.find(item=>item.id===field.dataset.piece);
     if(!piece||piece.type!=='text') return;
-    piece.text='\n'.repeat(Number(field.dataset.lead)||0)+field.value;
+    piece.text=field.value;
   });
 }
 function pieceReady(){
   return pieces.some(piece=>piece.type==='text'?(piece.text.trim()||piece.text.includes('\n')):true);
 }
-function upd(){$('send').disabled=!pieceReady()}
+function upd(){if(!$('upbar')||$('upbar').classList.contains('hide')) $('send').disabled=!pieceReady()}
+function mirrorHTML(value, hint){
+  if(!value) return hint?`<span class="ph">${esc(hint)}</span>`:'';
+  return FMT(value)+(value.endsWith('\n')?'\u200b':'');
+}
 function paintLine(field){
-  const box=field.closest('.linebox');
-  if(!box) return;
-  const mirror=box.querySelector('.linemirror');
-  const hint=field.getAttribute('placeholder')||'';
-  if(mirror) mirror.innerHTML=field.value?FMT(field.value):`<span class="ph">${esc(hint)}</span>`;
-  const h=Math.min(Math.max(mirror?mirror.offsetHeight:44, 44), 160);
-  box.style.height=h+'px';
+  const mirror=field.parentElement&&field.parentElement.querySelector('.linemirror');
+  if(!mirror) return;
+  mirror.innerHTML=mirrorHTML(field.value, field.dataset.hint||'');
 }
-function textPiece(piece, hint, lead){
-  const shown=piece.text?FMT(piece.text):`<span class="ph">${esc(hint||'')}</span>`;
-  return `<div class="linebox"><div class="linemirror" aria-hidden="true">${shown}</div><textarea class="piece-text ghost" data-piece="${piece.id}" data-lead="${lead||0}" rows="1" maxlength="1500" placeholder="${esc(hint||'')}" aria-label="${replying?'Resposta':'Mensagem'}">${esc(piece.text)}</textarea></div>`;
+function textPiece(piece, hint, tail){
+  const value=piece.text||'';
+  return `<div class="tfield${tail?' tail':''}" data-text-field="${piece.id}"><div class="linemirror" aria-hidden="true">${mirrorHTML(value, hint)}</div><textarea data-piece="${piece.id}" data-hint="${esc(hint||'')}" rows="1" maxlength="1500" spellcheck="true" aria-label="${replying?'Resposta':'Mensagem'}">${esc(value)}</textarea></div>`;
 }
-function breakGap(count){
-  const extra=Math.max(0, count-1);
-  return `<div class="brk" style="height:${14+extra*22}px"></div>`;
+function care(piece){return caret&&caret.id===piece.id?' care-'+caret.rim:''}
+function rimBtns(piece, sides){
+  return sides.map(side=>`<button type="button" class="rim ${side}" data-rim="${side}" data-rimid="${piece.id}" tabindex="-1" aria-label="${side==='left'||side==='top'?'Antes':'Depois'}"></button>`).join('');
+}
+function xBtn(id, label, extra){
+  return `<button type="button" class="xbtn${extra?' '+extra:''}" data-rm="${id}" aria-label="${label}">×</button>`;
 }
 function inlineChip(piece){
-  const side=caret&&caret.id===piece.id?caret.rim:'';
-  return `<div class="piece chipmedia${side==='left'?' carel':''}${side==='right'?' carer':''}"><button type="button" class="rim l" data-rim="left" data-rimid="${piece.id}" aria-label="Antes"></button><button type="button" class="rim r" data-rim="right" data-rimid="${piece.id}" aria-label="Depois"></button><img src="${esc(piece.url)}" alt=""><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
+  return `<div class="piece chipmedia${care(piece)}">${rimBtns(piece,['left','right'])}<img src="${esc(piece.url)}" alt=""><button type="button" class="xbtn" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
 }
-function extraPiece(piece, hint){
-  if(piece.type==='text') return textPiece(piece, hint);
+function blockPiece(piece){
   if(piece.type==='poll'){
     const n=(pollCfg.options||[]).length;
-    return `<div class="pollrow"><button type="button" class="pollchip" data-editpoll><i>${I('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',18)}</i><span><b>${esc(pollCfg.q||'Enquete')}</b><small>Enquete · ${n} opções</small></span></button><button type="button" data-rmpoll aria-label="Remover enquete">×</button></div>`;
+    return `<div class="pollrow${care(piece)}">${rimBtns(piece,['top','bottom'])}<button type="button" class="pollchip" data-editpoll><i>${I('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',18)}</i><span><b>${esc(pollCfg.q||'Enquete')}</b><small>Enquete · ${n} opções</small></span></button><button type="button" class="xbtn pollx" data-rmpoll aria-label="Remover enquete">×</button></div>`;
   }
-  if(piece.type==='image'&&piece.display) return inlineChip(piece);
-  if(piece.type==='image') return `<div class="piece photo"><img src="${esc(piece.url)}" alt=""><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
-  if(piece.type==='video') return `<div class="piece vidprev"><video src="${esc(piece.url)}" controls preload="metadata" playsinline></video><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
-  if(piece.type==='audio') return `<div class="piece audprev"><audio src="${esc(piece.url)}" controls preload="metadata"></audio><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
-  return `<div class="piece filechip"><b>${esc(piece.name||'Arquivo')}</b><small>Arquivo</small><button type="button" data-rm="${piece.id}" aria-label="Remover">×</button></div>`;
+  if(piece.type==='image') return `<div class="piece photo${care(piece)}">${rimBtns(piece,['top','bottom'])}<img src="${esc(piece.url)}" alt="Foto">${xBtn(piece.id,'Remover foto')}</div>`;
+  if(piece.type==='video') return `<div class="piece vidprev${care(piece)}">${rimBtns(piece,['top','bottom'])}<video src="${esc(piece.url)}" controls preload="metadata" playsinline></video>${xBtn(piece.id,'Remover vídeo')}</div>`;
+  if(piece.type==='audio') return `<div class="piece audprev${care(piece)}">${rimBtns(piece,['top','bottom'])}${audHTML(piece.url, piece.duration||0)}${xBtn(piece.id,'Remover áudio')}</div>`;
+  return `<div class="piece docrow${care(piece)}">${rimBtns(piece,['top','bottom'])}${I(FILE_SVG,16)}<b>${esc(piece.name||'Arquivo')}</b>${xBtn(piece.id,'Remover documento')}</div>`;
 }
 function tidyPieces(){
   const next=[];
@@ -948,42 +956,43 @@ function tidyPieces(){
   pieces=next;
   if(!pieces.some(piece=>piece.id===focusId)) focusId=([...pieces].reverse().find(piece=>piece.type==='text')||pieces[0]).id;
 }
-function drawPieces(){
+function drawPieces(keep){
   const hint=replying?'Escreva uma resposta…':'Escreva uma mensagem…';
   const lastText=[...pieces].reverse().find(piece=>piece.type==='text')||null;
   let html='', row=[];
-  const flush=()=>{if(!row.length) return; html+=`<div class="irow">${row.join('')}</div>`; row=[]};
+  const flush=()=>{
+    if(!row.length) return;
+    html+=`<div class="irow">${row.map(piece=>piece.type==='text'?textPiece(piece, piece===lastText&&!piece.text?hint:'', true):inlineChip(piece)).join('')}</div>`;
+    row=[];
+  };
   pieces.forEach((piece, index)=>{
     const next=pieces[index+1];
-    if(piece.type==='image'&&piece.display){row.push(inlineChip(piece)); return}
+    if(piece.type==='image'&&piece.display){row.push(piece); return}
     if(piece.type==='text'){
       const bare=!piece.text.replace(/\n/g,'');
       if(bare&&!piece.text.includes('\n')&&row.length&&next&&next.type==='image'&&next.display) return;
-      if(piece===lastText){
+      if(bare&&!piece.text.includes('\n')&&row.length&&piece===lastText){row.push(piece); return}
+      if(bare&&piece.text.includes('\n')&&piece!==lastText){
         flush();
-        const {lead}=splitLead(piece.text);
-        if(lead) html+=breakGap(lead);
+        const blanks=Math.max(0, piece.text.length-1);
+        html+=`<div class="brk" style="height:${blanks*22+14}px"></div>`;
         return;
       }
       flush();
-      if(bare){if(piece.text.includes('\n')) html+=breakGap(piece.text.length); return}
-      const {lead, body}=splitLead(piece.text);
-      if(lead) html+=breakGap(lead);
-      if(body) html+=textPiece({...piece, text:body}, '', lead);
+      if(bare&&!piece.text) {html+=textPiece(piece, piece===lastText?hint:''); return}
+      if(bare&&piece!==lastText) return;
+      html+=textPiece(piece, piece===lastText&&!piece.text?hint:'');
       return;
     }
     flush();
-    html+=extraPiece(piece, '');
+    html+=blockPiece(piece);
   });
   flush();
+  if(!html) html=textPiece(lastText||pieces[0]||{id:focusId, type:'text', text:''}, hint);
   $('pieces').innerHTML=html;
-  if(lastText){
-    const {lead, body}=splitLead(lastText.text);
-    $('slot').innerHTML=textPiece({...lastText, text:body}, hint, lead);
-  }else $('slot').innerHTML='';
-  document.querySelectorAll('#comp textarea[data-piece]').forEach(paintLine);
+  hydrateAudio($('pieces'));
   if(caret){const box=$('caret'); if(box) box.focus()}
-  else{
+  else if(!keep){
     const field=pieceField(focusId);
     if(field){field.focus(); const end=field.value.length; field.setSelectionRange(end,end)}
   }
@@ -1020,6 +1029,23 @@ function breakAfter(id){
   tidyPieces();
   drawPieces();
 }
+function writeAt(id, rim, text){
+  readPieces();
+  const index=pieces.findIndex(piece=>piece.id===id);
+  if(index<0||!text) return;
+  if(rim==='left'||rim==='top'){
+    const previous=pieces[index-1];
+    if(previous?.type==='text'){previous.text+=text; focusId=previous.id}
+    else{const made={id:pieceId(), type:'text', text}; pieces.splice(index, 0, made); focusId=made.id}
+  }else{
+    const following=pieces[index+1];
+    if(following?.type==='text'){following.text=text+following.text; focusId=following.id}
+    else{const made={id:pieceId(), type:'text', text}; pieces.splice(index+1, 0, made); focusId=made.id}
+  }
+  caret=null;
+  tidyPieces();
+  drawPieces();
+}
 function focusedText(){
   return pieces.find(piece=>piece.id===focusId&&piece.type==='text')||[...pieces].reverse().find(piece=>piece.type==='text');
 }
@@ -1051,7 +1077,7 @@ function insertBlocks(blocks){
   const host=focusedText();
   const field=host&&pieceField(host.id);
   const index=host?pieces.indexOf(host):-1;
-  const at=field?(Number(field.dataset.lead)||0)+(field.selectionStart||0):(host?host.text.length:0);
+  const at=field?(field.selectionStart||0):(host?host.text.length:0);
   if(host&&at===0){
     pieces.splice(index, 0, ...made);
     focusId=host.id;
@@ -1177,23 +1203,47 @@ function demoHeader(){
   if(demo==='helena'||demo==='matheus') headers['x-unica-demo']=demo;
   return headers;
 }
-async function uploadFile(file){
+function setProgress(ratio){
+  const bar=$('upbar');
+  if(!bar) return;
+  if(ratio==null){bar.classList.add('hide'); upd(); return}
+  bar.classList.remove('hide');
+  $('uplabel').textContent=ratio<=0?'Preparando...':'Enviando '+Math.round(ratio*100)+'%';
+  $('upfill').style.width=Math.round(Math.max(0, Math.min(1, ratio))*100)+'%';
+  $('send').disabled=true;
+}
+function uploadDirect(file, mime, onProgress){
+  return new Promise((resolve, reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/api/uploads');
+    xhr.withCredentials=true;
+    xhr.setRequestHeader('content-type', mime);
+    xhr.setRequestHeader('x-upload-direct','1');
+    xhr.setRequestHeader('x-upload-name', encodeURIComponent(file.name||'arquivo'));
+    const demo=demoHeader();
+    if(demo['x-unica-demo']) xhr.setRequestHeader('x-unica-demo', demo['x-unica-demo']);
+    xhr.upload.onprogress=event=>{if(event.lengthComputable&&onProgress) onProgress(event.loaded/event.total)};
+    xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300) resolve(JSON.parse(xhr.responseText)); else reject(new Error('file'))};
+    xhr.onerror=()=>reject(new Error('file'));
+    if(onProgress) onProgress(0);
+    xhr.send(file);
+  });
+}
+async function uploadFile(file, onProgress){
   const mime=file.type||'application/octet-stream';
-  if(file.size<=4*1024*1024){
-    const response=await fetch('/api/uploads',{method:'POST', credentials:'include', headers:{...demoHeader(), 'content-type':mime, 'x-upload-direct':'1', 'x-upload-name':encodeURIComponent(file.name||'arquivo')}, body:file});
-    if(!response.ok) throw new Error('file');
-    return response.json();
-  }
+  if(file.size<=4*1024*1024) return uploadDirect(file, mime, onProgress);
   const start=await fetch('/api/uploads',{method:'POST', credentials:'include', headers:{...demoHeader(), 'Content-Type':'application/json'}, body:JSON.stringify({name:file.name, mime, size:file.size})});
   if(!start.ok) throw new Error('file');
   const opened=await start.json();
   let offset=0; const chunk=opened.chunkSize||4*1024*1024; let done=null;
+  if(onProgress) onProgress(0);
   while(offset<file.size){
     const slice=file.slice(offset, offset+chunk);
     const part=await fetch(`/api/uploads/${opened.id}`,{method:'PUT', credentials:'include', headers:{...demoHeader(), 'x-upload-offset':String(offset)}, body:slice});
     if(!part.ok) throw new Error('file');
     const body=await part.json();
     offset+=slice.size;
+    if(onProgress) onProgress(file.size?offset/file.size:1);
     if(body.url) done=body;
   }
   if(!done||!done.url) throw new Error('file');
@@ -1202,15 +1252,19 @@ async function uploadFile(file){
 async function addFiles(files, forced){
   const batch=[];
   const audios=[];
-  for(const file of [...files]){
-    const kind=forced||(file.type.startsWith('image/')?'image':file.type.startsWith('video/')?'video':file.type.startsWith('audio/')?'audio':'document');
-    if(kind==='audio'){audios.push(file); continue}
-    try{
-      const saved=await uploadFile(file);
-      if(kind==='image') batch.push({type:'image', url:saved.url});
-      else batch.push({type:kind, url:saved.url, name:saved.name||file.name||'Arquivo'});
-    }catch(_){toast('Não foi possível enviar o arquivo')}
-  }
+  const list=[...files];
+  try{
+    for(const file of list){
+      const kind=forced||(file.type.startsWith('image/')?'image':file.type.startsWith('video/')?'video':file.type.startsWith('audio/')?'audio':'document');
+      if(kind==='audio'){audios.push(file); continue}
+      try{
+        setProgress(0);
+        const saved=await uploadFile(file, setProgress);
+        if(kind==='image') batch.push({type:'image', url:saved.url});
+        else batch.push({type:kind, url:saved.url, name:saved.name||file.name||'Arquivo'});
+      }catch(_){toast('Não foi possível enviar o arquivo')}
+    }
+  }finally{setProgress(null)}
   if(batch.length) insertBlocks(batch);
   audios.forEach(openTrim);
 }
@@ -1228,9 +1282,9 @@ $('menu').onclick=e=>{
 Object.entries({fImg:'image', fVid:'video', fAud:'audio', fDoc:'document'}).forEach(([id,kind])=>{$(id).onchange=e=>{void addFiles(e.target.files, kind); e.target.value=''}});
 $('comp').addEventListener('paste',e=>{if(!e.target.matches('textarea'))return; const fs=[...(e.clipboardData?.files||[])]; if(fs.length){e.preventDefault(); void addFiles(fs)}});
 $('comp').addEventListener('input',e=>{
-  if(!e.target.matches('textarea')) return;
+  if(!e.target.matches('textarea[data-piece]')) return;
   const piece=pieces.find(item=>item.id===e.target.dataset.piece);
-  if(piece) piece.text='\n'.repeat(Number(e.target.dataset.lead)||0)+e.target.value;
+  if(piece) piece.text=e.target.value;
   paintLine(e.target);
   upd();
 });
@@ -1238,16 +1292,64 @@ $('comp').addEventListener('focusin',e=>{
   if(e.target.id==='caret') return;
   if(e.target.matches('textarea[data-piece]')){caret=null; focusId=e.target.dataset.piece}
 });
+$('sheet').addEventListener('mousedown',e=>{
+  if(e.target.closest('button,textarea,input,video,audio,a')) return;
+  const zone=e.target.closest('[data-text-field]');
+  if(zone){const field=zone.querySelector('textarea'); if(field) field.focus(); return}
+  const fields=[...document.querySelectorAll('#pieces textarea[data-piece]')];
+  const y=e.clientY;
+  let best=null, bestDist=1e9;
+  fields.forEach(field=>{
+    const rect=field.getBoundingClientRect();
+    const dist=y<rect.top?rect.top-y:y>rect.bottom?y-rect.bottom:0;
+    if(dist<bestDist){bestDist=dist; best=field}
+  });
+  if(best) best.focus();
+});
 $('comp').addEventListener('keydown',e=>{
   if(e.target.id==='caret'&&caret){
-    if(e.key==='Enter'){e.preventDefault(); if(caret.rim==='left'||caret.rim==='top') breakBefore(caret.id); else breakAfter(caret.id)}
+    if(e.key==='Enter'){e.preventDefault(); if(caret.rim==='left'||caret.rim==='top') breakBefore(caret.id); else breakAfter(caret.id); return}
+    if(e.key==='Backspace'||e.key==='Delete'){
+      e.preventDefault();
+      const id=caret.id;
+      caret=null;
+      readPieces();
+      pieces=pieces.filter(piece=>piece.id!==id);
+      tidyPieces();
+      drawPieces();
+      return;
+    }
+    if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault(); writeAt(caret.id, caret.rim, e.key)}
     return;
   }
-  if(!e.target.matches('textarea')) return;
+  if(!e.target.matches('textarea[data-piece]')) return;
+  if(e.key==='Enter'&&!e.isComposing){
+    const id=e.target.dataset.piece;
+    const start=e.target.selectionStart;
+    requestAnimationFrame(()=>{
+      readPieces();
+      focusId=id;
+      drawPieces(true);
+      const field=pieceField(id);
+      if(field){field.focus(); const pos=Math.min(start+1, field.value.length); field.setSelectionRange(pos, pos)}
+    });
+  }
   if(e.key==='Escape'&&editing){e.preventDefault(); resetPieces()}
   if(e.key==='Escape'&&replying){e.preventDefault(); clearReply()}
 });
 $('comp').onclick=e=>{
+  const ap=e.target.closest('.ap');
+  if(ap){
+    const url=ap.dataset.au,a=getAudio(url);
+    if(e.target.closest('[data-spd]')){const r=({1:1.5,1.5:2,2:1})[rates[url]||1];rates[url]=r;a.playbackRate=r;e.target.closest('[data-spd]').textContent=(r===1?'1':String(r))+'x';return}
+    const sk=e.target.closest('[data-seek]');
+    if(sk&&a.duration){const rect=sk.getBoundingClientRect();a.currentTime=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width))*a.duration;paintAp(url);return}
+    if(e.target.closest('[data-play]')){
+      if(a.paused){a.playbackRate=rates[url]||1;void a.play().catch(()=>toast('Não foi possível reproduzir o áudio'));setPlay(url,true)}
+      else{a.pause();setPlay(url,false)}
+    }
+    return;
+  }
   const rim=e.target.closest('[data-rim]');
   if(rim){e.preventDefault(); focusCaret(rim.dataset.rimid, rim.dataset.rim); return}
   const remove=e.target.closest('[data-rm]');
@@ -1299,10 +1401,55 @@ async function sliceAudio(file, start, duration){
   }finally{await ctx.close()}
 }
 function paintTrim(){
+  const total=Number($('trimStart').dataset.total)||0;
   const start=Number($('trimStart').value)||0;
   let end=Number($('trimEnd').value)||0;
-  if(end<start){$('trimEnd').value=start; end=start}
-  $('trimLen').textContent=mmss(Math.max(0, end-start));
+  if(end<start){$('trimEnd').value=String(start); end=start}
+  const span=total||1;
+  const left=start/span*100;
+  const width=Math.max(1.2, (end-start)/span*100);
+  const frame=$('trimFrame');
+  if(frame){frame.style.left=left+'%'; frame.style.width=width+'%'}
+  if($('trimA')) $('trimA').style.left=left+'%';
+  if($('trimB')) $('trimB').style.left=Math.min(100, left+width)+'%';
+  const label=mmss(Math.max(0, end-start));
+  $('trimLen').textContent=label;
+  if($('trimDur')) $('trimDur').textContent=label;
+}
+function setTrim(start, end){
+  const total=Number($('trimStart').dataset.total)||0;
+  const from=Math.max(0, Math.min(start, total));
+  const to=Math.max(from, Math.min(end, total||end));
+  $('trimStart').value=String(from);
+  $('trimEnd').value=String(to);
+  paintTrim();
+}
+async function paintWave(file){
+  const bars=$('trimBars');
+  if(!bars) return;
+  const count=160;
+  let peaks=Array.from({length:count},()=>0.28);
+  try{
+    const ctx=new AudioContext();
+    const buffer=await ctx.decodeAudioData((await file.arrayBuffer()).slice(0));
+    await ctx.close();
+    const mixed=new Float32Array(buffer.length);
+    for(let channel=0;channel<buffer.numberOfChannels;channel++){
+      const data=buffer.getChannelData(channel);
+      for(let index=0;index<data.length;index++) mixed[index]+=data[index]/buffer.numberOfChannels;
+    }
+    const next=[];
+    for(let index=0;index<count;index++){
+      const from=Math.floor(index*mixed.length/count);
+      const to=Math.max(from+1, Math.floor((index+1)*mixed.length/count));
+      let peak=0;
+      for(let cursor=from;cursor<to;cursor++) peak=Math.max(peak, Math.abs(mixed[cursor]||0));
+      next.push(peak);
+    }
+    const max=Math.max(...next, 0.001);
+    peaks=next.map(peak=>peak/max);
+  }catch(_){}
+  bars.innerHTML=peaks.map(peak=>`<i style="height:${Math.max(6, Math.round(peak*68))}px"></i>`).join('');
 }
 function openTrim(file){
   if(!file) return;
@@ -1314,10 +1461,10 @@ function openTrim(file){
   audio.src=trimUrl;
   $('trimov').classList.add('open');
   $('trimov').setAttribute('aria-hidden','false');
+  void paintWave(file);
   audio.onloadedmetadata=()=>{
     const total=Number.isFinite(audio.duration)?audio.duration:0;
-    $('trimStart').max=String(total);
-    $('trimEnd').max=String(total);
+    $('trimStart').dataset.total=String(total);
     $('trimStart').value='0';
     $('trimEnd').value=String(total);
     paintTrim();
@@ -1343,21 +1490,50 @@ async function confirmTrim(event){
   const end=Number($('trimEnd').value)||start;
   const duration=Math.max(0.2, end-start);
   const source=trimFile;
-  try{
-    const blob=await sliceAudio(source, start, duration);
-    const saved=await uploadFile(new File([blob], 'audio.wav', {type:'audio/wav'}));
-    insertBlocks([{type:'audio', url:saved.url, name:'Áudio', duration:Math.round(duration)}]);
-  }catch(_){
-    try{
-      const saved=await uploadFile(source);
-      insertBlocks([{type:'audio', url:saved.url, name:source.name||'Áudio'}]);
-    }catch(__){toast('Não foi possível enviar o áudio')}
-  }
+  let blob=null;
+  try{blob=await sliceAudio(source, start, duration)}catch(_){}
+  const file=blob?new File([blob], 'audio.wav', {type:'audio/wav'}):source;
+  const name=blob?'Áudio':(source.name||'Áudio');
   trimBusy=false;
   closeTrim();
+  try{
+    setProgress(0);
+    const saved=await uploadFile(file, setProgress);
+    insertBlocks([{type:'audio', url:saved.url, name, ...(blob?{duration:Math.round(duration)}:{})}]);
+  }catch(_){toast('Não foi possível enviar o áudio')}
+  setProgress(null);
 }
-$('trimStart').oninput=()=>{$('trima').currentTime=Number($('trimStart').value)||0; paintTrim()};
-$('trimEnd').oninput=paintTrim;
+function dragTrim(which, event){
+  event.preventDefault();
+  event.stopPropagation();
+  const rect=(which==='move'?$('trimWave'):$('trimLine')).getBoundingClientRect();
+  const originStart=Number($('trimStart').value)||0;
+  const originEnd=Number($('trimEnd').value)||originStart;
+  const length=Math.max(0.2, originEnd-originStart);
+  const move=ev=>{
+    const total=Number($('trimStart').dataset.total)||0;
+    const x=Math.max(0, Math.min(1, (ev.clientX-rect.left)/Math.max(1, rect.width)))*total;
+    const startNow=Number($('trimStart').value)||0;
+    const endNow=Number($('trimEnd').value)||startNow;
+    if(which==='move'){const next=Math.max(0, Math.min(Math.max(0, total-length), x-length/2)); setTrim(next, next+length)}
+    else if(which==='start') setTrim(Math.min(x, endNow), endNow);
+    else setTrim(startNow, Math.max(x, startNow));
+  };
+  move(event);
+  const up=()=>{removeEventListener('pointermove', move); removeEventListener('pointerup', up)};
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+}
+$('trimWave').addEventListener('pointerdown',event=>dragTrim('move', event));
+$('trimA').addEventListener('pointerdown',event=>dragTrim('start', event));
+$('trimB').addEventListener('pointerdown',event=>dragTrim('end', event));
+$('trimPlay').onclick=()=>{
+  const audio=$('trima');
+  if(!audio.src) return;
+  if(!audio.paused){audio.pause(); return}
+  audio.currentTime=Number($('trimStart').value)||0;
+  void audio.play();
+};
 $('trima').ontimeupdate=()=>{
   const end=Number($('trimEnd').value)||0;
   if(end&&$('trima').currentTime>end){$('trima').pause(); $('trima').currentTime=Number($('trimStart').value)||0}
@@ -1369,11 +1545,13 @@ $('trimov').onmousedown=e=>{if(e.target===$('trimov')) closeTrim()};
 $('wave').innerHTML=Array.from({length:50},(_,i)=>`<i style="animation-delay:${(i%9)*.11}s"></i>`).join('');
 function setRec(on){
   if(recTarget==='main'){
-    const bar=document.querySelector('#comp .bar');
-    if(bar) bar.classList.toggle('recording', on);
-    $('pieces').classList.toggle('hide',on);$('recbar').classList.toggle('hide',!on);
-    $('mic').classList.toggle('rec',on);$('mic').setAttribute('aria-label',on?'Parar gravação':'Gravar áudio');
+    $('sheet').classList.toggle('hide', on);
+    $('recbar').classList.toggle('hide', !on);
+    $('plus').classList.toggle('hide', on);
+    $('mic').classList.toggle('rec',on);
+    $('mic').setAttribute('aria-label',on?'Parar gravação':'Gravar áudio');
     $('micIc').innerHTML=on?IC.stop:IC.mic;
+    if(on){$('menu').classList.remove('open'); $('send').disabled=true}else upd();
   }else{
     const c=document.querySelector('.rcomp');if(!c)return;
     c.classList.toggle('recording',on);

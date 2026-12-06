@@ -762,7 +762,7 @@ export function extraApi(): Connect.NextHandleFunction {
     const out: Record<string, string[]> = {};
     if (!value || typeof value !== 'object') return out;
     for (const [emoji, names] of Object.entries(value as Record<string, unknown>).slice(0, 24)) {
-      const mark = [...emoji].slice(0, 8).join('');
+      const mark = [...emoji].slice(0, 32).join('');
       if (!mark || !Array.isArray(names)) continue;
       const list = [...new Set(names.filter((name): name is string => typeof name === 'string' && name.trim().length > 0 && name.length <= 80))].slice(0, 80);
       if (list.length) out[mark] = list;

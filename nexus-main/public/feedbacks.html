@@ -58,7 +58,7 @@ button{-webkit-tap-highlight-color:transparent}
 .me .spd{background:var(--p50)}
 .spd:hover{background:var(--p100)}
 .rx{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 0 12px}
-.chip{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 10px 0 7px;border:1px solid #e6e8ef;border-radius:999px;background:#fff;font-size:16px;cursor:pointer;box-shadow:0 1px 2px rgba(31,27,46,.04);transition:border-color .15s,box-shadow .15s}
+.chip{display:inline-flex;align-items:center;gap:4px;flex:none;height:32px;padding:0 10px 0 7px;border:1px solid #e6e8ef;border-radius:999px;background:#fff;font-size:16px;cursor:pointer;box-shadow:0 1px 2px rgba(31,27,46,.04);transition:border-color .15s,box-shadow .15s}
 .chip b{font-size:13px;font-weight:600;color:#8b93a7;font-variant-numeric:tabular-nums}
 .me .chip{background:#fff}
 .chip:hover{border-color:#d5d9e4;box-shadow:0 2px 6px rgba(31,27,46,.06)}
@@ -124,50 +124,69 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .flow .doc{display:inline-flex;align-items:center;gap:8px;border-radius:12px;border:1px solid #e8e4f4;padding:8px 12px;color:#1f1b2e;font-size:14px;font-weight:600;text-decoration:none}
 .editnote{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px;color:#4f33b8;font-size:13px;font-weight:700}
 .editnote button{border:0;background:transparent;color:#6b6682;font-weight:700;cursor:pointer}
-.pieces{display:flex;flex-direction:column;gap:8px;max-height:240px;overflow:auto;margin:0 0 8px;background:transparent;border:0;padding:0;box-shadow:none}
-.pieces:empty{display:none;margin:0}
+.sheet{position:relative;z-index:1;border-radius:20px;border:1.5px solid transparent;background:#f6f5fa;padding:15px 18px;transition:border-color .18s,background .18s,box-shadow .18s}
+.sheet:focus-within,.comp.drag .sheet{border-color:#9b82ff;background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
+.pieces{display:flex;flex-direction:column;gap:8px;max-height:min(46vh,360px);overflow:auto;margin:0;background:transparent;border:0;padding:0;box-shadow:none;scrollbar-width:thin}
+.pieces:empty{display:none}
 .irow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
-.linebox{position:relative;flex:1;min-width:0;min-height:44px;display:block;background:var(--field);border-radius:22px;border:1.5px solid transparent;transition:border-color .15s,background .15s,box-shadow .15s}
-.linebox:focus-within{border-color:var(--p400);background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
-.linemirror{width:100%;min-height:22px;padding:10px 16px;white-space:pre-wrap;word-break:break-word;font-size:14.5px;line-height:1.45;color:#1f1b2e;pointer-events:none}
+.tfield{position:relative;width:100%;min-height:22px;text-align:left}
+.tfield.tail{min-width:8rem;flex:1;min-height:36px}
+.linemirror,.tfield textarea{font-family:'Manrope',system-ui,sans-serif;font-size:14.5px;line-height:22px;letter-spacing:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:break-word}
+.linemirror{min-height:22px;color:#1f1b2e;pointer-events:none}
 .linemirror .ph{color:#b4b0c6}
-.linebox .ghost{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:10px 16px;color:transparent;caret-color:#1f1b2e;background:transparent;border:0;box-shadow:none;resize:none}
-.linebox .em{width:1.2em;height:1.2em;vertical-align:-0.2em}
-.slot{flex:1;min-width:0}
-.slot .linebox{width:100%}
-.piece-text{width:100%;min-height:28px;background:transparent;border:0;border-radius:0;padding:2px 0;box-shadow:none}
-.piece-text:focus{background:transparent;border:0;box-shadow:none}
+.tfield textarea{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;resize:none;overflow:hidden;background:transparent;color:transparent;caret-color:#1f1b2e;-webkit-text-fill-color:transparent;outline:none;box-shadow:none}
+.tfield textarea:focus,.tfield textarea:focus-visible{outline:none;box-shadow:none}
+.linemirror .em{width:1.15em;height:1.15em;vertical-align:-0.2em}
 .piece{position:relative}
 .piece.chipmedia{width:96px;height:96px;flex:none}
-.piece.chipmedia>button[data-rm]{position:absolute;top:4px;right:4px;z-index:6}
+.xbtn{position:absolute;top:4px;right:4px;z-index:8;width:18px;height:18px;border:0;border-radius:0;background:transparent;color:#1f1b2e;font-size:16px;line-height:16px;text-align:center;padding:0;cursor:pointer;text-shadow:0 0 3px #fff,0 0 1px #fff}
 .rim{position:absolute;z-index:4;border:0;background:transparent;cursor:text;padding:0}
-.rim.l{left:0;top:0;bottom:0;width:18px}
-.rim.r{right:0;top:24px;bottom:0;width:18px}
-.piece.carel::before,.piece.carer::after{content:'';position:absolute;top:50%;width:1.5px;height:22px;background:#1f1b2e;transform:translateY(-50%);z-index:6}
-.piece.carel::before{left:2px}
-.piece.carer::after{right:2px}
+.rim.left{left:-2px;top:8px;bottom:8px;width:16px}
+.rim.right{right:-2px;top:22px;bottom:8px;width:16px}
+.rim.top{left:12px;right:28px;top:-6px;height:14px}
+.rim.bottom{left:12px;right:12px;bottom:-6px;height:14px}
+.piece.care-left::before,.piece.care-right::after,.pollrow.care-top::before,.pollrow.care-bottom::after,.piece.care-top::before,.piece.care-bottom::after{content:'';position:absolute;width:1.5px;height:22px;background:#1f1b2e;z-index:7}
+.piece.care-left::before{left:2px;top:50%;transform:translateY(-50%)}
+.piece.care-right::after{right:2px;top:50%;transform:translateY(-50%)}
+.piece.care-top::before,.pollrow.care-top::before{left:0;top:0}
+.piece.care-bottom::after,.pollrow.care-bottom::after{left:0;bottom:0}
 .brk{width:100%}
-.caretgrab{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0}
-.piece.chipmedia img{width:96px;height:96px;object-fit:contain;border-radius:12px;background:#f5f1ff}
+.caretgrab{position:fixed;left:-40px;top:0;width:1px;height:22px;opacity:0;border:0;padding:0;resize:none}
+.piece.chipmedia img{width:96px;height:96px;object-fit:contain;border-radius:12px;background:#f5f1ff;display:block}
 .piece.photo{width:100%}
-.piece.photo img{width:100%;height:auto;max-height:220px;object-fit:cover;border-radius:12px;background:#f5f1ff}
-.piece>button,.pollrow>button{border:0;width:22px;height:22px;border-radius:50%;background:#fff;color:#8a85a0;cursor:pointer}
-.piece.photo>button,.piece.vidprev>button,.piece.audprev>button{position:absolute;top:6px;right:6px}
-.pollrow{position:relative;display:inline-flex;max-width:100%}
-.pollchip{display:inline-flex;align-items:center;gap:10px;max-width:280px;border:0;border-radius:18px;background:#fff;text-align:left;padding:8px 36px 8px 8px;cursor:pointer;box-shadow:var(--sh2),0 0 0 1px #e8e4f4;position:relative}
+.piece.photo img{display:block;width:100%;height:auto;max-height:420px;border-radius:12px}
+.pollrow{position:relative;display:inline-flex;align-self:flex-start;max-width:100%;vertical-align:top}
+.pollchip{display:inline-flex;align-items:center;gap:10px;max-width:min(280px,100%);border:0;border-radius:18px;background:#fff;text-align:left;padding:8px 36px 8px 8px;cursor:pointer;box-shadow:4px 4px 10px #d8d2ee,-3px -3px 8px #fff,0 0 0 1px #e8e4f4}
 .pollchip i{width:44px;height:44px;border-radius:13px;background:#f6f3ff;color:#6644e0;display:grid;place-items:center;flex:none}
-.pollchip b{display:block;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1f1b2e}
-.pollchip small{display:block;color:#8a85a0;font-weight:500}
-.pollrow>button[data-rmpoll]{position:absolute;top:50%;right:8px;transform:translateY(-50%)}
-.vidprev,.audprev{position:relative;width:100%}
-.vidprev video{display:block;width:100%;max-height:220px;border-radius:12px;background:#000}
-.audprev audio{display:block;width:100%}
-.filechip{border-radius:14px;background:#f6f5fa;padding:8px 36px 8px 12px}
-.filechip b{display:block}
-.filechip small{color:#8a85a0}
+.pollchip span{min-width:0}
+.pollchip b,.pollchip small{display:block;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pollchip b{color:#4a4560;font-size:12.5px}
+.pollchip small{color:#8a85a0;font-size:11px;font-weight:500}
+.pollrow .xbtn.pollx{top:50%;right:8px;transform:translateY(-50%);text-shadow:none;color:#8a85a0}
+.vidprev{position:relative;width:100%}
+.vidprev video{display:block;width:100%;max-height:420px;border-radius:12px;background:#000}
+.audprev{display:flex;align-items:center;gap:8px;width:100%}
+.audprev .ap{flex:1;min-width:0;margin:0}
+.audprev .xbtn{position:static;flex:none;text-shadow:none;color:#8a85a0}
+.docrow{display:flex;align-items:center;gap:8px;width:100%;border-radius:12px;border:1px solid #e8e4f4;background:#fff;padding:8px 12px;font-size:14px;font-weight:600}
+.docrow svg{color:#6644e0;flex:none}
+.docrow b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.docrow .xbtn{position:static;flex:none;text-shadow:none;color:#8a85a0}
+.flow .doc{display:inline-flex;align-items:center;gap:8px}
+.flow .doc svg{color:#6644e0;flex:none}
 .sg .stkplus{width:100%;height:72px;border:1px dashed #d4c8fc;border-radius:16px;background:#fbf7fd;color:#4600f3;cursor:pointer;display:grid;place-items:center;box-shadow:none}
-#trima{display:block;width:100%;margin:4px 0 14px}
-#trimf input[type=range]{width:100%;margin:0 0 12px}
+.trimodal{width:min(520px,100%)}
+.trimbox{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:12px}
+.trimdur,.trimplay{height:44px;border:0;border-radius:16px;background:#fff;color:#1f1b2e;font-size:14px;font-weight:700;box-shadow:0 8px 24px rgba(15,23,42,.06);cursor:pointer}
+.trimdur{min-width:44px;padding:0 12px}
+.trimplay{width:44px;display:grid;place-items:center}
+.trimline{position:relative;height:20px}
+.trimline span{position:absolute;left:0;right:0;top:50%;height:1px;background:#e5e7eb}
+.trimknob{position:absolute;top:50%;width:14px;height:14px;border:0;border-radius:50%;background:#6B33F6;transform:translate(-50%,-50%);padding:0;cursor:ew-resize}
+.trimwave{position:relative;grid-column:2;height:96px;margin-top:12px;touch-action:none}
+.trimbars{position:absolute;left:0;right:0;top:12px;bottom:12px;display:flex;align-items:center;justify-content:space-between}
+.trimbars i{width:2px;border-radius:999px;background:#374151;flex:none}
+.trimframe{position:absolute;top:4px;bottom:4px;border-radius:10px;padding:6px;background:conic-gradient(from 0deg,#FF3B30 0deg,#FF4F93 70deg,#FF4F93 110deg,#6B33F6 160deg,#4600F3 210deg,#4600F3 250deg,#FF4F93 300deg,#FFE14A 328deg,#FF9A1A 348deg,#FF3B30 360deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
 .sg .xstk{position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;background:#fff;color:#9d174d;font-size:12px;line-height:18px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.15)}
 .prow{display:flex;align-items:center;gap:8px}
 .pn{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:#ece6ff;color:#4f33b8;font-size:11px;font-weight:800;flex:none}
@@ -213,16 +232,14 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .pc .nm small{color:var(--muted);font-weight:500;font-size:11px}
 .pc>button{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;font-size:16px;line-height:1}
 .pc>button:hover{background:#fff1f1;color:var(--red)}
-.bar{display:flex;align-items:flex-end;gap:10px}
-.bar.recording .slot{display:none}
-.bar.recording .recbar{display:flex;flex:1;min-width:0}
+.bar{position:relative;z-index:30;display:flex;align-items:center;gap:10px;margin-top:10px}
 .rb{position:relative;width:44px;height:44px;flex:none;border:0;border-radius:50%;background:#fff;color:var(--p600);cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:var(--sh2)}
 .rb:hover{background:var(--p50);transform:translateY(-1px)}
 .rb.on{background:var(--p50);box-shadow:0 0 0 1.5px var(--p500)}
 .rb.rec{background:var(--red);color:#fff;box-shadow:0 8px 18px -8px rgba(229,72,77,.8)}
 .rb.rec:hover{background:#cf3a3f}
 .tw{position:relative}
-.menu{position:absolute;bottom:calc(100% + 12px);left:0;background:#fff;border-radius:22px;padding:10px;display:flex;flex-direction:column;gap:7px;width:220px;opacity:0;visibility:hidden;transform:translateY(8px) scale(.97);transform-origin:bottom left;transition:.18s;box-shadow:var(--pop)}
+.menu{position:absolute;z-index:80;bottom:calc(100% + 12px);left:0;background:#fff;border-radius:22px;padding:10px;display:flex;flex-direction:column;gap:7px;width:220px;opacity:0;visibility:hidden;transform:translateY(8px) scale(.97);transform-origin:bottom left;transition:.18s;box-shadow:var(--pop)}
 .menu.open{opacity:1;visibility:visible;transform:none}
 .menu button{border:0;border-radius:999px;height:40px;padding:0 16px;display:flex;align-items:center;gap:12px;background:#fff;color:#4a4560;font-weight:600;font-size:13.5px;cursor:pointer;transition:.15s;box-shadow:var(--sh2);text-align:left}
 .menu button svg{color:var(--p500);flex:none}
@@ -232,10 +249,15 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .msgin:focus{border-color:var(--p400);background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
 .pieces .msgin{min-height:28px;background:transparent;border:0;border-radius:0;padding:2px 0;box-shadow:none}
 .pieces .msgin:focus{background:transparent;border:0;box-shadow:none}
-.send{width:44px;height:44px;flex:none;margin-left:auto;border:0;border-radius:50%;background:var(--p600);color:#fff;cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:0 8px 18px -8px rgba(102,68,224,.8)}
+#mic{margin-left:auto}
+.send{width:44px;height:44px;flex:none;border:0;border-radius:50%;background:var(--p600);color:#fff;cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:0 8px 18px -8px rgba(102,68,224,.8)}
 .send:hover:not(:disabled){background:var(--p700);transform:translateY(-1px)}
 .send:disabled{background:var(--p200);box-shadow:none;cursor:default}
-.recbar{flex:1;min-width:0;height:44px;border-radius:999px;background:#fff1f1;display:flex;align-items:center;gap:12px;padding:0 7px;box-shadow:inset 0 0 0 1.5px #f6c9cb}
+.recbar{height:62px;border-radius:20px;background:#fff1f1;display:flex;align-items:center;gap:14px;padding:0 14px 0 12px;box-shadow:0 0 0 1.5px #f6c9cb;margin-bottom:10px}
+.upbar{margin-top:10px}
+.upbar p{margin:0 0 4px;font-size:12px;color:#8a85a0}
+.uptrack{height:4px;border-radius:999px;background:#ece6ff;overflow:hidden}
+.uptrack div{height:100%;width:0;background:#6644e0;border-radius:999px;transition:width .12s linear}
 .trash{width:32px;height:32px;border:0;border-radius:50%;background:#fff;color:var(--red);cursor:pointer;display:grid;place-items:center;flex:none;box-shadow:var(--sh2)}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--red);animation:pulse 1.1s infinite;flex:none}
 @keyframes pulse{50%{opacity:.25}}
@@ -271,7 +293,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .gifb{width:170px;height:110px;border-radius:14px;display:grid;place-items:center;color:#fff;font-weight:800;background:var(--g);margin-top:6px}
 .rbub .media{margin-top:8px}
 .rbub .ap{min-width:min(300px,62vw)}
-.rx.rr{margin:3px 0 0 4px;gap:2px}
+.rx.rr{flex-wrap:wrap;margin:3px 0 0 4px;gap:2px;overflow:visible}
+.rx>.act{flex:none}
 .act{border:0;background:transparent;color:#7a7590;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;cursor:pointer;transition:.15s}
 .act:hover,.act.on{background:#f3f1f9;color:var(--p700)}
 .act.like.on{color:var(--red)}.act.like.on svg{fill:currentColor}
@@ -425,9 +448,15 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="comp" id="comp">
       <div class="editnote hide" id="editnote"><span id="editlabel">Editando mensagem</span><button type="button" id="editcancel">Cancelar</button></div>
       <div class="editnote hide" id="replynote"><span id="replylabel">Respondendo</span><button type="button" id="replycancel">Cancelar</button></div>
-      <div class="pieces" id="pieces"></div>
-      <textarea id="caret" class="caretgrab" aria-label="Cursor da mídia"></textarea>
-      <div class="pend" id="pend"></div>
+      <div class="sheet" id="sheet">
+        <div class="pieces" id="pieces"></div>
+        <textarea id="caret" class="caretgrab" aria-label="Cursor da mídia"></textarea>
+      </div>
+      <div class="recbar hide" id="recbar">
+        <button type="button" class="trash" id="trash" aria-label="Descartar gravação"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
+        <span class="dot"></span><span class="tm" id="tm">0:00</span><div class="wave" id="wave"></div><span class="rl">Gravando…</span>
+      </div>
+      <div class="upbar hide" id="upbar"><p id="uplabel">Preparando...</p><div class="uptrack"><div id="upfill"></div></div></div>
       <div class="bar">
         <div class="tw">
           <button type="button" class="rb" id="plus" aria-label="Anexar" aria-haspopup="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -441,11 +470,6 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
             <button type="button" data-f="aud"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/></svg>Áudio</button>
             <button type="button" data-f="doc"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>Documento</button>
           </div>
-        </div>
-        <div class="slot" id="slot"></div>
-        <div class="recbar hide" id="recbar">
-          <button type="button" class="trash" id="trash" aria-label="Descartar gravação"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
-          <span class="dot"></span><span class="tm" id="tm">0:00</span><div class="wave" id="wave"></div><span class="rl">Gravando…</span>
         </div>
         <button type="button" class="rb" id="mic" aria-label="Gravar áudio"><svg id="micIc" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button type="button" class="send" id="send" disabled aria-label="Enviar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 3 10l7 3 3 7z"/><path d="m10 13 11-10"/></svg></button>
@@ -503,18 +527,21 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
   </form>
 </div>
 <div class="ov" id="trimov" aria-hidden="true">
-  <form class="modal" id="trimf" autocomplete="off">
+  <form class="modal trimodal" id="trimf" autocomplete="off">
     <div class="mhd"><h2>Cortar áudio</h2><button type="button" class="x" id="trimx" aria-label="Fechar">×</button></div>
-    <audio id="trima" controls preload="metadata"></audio>
-    <span class="lbl">Começa</span>
-    <input type="range" id="trimStart" min="0" max="1" step="0.1" value="0">
-    <span class="lbl">Termina</span>
-    <input type="range" id="trimEnd" min="0" max="1" step="0.1" value="1">
-    <p class="bbst" id="trimLen">0:00</p>
-    <div class="fo"><button type="button" class="btn ghost" id="trimc">Cancelar</button><button type="submit" class="btn main">Usar trecho</button></div>
+    <audio id="trima" class="hide" preload="metadata"></audio>
+    <div class="trimbox">
+      <button type="button" class="trimdur" id="trimDur" aria-label="Duração do trecho">0:00</button>
+      <div class="trimline" id="trimLine"><span id="trimHead"></span><button type="button" class="trimknob" id="trimA" aria-label="Ajustar início"></button><button type="button" class="trimknob" id="trimB" aria-label="Ajustar fim"></button></div>
+      <button type="button" class="trimplay" id="trimPlay" aria-label="Reproduzir trecho"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg></button>
+      <div class="trimwave" id="trimWave" role="slider" aria-label="Trecho do áudio"><div class="trimbars" id="trimBars"></div><div class="trimframe" id="trimFrame"></div></div>
+    </div>
+    <input type="hidden" id="trimStart" value="0"><input type="hidden" id="trimEnd" value="0">
+    <p class="hide" id="trimLen">0:00</p>
+    <div class="fo"><button type="button" class="btn ghost" id="trimc">Cancelar</button><button type="submit" class="btn main">Usar este trecho</button></div>
   </form>
 </div>
-<script src="/emoji-library.js?v=24"></script>
-<script src="/feedbacks.js?v=24"></script>
+<script src="/emoji-library.js?v=25"></script>
+<script src="/feedbacks.js?v=25"></script>
 </body>
 </html>
