@@ -126,25 +126,27 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .editnote button{border:0;background:transparent;color:#6b6682;font-weight:700;cursor:pointer}
 .sheet{position:relative;z-index:1;border-radius:20px;border:1.5px solid transparent;background:#f6f5fa;padding:15px 18px;transition:border-color .18s,background .18s,box-shadow .18s}
 .sheet:focus-within,.comp.drag .sheet{border-color:#9b82ff;background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
-.pieces{display:flex;flex-direction:column;gap:8px;max-height:min(46vh,360px);overflow:auto;margin:0;background:transparent;border:0;padding:0;box-shadow:none;scrollbar-width:thin}
+.pieces{display:flex;flex-direction:column;gap:8px;margin:0;background:transparent;border:0;padding:0;box-shadow:none;overflow:visible}
 .pieces:empty{display:none}
 .irow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
 .tfield{position:relative;width:100%;min-height:22px;text-align:left}
-.tfield.tail{min-width:8rem;flex:1;min-height:36px}
+.tfield.tail{width:auto;min-width:8rem;flex:1;min-height:36px}
 .linemirror,.tfield textarea{font-family:'Manrope',system-ui,sans-serif;font-size:14.5px;line-height:22px;letter-spacing:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:break-word}
-.linemirror{min-height:22px;color:#1f1b2e;pointer-events:none}
+.linemirror{min-height:22px;color:#1f1b2e;pointer-events:none;visibility:hidden}
+.tfield.has-emoji .linemirror,.tfield .linemirror .ph{visibility:visible}
 .linemirror .ph{color:#b4b0c6}
-.tfield textarea{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;resize:none;overflow:hidden;background:transparent;color:transparent;caret-color:#1f1b2e;-webkit-text-fill-color:transparent;outline:none;box-shadow:none}
-.tfield textarea:focus,.tfield textarea:focus-visible{outline:none;box-shadow:none}
+.tfield textarea{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;resize:none;overflow:hidden;background:transparent;color:#1f1b2e;caret-color:#1f1b2e;-webkit-text-fill-color:#1f1b2e;outline:none;box-shadow:none}
+.tfield.has-emoji textarea{color:transparent;-webkit-text-fill-color:transparent}
+.sheet :focus,.sheet :focus-visible,.tfield textarea:focus,.tfield textarea:focus-visible{outline:none;box-shadow:none}
 .linemirror .em{width:1.15em;height:1.15em;vertical-align:-0.2em}
 .piece{position:relative}
 .piece.chipmedia{width:96px;height:96px;flex:none}
-.xbtn{position:absolute;top:4px;right:4px;z-index:8;width:18px;height:18px;border:0;border-radius:0;background:transparent;color:#1f1b2e;font-size:16px;line-height:16px;text-align:center;padding:0;cursor:pointer;text-shadow:0 0 3px #fff,0 0 1px #fff}
+.xbtn{position:absolute;top:4px;right:4px;z-index:8;width:18px;height:18px;border:0;border-radius:0;background:transparent;color:#1f1b2e;font-size:16px;line-height:16px;text-align:center;padding:0;cursor:pointer}
 .rim{position:absolute;z-index:4;border:0;background:transparent;cursor:text;padding:0}
 .rim.left{left:-2px;top:8px;bottom:8px;width:16px}
 .rim.right{right:-2px;top:22px;bottom:8px;width:16px}
 .rim.top{left:12px;right:28px;top:-6px;height:14px}
-.rim.bottom{left:12px;right:12px;bottom:-6px;height:14px}
+.rim.bottom{left:0;right:0;bottom:-16px;height:24px}
 .piece.care-left::before,.piece.care-right::after,.pollrow.care-top::before,.pollrow.care-bottom::after,.piece.care-top::before,.piece.care-bottom::after{content:'';position:absolute;width:1.5px;height:22px;background:#1f1b2e;z-index:7}
 .piece.care-left::before{left:2px;top:50%;transform:translateY(-50%)}
 .piece.care-right::after{right:2px;top:50%;transform:translateY(-50%)}
@@ -187,7 +189,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .trimbars{position:absolute;left:0;right:0;top:12px;bottom:12px;display:flex;align-items:center;justify-content:space-between}
 .trimbars i{width:2px;border-radius:999px;background:#374151;flex:none}
 .trimframe{position:absolute;top:4px;bottom:4px;border-radius:10px;padding:6px;background:conic-gradient(from 0deg,#FF3B30 0deg,#FF4F93 70deg,#FF4F93 110deg,#6B33F6 160deg,#4600F3 210deg,#4600F3 250deg,#FF4F93 300deg,#FFE14A 328deg,#FF9A1A 348deg,#FF3B30 360deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
-.sg .xstk{position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;background:#fff;color:#9d174d;font-size:12px;line-height:18px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.sg .xstk{position:absolute;top:2px;right:2px;width:18px;height:18px;border:0;border-radius:0;background:transparent;color:#1f1b2e;font-size:14px;line-height:18px;text-align:center;padding:0;box-shadow:none}
 .prow{display:flex;align-items:center;gap:8px}
 .pn{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:#ece6ff;color:#4f33b8;font-size:11px;font-weight:800;flex:none}
 .prow .f2{flex:1}
@@ -262,9 +264,9 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .dot{width:9px;height:9px;border-radius:50%;background:var(--red);animation:pulse 1.1s infinite;flex:none}
 @keyframes pulse{50%{opacity:.25}}
 .tm{font-weight:800;font-size:13px;color:var(--red);font-variant-numeric:tabular-nums;min-width:36px}
-.wave{flex:1;display:flex;align-items:center;gap:3px;height:24px;overflow:hidden}
-.wave i{display:block;width:3px;border-radius:2px;background:#f0a0a3;animation:wv 1s ease-in-out infinite}
-@keyframes wv{0%,100%{height:5px}50%{height:20px}}
+.wave{flex:1;display:flex;align-items:center;justify-content:space-between;height:28px;min-width:0;overflow:hidden}
+.wave i{display:block;width:3px;flex:0 0 3px;border-radius:2px;background:#f0a0a3;height:5px;animation:wv 1s ease-in-out infinite}
+@keyframes wv{0%,100%{height:5px}50%{height:24px}}
 .rl{font-size:12px;color:var(--red);font-weight:600;white-space:nowrap;padding-right:6px}
 .vw{position:fixed;inset:0;background:rgba(20,16,36,.9);z-index:90;display:grid;place-items:center;opacity:0;visibility:hidden;transition:.2s}
 .vw.open{opacity:1;visibility:visible}
@@ -541,7 +543,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="fo"><button type="button" class="btn ghost" id="trimc">Cancelar</button><button type="submit" class="btn main">Usar este trecho</button></div>
   </form>
 </div>
-<script src="/emoji-library.js?v=25"></script>
-<script src="/feedbacks.js?v=25"></script>
+<script src="/emoji-library.js?v=26"></script>
+<script src="/feedbacks.js?v=26"></script>
 </body>
 </html>

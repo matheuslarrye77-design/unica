@@ -149,11 +149,15 @@ function mergeReplyTree(local, remote){
   });
   return merged;
 }
+let pushChain=Promise.resolve();
 function schedulePush(){
   due=true;
   const rev=++revision;
   clearTimeout(pushTimer);
-  pushTimer=setTimeout(()=>{void push(rev)}, 280);
+  pushTimer=setTimeout(()=>{
+    pushTimer=0;
+    pushChain=pushChain.then(()=>push(rev)).catch(()=>{});
+  }, 280);
 }
 let confirmedIds=new Set();
 let announceHold=0, announceTries=0;
@@ -166,6 +170,7 @@ function takeAnnouncement(next){
   if(!same) drawBanner();
 }
 async function push(rev){
+  if(rev!==revision) return;
   pushing=true;
   const sentMsg=String(bb.msg||'');
   try{
@@ -554,7 +559,7 @@ $('pk').onclick=e=>{
 document.addEventListener('mousedown',e=>{
   readPieces();
   if(!e.target.closest('#pk')&&!e.target.closest('[data-add]'))closePk();
-  if(!e.target.closest('.tw')){$('menu').classList.remove('open');$('plus').classList.remove('on')}
+  if(!e.target.closest('.tw')&&!e.target.closest('#menu')){$('menu').classList.remove('open');$('plus').classList.remove('on')}
   if(!e.target.closest('#rpk')&&!e.target.closest('[data-rpk]'))closeRpk();
   if(!e.target.closest('#rmenu')&&!e.target.closest('[data-rmore],[data-mmore]'))closeRmenu();
   if(e.target.closest('.rcomp,#rpk,#pk,#rmenu,[data-reply],[data-rpk],#comp,#menu,#pollov,.ov')) return;
@@ -589,7 +594,7 @@ function openComposer(m,mention,ri){
   if(host&&tag&&!host.text.startsWith('@')) host.text=tag+host.text;
   drawPieces();
   const field=pieceField(focusId);
-  if(field){field.focus(); field.setSelectionRange(field.value.length, field.value.length)}
+  if(field){field.focus({preventScroll:true}); field.setSelectionRange(field.value.length, field.value.length); rememberCaret(field)}
   $('comp').scrollIntoView({block:'nearest', behavior:'smooth'});
 }
 function closeComposer(m){cancelRec();m.replying=false;if(replying&&replying.id===m.id) clearReply();rd={mid:null,files:[],aud:null};closeRpk()}
@@ -893,6 +898,11 @@ addEventListener('keydown',e=>{
 
 let pieceSeq=1, focusId='p0', editing=null, caret=null;
 let pieces=[{id:'p0', type:'text', text:''}];
+let savedAt=null;
+function rememberCaret(field){
+  if(!field||!field.dataset||!field.dataset.piece) return;
+  savedAt={id:field.dataset.piece, at:field.selectionStart||0};
+}
 let pollCfg={q:'', options:[], multiple:false, showVoters:false, closes:''};
 const pieceId=()=>'p'+(pieceSeq++);
 function pieceField(id){return document.querySelector(`#comp [data-piece="${id}"]`)}
@@ -913,13 +923,16 @@ function mirrorHTML(value, hint){
   return FMT(value)+(value.endsWith('\n')?'\u200b':'');
 }
 function paintLine(field){
-  const mirror=field.parentElement&&field.parentElement.querySelector('.linemirror');
+  const box=field.parentElement;
+  const mirror=box&&box.querySelector('.linemirror');
   if(!mirror) return;
+  box.classList.toggle('has-emoji', /\p{Extended_Pictographic}/u.test(field.value));
   mirror.innerHTML=mirrorHTML(field.value, field.dataset.hint||'');
 }
 function textPiece(piece, hint, tail){
   const value=piece.text||'';
-  return `<div class="tfield${tail?' tail':''}" data-text-field="${piece.id}"><div class="linemirror" aria-hidden="true">${mirrorHTML(value, hint)}</div><textarea data-piece="${piece.id}" data-hint="${esc(hint||'')}" rows="1" maxlength="1500" spellcheck="true" aria-label="${replying?'Resposta':'Mensagem'}">${esc(value)}</textarea></div>`;
+  const emoji=/\p{Extended_Pictographic}/u.test(value);
+  return `<div class="tfield${tail?' tail':''}${emoji?' has-emoji':''}" data-text-field="${piece.id}"><div class="linemirror" aria-hidden="true">${mirrorHTML(value, hint)}</div><textarea data-piece="${piece.id}" data-hint="${esc(hint||'')}" rows="1" maxlength="1500" spellcheck="true" aria-label="${replying?'Resposta':'Mensagem'}">${esc(value)}</textarea></div>`;
 }
 function care(piece){return caret&&caret.id===piece.id?' care-'+caret.rim:''}
 function rimBtns(piece, sides){
@@ -994,7 +1007,7 @@ function drawPieces(keep){
   if(caret){const box=$('caret'); if(box) box.focus()}
   else if(!keep){
     const field=pieceField(focusId);
-    if(field){field.focus(); const end=field.value.length; field.setSelectionRange(end,end)}
+    if(field){field.focus({preventScroll:true}); const end=field.value.length; field.setSelectionRange(end,end); rememberCaret(field)}
   }
   $('editnote').classList.toggle('hide',!editing);
   if(editing) $('editlabel').textContent=editing.path!==undefined?'Editando resposta':'Editando mensagem';
@@ -1077,8 +1090,10 @@ function insertBlocks(blocks){
   const host=focusedText();
   const field=host&&pieceField(host.id);
   const index=host?pieces.indexOf(host):-1;
-  const at=field?(field.selectionStart||0):(host?host.text.length:0);
-  if(host&&at===0){
+  let at=host?host.text.length:0;
+  if(field&&document.activeElement===field) at=field.selectionStart||0;
+  else if(savedAt&&host&&savedAt.id===host.id) at=Math.min(savedAt.at, host.text.length);
+  if(host&&(!host.text||at<=0)){
     pieces.splice(index, 0, ...made);
     focusId=host.id;
   }else if(host){
@@ -1268,7 +1283,30 @@ async function addFiles(files, forced){
   if(batch.length) insertBlocks(batch);
   audios.forEach(openTrim);
 }
-$('plus').onclick=e=>{e.stopPropagation();const o=$('menu').classList.toggle('open');$('plus').classList.toggle('on',o)};
+function placeMenu(){
+  const menu=$('menu'), button=$('plus');
+  if(!menu||!button) return;
+  if(menu.parentElement!==document.body) document.body.appendChild(menu);
+  const rect=button.getBoundingClientRect();
+  menu.style.position='fixed';
+  menu.style.zIndex='90';
+  menu.style.left=Math.max(8, Math.min(rect.left, window.innerWidth-228))+'px';
+  menu.style.right='auto';
+  menu.style.width='220px';
+  if(rect.top>240){
+    menu.style.top='auto';
+    menu.style.bottom=(window.innerHeight-rect.top+12)+'px';
+  }else{
+    menu.style.bottom='auto';
+    menu.style.top=(rect.bottom+12)+'px';
+  }
+}
+$('plus').onclick=e=>{
+  e.stopPropagation();
+  const open=$('menu').classList.toggle('open');
+  $('plus').classList.toggle('on', open);
+  if(open) placeMenu();
+};
 $('menu').onclick=e=>{
   const b=e.target.closest('[data-f]');if(!b)return;
   const kind=b.dataset.f;
@@ -1286,25 +1324,43 @@ $('comp').addEventListener('input',e=>{
   const piece=pieces.find(item=>item.id===e.target.dataset.piece);
   if(piece) piece.text=e.target.value;
   paintLine(e.target);
+  rememberCaret(e.target);
   upd();
 });
 $('comp').addEventListener('focusin',e=>{
   if(e.target.id==='caret') return;
-  if(e.target.matches('textarea[data-piece]')){caret=null; focusId=e.target.dataset.piece}
+  if(e.target.matches('textarea[data-piece]')){caret=null; focusId=e.target.dataset.piece; rememberCaret(e.target)}
+});
+$('comp').addEventListener('focusout',e=>{
+  if(e.target.matches&&e.target.matches('textarea[data-piece]')) rememberCaret(e.target);
+});
+document.addEventListener('selectionchange',()=>{
+  const el=document.activeElement;
+  if(el&&el.matches&&el.matches('textarea[data-piece]')) rememberCaret(el);
 });
 $('sheet').addEventListener('mousedown',e=>{
   if(e.target.closest('button,textarea,input,video,audio,a')) return;
   const zone=e.target.closest('[data-text-field]');
-  if(zone){const field=zone.querySelector('textarea'); if(field) field.focus(); return}
-  const fields=[...document.querySelectorAll('#pieces textarea[data-piece]')];
+  if(zone){const field=zone.querySelector('textarea'); if(field) field.focus({preventScroll:true}); return}
   const y=e.clientY;
+  const media=[...document.querySelectorAll('#pieces .photo,#pieces .vidprev,#pieces .audprev,#pieces .docrow,#pieces .pollrow')];
+  let after=null;
+  media.forEach(el=>{
+    const rect=el.getBoundingClientRect();
+    if(y>=rect.bottom-8&&y<=rect.bottom+36) after=el;
+  });
+  if(after){
+    const rim=after.querySelector('[data-rim="bottom"]');
+    if(rim){e.preventDefault(); focusCaret(rim.dataset.rimid,'bottom'); return}
+  }
+  const fields=[...document.querySelectorAll('#pieces textarea[data-piece]')];
   let best=null, bestDist=1e9;
   fields.forEach(field=>{
     const rect=field.getBoundingClientRect();
     const dist=y<rect.top?rect.top-y:y>rect.bottom?y-rect.bottom:0;
     if(dist<bestDist){bestDist=dist; best=field}
   });
-  if(best) best.focus();
+  if(best) best.focus({preventScroll:true});
 });
 $('comp').addEventListener('keydown',e=>{
   if(e.target.id==='caret'&&caret){
@@ -1323,7 +1379,7 @@ $('comp').addEventListener('keydown',e=>{
     return;
   }
   if(!e.target.matches('textarea[data-piece]')) return;
-  if(e.key==='Enter'&&!e.isComposing){
+  if(e.key==='Enter'&&!e.isComposing&&e.target.closest('.tfield.tail')){
     const id=e.target.dataset.piece;
     const start=e.target.selectionStart;
     requestAnimationFrame(()=>{
@@ -1331,7 +1387,7 @@ $('comp').addEventListener('keydown',e=>{
       focusId=id;
       drawPieces(true);
       const field=pieceField(id);
-      if(field){field.focus(); const pos=Math.min(start+1, field.value.length); field.setSelectionRange(pos, pos)}
+      if(field){field.focus({preventScroll:true}); const pos=Math.min(start+1, field.value.length); field.setSelectionRange(pos, pos); rememberCaret(field)}
     });
   }
   if(e.key==='Escape'&&editing){e.preventDefault(); resetPieces()}
@@ -1542,7 +1598,7 @@ $('trimf').onsubmit=confirmTrim;
 $('trimx').onclick=closeTrim;
 $('trimc').onclick=closeTrim;
 $('trimov').onmousedown=e=>{if(e.target===$('trimov')) closeTrim()};
-$('wave').innerHTML=Array.from({length:50},(_,i)=>`<i style="animation-delay:${(i%9)*.11}s"></i>`).join('');
+$('wave').innerHTML=Array.from({length:72},(_,i)=>`<i style="animation-delay:${(i%9)*.11}s"></i>`).join('');
 function setRec(on){
   if(recTarget==='main'){
     $('sheet').classList.toggle('hide', on);
