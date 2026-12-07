@@ -507,6 +507,7 @@ function drawAll(){
     ?`<div class="empty"><b>Nenhuma mensagem salva</b>Use o marcador de uma mensagem para guardá-la aqui.</div>`
     :`<div class="empty"><b>Nenhuma mensagem ainda</b>Envie a primeira mensagem, foto, vídeo ou áudio.</div>`);
   hydrateAudio($('feed'));
+  fitPhotos($('feed'));
 }
 function updSaved(){const n=msgs.filter(m=>m.saved).length;$('cntSaved').textContent=n;$('cntSaved').classList.toggle('hide',!n);$('btnSaved').classList.toggle('on',viewSaved);$('btnSaved').setAttribute('aria-pressed',viewSaved)}
 $('btnSaved').onclick=()=>{viewSaved=!viewSaved;updSaved();drawAll(); if(viewSaved) scroller().scrollTop=0; else toBottom(false)};
@@ -529,6 +530,7 @@ function addMsg(m){
   const e=$('feed').querySelector('.empty');if(e)e.remove();
   $('feed').insertAdjacentHTML('beforeend',msgHTML(m,true));
   hydrateAudio($('feed').lastElementChild);
+  fitPhotos($('feed').lastElementChild);
 }
 
 let pkKey=null,pkBtn=null;
@@ -1004,6 +1006,7 @@ function drawPieces(keep){
   if(!html) html=textPiece(lastText||pieces[0]||{id:focusId, type:'text', text:''}, hint);
   $('pieces').innerHTML=html;
   hydrateAudio($('pieces'));
+  fitPhotos($('pieces'));
   if(caret){const box=$('caret'); if(box) box.focus()}
   else if(!keep){
     const field=pieceField(focusId);
@@ -1227,36 +1230,55 @@ function setProgress(ratio){
   $('upfill').style.width=Math.round(Math.max(0, Math.min(1, ratio))*100)+'%';
   $('send').disabled=true;
 }
-function uploadDirect(file, mime, onProgress){
+function fileMime(file){
+  const type=String(file.type||'').toLowerCase();
+  if(type&&type!=='application/octet-stream') return type;
+  const name=String(file.name||'').toLowerCase();
+  if(name.endsWith('.jpg')||name.endsWith('.jpeg')) return 'image/jpeg';
+  if(name.endsWith('.png')) return 'image/png';
+  if(name.endsWith('.webp')) return 'image/webp';
+  if(name.endsWith('.gif')) return 'image/gif';
+  if(name.endsWith('.mp3')) return 'audio/mpeg';
+  if(name.endsWith('.m4a')) return 'audio/mp4';
+  if(name.endsWith('.aac')) return 'audio/aac';
+  if(name.endsWith('.wav')) return 'audio/wav';
+  if(name.endsWith('.ogg')) return 'audio/ogg';
+  if(name.endsWith('.webm')) return 'audio/webm';
+  if(name.endsWith('.mp4')) return 'video/mp4';
+  if(name.endsWith('.mov')) return 'video/quicktime';
+  if(name.endsWith('.pdf')) return 'application/pdf';
+  return 'application/octet-stream';
+}
+function xhrSend(method, url, body, headers, onBytes){
   return new Promise((resolve, reject)=>{
     const xhr=new XMLHttpRequest();
-    xhr.open('POST','/api/uploads');
+    xhr.open(method, url);
     xhr.withCredentials=true;
-    xhr.setRequestHeader('content-type', mime);
-    xhr.setRequestHeader('x-upload-direct','1');
-    xhr.setRequestHeader('x-upload-name', encodeURIComponent(file.name||'arquivo'));
-    const demo=demoHeader();
-    if(demo['x-unica-demo']) xhr.setRequestHeader('x-unica-demo', demo['x-unica-demo']);
-    xhr.upload.onprogress=event=>{if(event.lengthComputable&&onProgress) onProgress(event.loaded/event.total)};
-    xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300) resolve(JSON.parse(xhr.responseText)); else reject(new Error('file'))};
+    Object.entries(headers||{}).forEach(([key,value])=>{if(value) xhr.setRequestHeader(key, value)});
+    xhr.upload.onprogress=event=>{if(event.lengthComputable&&onBytes) onBytes(event.loaded, event.total)};
+    xhr.onload=()=>{
+      if(xhr.status<200||xhr.status>=300){reject(new Error('file')); return}
+      try{resolve(JSON.parse(xhr.responseText||'{}'))}catch(_){reject(new Error('file'))}
+    };
     xhr.onerror=()=>reject(new Error('file'));
-    if(onProgress) onProgress(0);
-    xhr.send(file);
+    xhr.send(body);
   });
 }
-async function uploadFile(file, onProgress){
-  const mime=file.type||'application/octet-stream';
-  if(file.size<=4*1024*1024) return uploadDirect(file, mime, onProgress);
-  const start=await fetch('/api/uploads',{method:'POST', credentials:'include', headers:{...demoHeader(), 'Content-Type':'application/json'}, body:JSON.stringify({name:file.name, mime, size:file.size})});
-  if(!start.ok) throw new Error('file');
-  const opened=await start.json();
-  let offset=0; const chunk=opened.chunkSize||4*1024*1024; let done=null;
+async function uploadOnce(file, onProgress){
+  const mime=fileMime(file);
+  const demo=demoHeader();
+  if(file.size<=4*1024*1024){
+    if(onProgress) onProgress(0);
+    return xhrSend('POST','/api/uploads', file, {'content-type':mime,'x-upload-direct':'1','x-upload-name':encodeURIComponent(file.name||'arquivo'), ...demo}, (loaded,total)=>onProgress&&onProgress(total?loaded/total:0));
+  }
+  const opened=await xhrSend('POST','/api/uploads', JSON.stringify({name:file.name||'arquivo', mime, size:file.size}), {'Content-Type':'application/json', ...demo});
+  let offset=0;
+  const chunk=opened.chunkSize||4*1024*1024;
+  let done=null;
   if(onProgress) onProgress(0);
   while(offset<file.size){
-    const slice=file.slice(offset, offset+chunk);
-    const part=await fetch(`/api/uploads/${opened.id}`,{method:'PUT', credentials:'include', headers:{...demoHeader(), 'x-upload-offset':String(offset)}, body:slice});
-    if(!part.ok) throw new Error('file');
-    const body=await part.json();
+    const slice=file.slice(offset, Math.min(file.size, offset+chunk));
+    const body=await xhrSend('PUT', `/api/uploads/${opened.id}`, slice, {'x-upload-offset':String(offset), ...demo}, loaded=>{if(onProgress) onProgress(file.size?(offset+loaded)/file.size:1)});
     offset+=slice.size;
     if(onProgress) onProgress(file.size?offset/file.size:1);
     if(body.url) done=body;
@@ -1264,6 +1286,26 @@ async function uploadFile(file, onProgress){
   if(!done||!done.url) throw new Error('file');
   return done;
 }
+async function uploadFile(file, onProgress){
+  try{return await uploadOnce(file, onProgress)}
+  catch(_){return uploadOnce(file, onProgress)}
+}
+function fitPhoto(img){
+  const apply=()=>{
+    const nw=img.naturalWidth, nh=img.naturalHeight;
+    if(!nw||!nh) return;
+    const sheet=img.closest('.sheet,.flow,.mc')||img.parentElement;
+    const maxW=Math.max(1, (sheet&&sheet.clientWidth)||nw);
+    const maxH=420;
+    let w=Math.min(nw, maxW), h=w*nh/nw;
+    if(h>maxH){h=maxH; w=h*nw/nh}
+    img.style.width=Math.round(w)+'px';
+    img.style.height=Math.round(h)+'px';
+  };
+  if(img.complete&&img.naturalWidth) apply();
+  else img.addEventListener('load', apply, {once:true});
+}
+function fitPhotos(root){if(root) root.querySelectorAll('.photo img').forEach(fitPhoto)}
 async function addFiles(files, forced){
   const batch=[];
   const audios=[];
@@ -1422,7 +1464,28 @@ $('replycancel').onclick=()=>clearReply();
 drawPieces();
 
 let rec=null,stream=null,chunks=[],tmr=null,sec=0,cancelled=false,recTarget='main';
-let trimFile=null, trimUrl='', trimBusy=false, trimQueue=[];
+let trimFile=null, trimUrl='', trimBusy=false, trimQueue=[], trimWhole=true, trimBuffer=null;
+const TRIM_PLAY='<svg width="16" height="16" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>';
+const TRIM_PAUSE='<svg width="16" height="16" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor"/></svg>';
+function setTrimIcon(playing){
+  const btn=$('trimPlay');
+  if(!btn) return;
+  btn.innerHTML=playing?TRIM_PAUSE:TRIM_PLAY;
+  btn.setAttribute('aria-label', playing?'Pausar':'Reproduzir trecho');
+}
+function clipChoices(total){
+  const safe=Number.isFinite(total)&&total>0?total:0;
+  const limit=Math.min(safe, 120*60);
+  const list=[];
+  for(let seconds=120; seconds<=limit+0.05; seconds+=60) list.push({seconds, label:`${Math.round(seconds/60)} min`, full:false});
+  if(safe>0) list.push({seconds:safe, label:'Completo', full:true});
+  return list;
+}
+function durLabel(seconds, whole){
+  if(whole) return 'Tudo';
+  if(seconds>=60) return `${Math.max(1, Math.round(seconds/60))} min`;
+  return mmss(seconds);
+}
 function encodeWav(buffer){
   const channels=buffer.numberOfChannels, rate=buffer.sampleRate, length=buffer.length;
   const data=channels*length*2;
@@ -1448,7 +1511,8 @@ function encodeWav(buffer){
 async function sliceAudio(file, start, duration){
   const ctx=new AudioContext();
   try{
-    const buffer=await ctx.decodeAudioData((await file.arrayBuffer()).slice(0));
+    const buffer=trimBuffer||await ctx.decodeAudioData((await file.arrayBuffer()).slice(0));
+    trimBuffer=buffer;
     const from=Math.max(0, Math.floor(start*buffer.sampleRate));
     const count=Math.max(1, Math.min(buffer.length-from, Math.floor(duration*buffer.sampleRate)));
     const cut=ctx.createBuffer(buffer.numberOfChannels, count, buffer.sampleRate);
@@ -1468,14 +1532,16 @@ function paintTrim(){
   if(frame){frame.style.left=left+'%'; frame.style.width=width+'%'}
   if($('trimA')) $('trimA').style.left=left+'%';
   if($('trimB')) $('trimB').style.left=Math.min(100, left+width)+'%';
-  const label=mmss(Math.max(0, end-start));
-  $('trimLen').textContent=label;
-  if($('trimDur')) $('trimDur').textContent=label;
+  const chosen=Math.max(0, end-start);
+  const label=durLabel(chosen, trimWhole&&Math.abs(chosen-total)<0.35&&start<0.35);
+  $('trimLen').textContent=mmss(chosen);
+  if($('trimDur')) $('trimDur').textContent=total?label:'…';
 }
 function setTrim(start, end){
   const total=Number($('trimStart').dataset.total)||0;
   const from=Math.max(0, Math.min(start, total));
   const to=Math.max(from, Math.min(end, total||end));
+  trimWhole=from<0.35&&Math.abs((to-from)-total)<0.35;
   $('trimStart').value=String(from);
   $('trimEnd').value=String(to);
   paintTrim();
@@ -1485,9 +1551,12 @@ async function paintWave(file){
   if(!bars) return;
   const count=160;
   let peaks=Array.from({length:count},()=>0.28);
+  trimBuffer=null;
+  if(file.size>24*1024*1024){bars.innerHTML=peaks.map(peak=>`<i style="height:${Math.max(6, Math.round(peak*68))}px"></i>`).join(''); return}
   try{
     const ctx=new AudioContext();
     const buffer=await ctx.decodeAudioData((await file.arrayBuffer()).slice(0));
+    trimBuffer=buffer;
     await ctx.close();
     const mixed=new Float32Array(buffer.length);
     for(let channel=0;channel<buffer.numberOfChannels;channel++){
@@ -1521,9 +1590,8 @@ function openTrim(file){
   audio.onloadedmetadata=()=>{
     const total=Number.isFinite(audio.duration)?audio.duration:0;
     $('trimStart').dataset.total=String(total);
-    $('trimStart').value='0';
-    $('trimEnd').value=String(total);
-    paintTrim();
+    trimWhole=true;
+    setTrim(0, total);
   };
 }
 function closeTrim(){
@@ -1531,10 +1599,13 @@ function closeTrim(){
   $('trimov').setAttribute('aria-hidden','true');
   const audio=$('trima');
   audio.pause();
+  setTrimIcon(false);
+  if($('trimMenu')) $('trimMenu').classList.remove('open');
   audio.removeAttribute('src');
   if(trimUrl) URL.revokeObjectURL(trimUrl);
   trimUrl='';
   trimFile=null;
+  trimBuffer=null;
   const next=trimQueue.shift();
   if(next) openTrim(next);
 }
@@ -1545,23 +1616,35 @@ async function confirmTrim(event){
   const start=Number($('trimStart').value)||0;
   const end=Number($('trimEnd').value)||start;
   const duration=Math.max(0.2, end-start);
+  const total=Number($('trimStart').dataset.total)||duration;
+  const full=trimWhole||(start<0.35&&Math.abs(duration-total)<0.35);
   const source=trimFile;
-  let blob=null;
-  try{blob=await sliceAudio(source, start, duration)}catch(_){}
-  const file=blob?new File([blob], 'audio.wav', {type:'audio/wav'}):source;
-  const name=blob?'Áudio':(source.name||'Áudio');
+  let file=source;
+  let name=source.name||'Áudio';
+  if(!full){
+    try{
+      const blob=await sliceAudio(source, start, duration);
+      file=new File([blob], 'audio.wav', {type:'audio/wav'});
+      name='Áudio';
+    }catch(_){
+      trimBusy=false;
+      toast('Não foi possível recortar este trecho.');
+      return;
+    }
+  }
   trimBusy=false;
   closeTrim();
   try{
     setProgress(0);
     const saved=await uploadFile(file, setProgress);
-    insertBlocks([{type:'audio', url:saved.url, name, ...(blob?{duration:Math.round(duration)}:{})}]);
+    insertBlocks([{type:'audio', url:saved.url, name, duration:Math.round(full?total:duration)}]);
   }catch(_){toast('Não foi possível enviar o áudio')}
   setProgress(null);
 }
 function dragTrim(which, event){
   event.preventDefault();
   event.stopPropagation();
+  if($('trimMenu')) $('trimMenu').classList.remove('open');
   const rect=(which==='move'?$('trimWave'):$('trimLine')).getBoundingClientRect();
   const originStart=Number($('trimStart').value)||0;
   const originEnd=Number($('trimEnd').value)||originStart;
@@ -1583,16 +1666,54 @@ function dragTrim(which, event){
 $('trimWave').addEventListener('pointerdown',event=>dragTrim('move', event));
 $('trimA').addEventListener('pointerdown',event=>dragTrim('start', event));
 $('trimB').addEventListener('pointerdown',event=>dragTrim('end', event));
+$('trimDur').onclick=event=>{
+  event.preventDefault();
+  event.stopPropagation();
+  const menu=$('trimMenu');
+  const total=Number($('trimStart').dataset.total)||0;
+  const open=menu.classList.toggle('open');
+  $('trimDur').setAttribute('aria-expanded', open?'true':'false');
+  if(!open) return;
+  menu.innerHTML=clipChoices(total).map(choice=>`<button type="button" role="menuitem" data-sec="${choice.seconds}" data-full="${choice.full?'1':'0'}">${choice.label}</button>`).join('');
+};
+$('trimMenu').onclick=event=>{
+  const choice=event.target.closest('[data-sec]');
+  if(!choice) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const total=Number($('trimStart').dataset.total)||0;
+  const full=choice.dataset.full==='1';
+  const seconds=full?total:Math.min(Number(choice.dataset.sec)||0, total);
+  const from=full?0:Math.min(Number($('trimStart').value)||0, Math.max(0, total-seconds));
+  trimWhole=full;
+  setTrim(from, from+seconds);
+  if(full) trimWhole=true;
+  paintTrim();
+  $('trimMenu').classList.remove('open');
+  $('trimDur').setAttribute('aria-expanded','false');
+  const audio=$('trima');
+  if(audio){audio.pause(); audio.currentTime=from; setTrimIcon(false)}
+};
 $('trimPlay').onclick=()=>{
   const audio=$('trima');
   if(!audio.src) return;
-  if(!audio.paused){audio.pause(); return}
+  if($('trimMenu')) $('trimMenu').classList.remove('open');
+  if(!audio.paused){
+    audio.pause();
+    audio.currentTime=Number($('trimStart').value)||0;
+    setTrimIcon(false);
+    return;
+  }
   audio.currentTime=Number($('trimStart').value)||0;
-  void audio.play();
+  void audio.play().then(()=>setTrimIcon(true)).catch(()=>setTrimIcon(false));
 };
 $('trima').ontimeupdate=()=>{
   const end=Number($('trimEnd').value)||0;
-  if(end&&$('trima').currentTime>end){$('trima').pause(); $('trima').currentTime=Number($('trimStart').value)||0}
+  if(end&&$('trima').currentTime>=end-0.05){
+    $('trima').pause();
+    $('trima').currentTime=Number($('trimStart').value)||0;
+    setTrimIcon(false);
+  }
 };
 $('trimf').onsubmit=confirmTrim;
 $('trimx').onclick=closeTrim;
@@ -1626,7 +1747,7 @@ async function startRec(target){
     stream.getTracks().forEach(t=>t.stop());clearInterval(tmr);setRec(false);
     if(cancelled||!chunks.length)return;
     const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'}), dur=sec;
-    if(blob.size>1800000){toast('Esse áudio é grande demais para guardar'); return}
+    if(blob.size>80*1024*1024){toast('O áudio passa de 80 MB.'); return}
     const file=new File([blob], 'gravacao.webm', {type:blob.type||'audio/webm'});
     if(recTarget==='main') openTrim(file);
     else readData(blob).then(url=>{rd.aud={url,dur};drawRPend()}).catch(()=>toast('Não foi possível guardar o áudio'));

@@ -119,8 +119,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .srow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
 .stile{display:grid;width:96px;height:96px;place-items:center;overflow:hidden;border-radius:12px;background:#f5f1ff}
 .stile img{width:96px;height:96px;object-fit:contain}
-.flow .photo{display:block;width:100%;padding:0;border:0;background:transparent;cursor:zoom-in}
-.flow .photo img{display:block;width:100%;height:auto;border-radius:12px}
+.flow .photo{display:block;width:max-content;max-width:100%;padding:0;border:0;background:transparent;cursor:zoom-in}
+.flow .photo img{display:block;width:auto;max-width:100%;height:auto;max-height:420px;object-fit:contain;border-radius:12px}
 .flow .doc{display:inline-flex;align-items:center;gap:8px;border-radius:12px;border:1px solid #e8e4f4;padding:8px 12px;color:#1f1b2e;font-size:14px;font-weight:600;text-decoration:none}
 .editnote{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px;color:#4f33b8;font-size:13px;font-weight:700}
 .editnote button{border:0;background:transparent;color:#6b6682;font-weight:700;cursor:pointer}
@@ -155,8 +155,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .brk{width:100%}
 .caretgrab{position:fixed;left:-40px;top:0;width:1px;height:22px;opacity:0;border:0;padding:0;resize:none}
 .piece.chipmedia img{width:96px;height:96px;object-fit:contain;border-radius:12px;background:#f5f1ff;display:block}
-.piece.photo{width:100%}
-.piece.photo img{display:block;width:100%;height:auto;max-height:420px;border-radius:12px}
+.piece.photo{width:max-content;max-width:100%;align-self:flex-start}
+.piece.photo img{display:block;width:auto;max-width:100%;height:auto;max-height:420px;object-fit:contain;border-radius:12px}
 .pollrow{position:relative;display:inline-flex;align-self:flex-start;max-width:100%;vertical-align:top}
 .pollchip{display:inline-flex;align-items:center;gap:10px;max-width:min(280px,100%);border:0;border-radius:18px;background:#fff;text-align:left;padding:8px 36px 8px 8px;cursor:pointer;box-shadow:4px 4px 10px #d8d2ee,-3px -3px 8px #fff,0 0 0 1px #e8e4f4}
 .pollchip i{width:44px;height:44px;border-radius:13px;background:#f6f3ff;color:#6644e0;display:grid;place-items:center;flex:none}
@@ -179,8 +179,13 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .sg .stkplus{width:100%;height:72px;border:1px dashed #d4c8fc;border-radius:16px;background:#fbf7fd;color:#4600f3;cursor:pointer;display:grid;place-items:center;box-shadow:none}
 .trimodal{width:min(520px,100%)}
 .trimbox{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:12px}
+.trimdurwrap{position:relative}
 .trimdur,.trimplay{height:44px;border:0;border-radius:16px;background:#fff;color:#1f1b2e;font-size:14px;font-weight:700;box-shadow:0 8px 24px rgba(15,23,42,.06);cursor:pointer}
 .trimdur{min-width:44px;padding:0 12px}
+.trimmenu{position:absolute;left:0;top:48px;z-index:6;display:none;width:132px;max-height:208px;overflow:auto;background:#fff;border:1px solid #f3f4f6;border-radius:16px;padding:4px 0;box-shadow:0 8px 24px rgba(15,23,42,.08)}
+.trimmenu.open{display:block}
+.trimmenu button{display:block;width:100%;border:0;background:transparent;text-align:left;padding:8px 12px;font-size:14px;font-weight:600;color:#374151;cursor:pointer}
+.trimmenu button:hover{background:#f8fafc}
 .trimplay{width:44px;display:grid;place-items:center}
 .trimline{position:relative;height:20px}
 .trimline span{position:absolute;left:0;right:0;top:50%;height:1px;background:#e5e7eb}
@@ -533,7 +538,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="mhd"><h2>Cortar áudio</h2><button type="button" class="x" id="trimx" aria-label="Fechar">×</button></div>
     <audio id="trima" class="hide" preload="metadata"></audio>
     <div class="trimbox">
-      <button type="button" class="trimdur" id="trimDur" aria-label="Duração do trecho">0:00</button>
+      <div class="trimdurwrap"><button type="button" class="trimdur" id="trimDur" aria-haspopup="menu" aria-expanded="false" aria-label="Duração do trecho">…</button><div class="trimmenu" id="trimMenu" role="menu" aria-label="Opções de duração"></div></div>
       <div class="trimline" id="trimLine"><span id="trimHead"></span><button type="button" class="trimknob" id="trimA" aria-label="Ajustar início"></button><button type="button" class="trimknob" id="trimB" aria-label="Ajustar fim"></button></div>
       <button type="button" class="trimplay" id="trimPlay" aria-label="Reproduzir trecho"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg></button>
       <div class="trimwave" id="trimWave" role="slider" aria-label="Trecho do áudio"><div class="trimbars" id="trimBars"></div><div class="trimframe" id="trimFrame"></div></div>
@@ -543,7 +548,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="fo"><button type="button" class="btn ghost" id="trimc">Cancelar</button><button type="submit" class="btn main">Usar este trecho</button></div>
   </form>
 </div>
-<script src="/emoji-library.js?v=27"></script>
-<script src="/feedbacks.js?v=27"></script>
+<script src="/emoji-library.js?v=28"></script>
+<script src="/feedbacks.js?v=28"></script>
 </body>
 </html>
