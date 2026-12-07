@@ -936,7 +936,7 @@ function textPiece(piece, hint, tail){
 }
 function care(piece){return caret&&caret.id===piece.id?' care-'+caret.rim:''}
 function rimBtns(piece, sides){
-  return sides.map(side=>`<button type="button" class="rim ${side}" data-rim="${side}" data-rimid="${piece.id}" tabindex="-1" aria-label="${side==='left'||side==='top'?'Antes':'Depois'}"></button>`).join('');
+  return sides.map(side=>`<button type="button" class="rim r-${side}" data-rim="${side}" data-rimid="${piece.id}" tabindex="-1" aria-label="${side==='left'||side==='top'?'Antes':'Depois'}"></button>`).join('');
 }
 function xBtn(id, label, extra){
   return `<button type="button" class="xbtn${extra?' '+extra:''}" data-rm="${id}" aria-label="${label}">×</button>`;
