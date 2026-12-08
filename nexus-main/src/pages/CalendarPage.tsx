@@ -388,10 +388,10 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
           subtitle={birthdaysFocus ? undefined : 'Acompanhe seus compromissos, eventos e aniversários da equipe.'}
           aside={
             <div className="flex shrink-0 items-center gap-2">
-              <button type="button" aria-label={birthdaysFocus ? 'Voltar ao calendário' : 'Aniversários'} aria-pressed={birthdaysFocus} onClick={birthdaysFocus ? openCalendar : openBirthdays} className="grid h-11 w-11 place-items-center rounded-[11px] bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]">
-                {birthdaysFocus ? <Calendar className="h-5 w-5" strokeWidth={1.75} /> : <Cake className="h-5 w-5" strokeWidth={1.75} />}
+              <button type="button" aria-label={birthdaysFocus ? 'Voltar ao calendário' : 'Aniversários'} aria-pressed={birthdaysFocus} onClick={birthdaysFocus ? openCalendar : openBirthdays} className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
+                {birthdaysFocus ? <Calendar className="h-4 w-4" strokeWidth={1.75} /> : <Cake className="h-4 w-4" strokeWidth={1.75} />}
               </button>
-              <button type="button" onClick={() => { setEditingEvent(null); setCreateType('reuniao'); setEditorOpen(true); }} className="inline-flex h-11 items-center gap-2 rounded-[11px] bg-[#6644e0] px-5 text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]">
+              <button type="button" onClick={() => { setEditingEvent(null); setCreateType('reuniao'); setEditorOpen(true); }} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-[0_10px_15px_-3px_rgba(37,99,235,0.25),0_4px_6px_-4px_rgba(37,99,235,0.25)] hover:bg-blue-500">
                 <Plus className="h-4 w-4" /> Novo evento
               </button>
             </div>

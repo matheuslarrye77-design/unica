@@ -287,7 +287,7 @@ export const EmployeeDirectoryPage: FC = () => {
           title="Equipe"
           subtitle="Conheça nossos colaboradores e suas informações de contato."
           aside={canManageTeam ? (
-            <button type="button" className="inline-flex h-[42px] items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]" onClick={openAdd}>
+            <button type="button" className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-[0_10px_15px_-3px_rgba(37,99,235,0.25),0_4px_6px_-4px_rgba(37,99,235,0.25)] hover:bg-blue-500" onClick={openAdd}>
               <Plus className="h-4 w-4" /> Adicionar membro
             </button>
           ) : null}
