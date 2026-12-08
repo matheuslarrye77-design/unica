@@ -6,6 +6,7 @@ import { actor, useDemoProfile } from '@/lib/session';
 import { isLeader, refreshMoods, useInstitution } from '@/lib/institution';
 import { usePageSearch } from '@/lib/pageSearch';
 import { ImageCrop } from '@/components/journal/ImageCrop';
+import { AudioTrim } from './AudioTrim';
 import { CreatePost, type NewPostDraft } from './CreatePost';
 import { articleCover, articleSummary, getJournalArticles } from '@/data/journal';
 import { useSearchParams } from 'react-router-dom';
@@ -31,6 +32,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [sharePost, setSharePost] = useState<SocialPost | null>(null);
   const [commentCrop, setCommentCrop] = useState<{ postId: string; file: File } | null>(null);
+  const [commentAudio, setCommentAudio] = useState<{ postId: string; file: File } | null>(null);
   const feedTicket = useRef(0);
   const feedWarned = useRef(false);
   const newsId = mode === 'mural' ? params.get('noticia') : null;
@@ -43,6 +45,14 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     const kind: CommentMedia['kind'] = forced ?? (file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : file.type.startsWith('image/') ? (file.type === 'image/gif' ? 'gif' : 'image') : 'document');
     if (kind === 'image') {
       setCommentCrop({ postId, file });
+      return;
+    }
+    if (kind === 'audio') {
+      if (file.size > 80 * 1024 * 1024) {
+        toast.error('O áudio passa de 80 MB.');
+        return;
+      }
+      setCommentAudio({ postId, file });
       return;
     }
     attachCommentFile(postId, file, kind);
@@ -298,6 +308,17 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
             const current = commentCrop;
             setCommentCrop(null);
             attachCommentFile(current.postId, ready, 'image');
+          }}
+        />
+      ) : null}
+      {commentAudio ? (
+        <AudioTrim
+          file={commentAudio.file}
+          onCancel={() => setCommentAudio(null)}
+          onConfirm={(ready) => {
+            const current = commentAudio;
+            setCommentAudio(null);
+            attachCommentFile(current.postId, ready, 'audio');
           }}
         />
       ) : null}

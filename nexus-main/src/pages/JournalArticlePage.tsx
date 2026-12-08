@@ -1,3 +1,4 @@
+import { AudioTrim } from '@/components/social/AudioTrim';
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { JournalEditor } from '@/components/journal/JournalEditor';
 import { JournalBadge, JournalRichText } from '@/components/journal/JournalVisual';
@@ -88,6 +89,7 @@ const CommentComposer: FC<{
   const [media, setMedia] = useState<JournalCommentMedia[]>([]);
   const [recording, setRecording] = useState(false);
   const [crops, setCrops] = useState<File[]>([]);
+  const [audioFile, setAudioFile] = useState<File | null>(null);
   const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -105,12 +107,11 @@ const CommentComposer: FC<{
     live.current?.getTracks().forEach((track) => track.stop());
   }, []);
 
-  async function addFile(file: File) {
+  async function placeFile(file: File, kind: JournalCommentMedia['kind']) {
     if (media.length >= 8) {
       toast.error('Dá para enviar até 8 arquivos.');
       return;
     }
-    const kind: JournalCommentMedia['kind'] = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : 'document';
     const local = URL.createObjectURL(file);
     setMedia((current) => [...current, { kind, url: local, name: file.name }]);
     try {
@@ -120,6 +121,23 @@ const CommentComposer: FC<{
       setMedia((current) => current.filter((item) => item.url !== local));
       toast.error('Não foi possível enviar o arquivo.');
     }
+  }
+
+  async function addFile(file: File) {
+    if (media.length >= 8) {
+      toast.error('Dá para enviar até 8 arquivos.');
+      return;
+    }
+    const kind: JournalCommentMedia['kind'] = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : 'document';
+    if (kind === 'audio') {
+      if (file.size > 80 * 1024 * 1024) {
+        toast.error('O áudio passa de 80 MB.');
+        return;
+      }
+      setAudioFile(file);
+      return;
+    }
+    await placeFile(file, kind);
   }
 
   async function toggleRecord() {
@@ -206,6 +224,13 @@ const CommentComposer: FC<{
         onSticker={(url) => pushPiece('sticker', url, 'Figurinha')}
         onGif={(url) => pushPiece('gif', url, 'GIF')}
       />
+      {audioFile ? (
+        <AudioTrim
+          file={audioFile}
+          onCancel={() => setAudioFile(null)}
+          onConfirm={(ready) => { setAudioFile(null); void placeFile(ready, 'audio'); }}
+        />
+      ) : null}
       {crops[0] ? (
         <ImageCrop
           file={crops[0]}
