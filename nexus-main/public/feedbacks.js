@@ -233,6 +233,27 @@ const byId=id=>msgs.find(m=>m.id===id);
 
 const audios={},rates={};
 function wave(seed,n=36){let h=0;for(const c of String(seed))h=(h*31+c.charCodeAt(0))>>>0;return Array.from({length:n},()=>{h=(h*1664525+1013904223)>>>0;return 6+(h>>>24)%22})}
+function fitWave(el){
+  const url=el.closest('.ap')?.dataset.au||'';
+  const width=el.clientWidth;
+  if(width<24) return;
+  let n=Math.round((width+2)/5);
+  if(n*3>width) n=Math.floor(width/3);
+  n=Math.max(4, n);
+  if(Number(el.dataset.n)===n) return;
+  el.dataset.n=String(n);
+  el.innerHTML=wave(url,n).map(h=>`<i style="height:${h}px"></i>`).join('');
+  if(url&&audios[url]) paintAp(url);
+}
+const waveObserver=new ResizeObserver(entries=>{for(const entry of entries) fitWave(entry.target)});
+function watchWaves(root=document){
+  root.querySelectorAll('.wv').forEach(el=>{
+    fitWave(el);
+    if(el.dataset.watch) return;
+    el.dataset.watch='1';
+    waveObserver.observe(el);
+  });
+}
 function audHTML(url,dur){return `<div class="ap" data-au="${esc(url)}"><button type="button" class="plb" data-play aria-label="Reproduzir">${I(P.play,17)}</button><div class="wv" data-seek>${wave(url).map(h=>`<i style="height:${h}px"></i>`).join('')}</div><span class="t">${mmss(dur)}</span><button type="button" class="spd" data-spd aria-label="Velocidade">1x</button></div>`}
 function getAudio(url){
   if(audios[url])return audios[url];
@@ -252,7 +273,7 @@ function paintAp(url){
   });
 }
 function setPlay(url,on){document.querySelectorAll('.ap').forEach(ap=>{if(ap.dataset.au===url)ap.querySelector('[data-play]').innerHTML=I(on?P.pause:P.play,17)})}
-function hydrateAudio(root=document){root.querySelectorAll('.ap').forEach(ap=>{const a=getAudio(ap.dataset.au);paintAp(ap.dataset.au);setPlay(ap.dataset.au,!a.paused);const r=rates[ap.dataset.au]||1;ap.querySelector('[data-spd]').textContent=(r===1?'1':String(r))+'x'})}
+function hydrateAudio(root=document){watchWaves(root); root.querySelectorAll('.ap').forEach(ap=>{const a=getAudio(ap.dataset.au);paintAp(ap.dataset.au);setPlay(ap.dataset.au,!a.paused);const r=rates[ap.dataset.au]||1;ap.querySelector('[data-spd]').textContent=(r===1?'1':String(r))+'x'})}
 function mediaHTML(media){
   const imgs=(media||[]).filter(m=>m.kind==='img'),out=[];
   if(imgs.length)out.push(`<div class="imgs n${Math.min(imgs.length,2)}">${imgs.map((m,i)=>`<button type="button" data-gal="${i}" aria-label="Ampliar foto ${i+1}"><img src="${m.url}" alt="Foto ${i+1}"></button>`).join('')}</div>`);

@@ -19,7 +19,7 @@ export const FeedbacksChatPage: FC = () => {
   return (
     <PageFrame bleed>
       {trimOpen ? <div className="fixed inset-0 z-[45] bg-slate-900/25 backdrop-blur-md" aria-hidden="true" /> : null}
-      <iframe title="Feedbacks" src="/feedbacks.html?v=29" className={`block h-full w-full border-0 bg-white ${trimOpen ? 'relative z-[60]' : ''}`} />
+      <iframe title="Feedbacks" src="/feedbacks.html?v=31" className={`block h-full w-full border-0 bg-white ${trimOpen ? 'relative z-[60]' : ''}`} />
     </PageFrame>
   );
 };
