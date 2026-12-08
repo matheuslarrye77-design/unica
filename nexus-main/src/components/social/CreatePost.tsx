@@ -7,6 +7,7 @@ import { MOODS } from '@/components/shell/TeamMood';
 import { uploadMedia } from '@/lib/feed';
 import { actor } from '@/lib/session';
 import { AudioTrim } from './AudioTrim';
+import { WaveAudio } from './WaveAudio';
 import { ComposerExtras } from './ComposerExtras';
 import { ImageAdjust } from './ImageAdjust';
 import type { Attachment, PollOption, PostBlock, SocialPost } from './types';
@@ -1019,10 +1020,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
           </div>
         ) : null}
         {block.type === 'audio' ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-white px-3 py-2 text-sm">
-            <span className="flex min-w-0 items-center gap-2"><AudioLines className="h-4 w-4 text-primary" />{block.name}</span>
-            <button type="button" onClick={() => removeBlock(block.id)} aria-label="Remover áudio" className="relative z-20"><X className="h-4 w-4" /></button>
-          </div>
+          <WaveAudio url={block.url} start={block.start} duration={block.duration} onRemove={() => removeBlock(block.id)} />
         ) : null}
         {block.type === 'document' ? (
           <div className="flex items-center justify-between rounded-xl border border-border bg-white px-3 py-2 text-sm">

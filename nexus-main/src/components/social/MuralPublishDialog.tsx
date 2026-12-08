@@ -1,7 +1,7 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { AudioTrim } from '@/components/social/AudioTrim';
-import { RatedAudio } from '@/components/social/AudioSpeed';
+import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalNewsCard } from '@/components/social/JournalNewsCard';
 import { PostCard } from '@/components/social/PostCard';
 import { ExpandProvider } from '@/components/social/ReadMore';
@@ -503,9 +503,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                 </div>
 
                 {attachments.map((item, index) => item.type === 'audio' && item.url ? (
-                  <div key={`audio-${item.url}-${index}`} className="relative mt-3 rounded-xl border border-border px-3 py-2">
-                    <RatedAudio src={item.url} className="min-w-0 flex-1" />
-                    <button type="button" aria-label="Remover áudio" onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="absolute right-2 top-2 rounded-full bg-background/90 p-1"><X className="h-4 w-4" /></button>
+                  <div key={`audio-${item.url}-${index}`} className="mt-3">
+                    <WaveAudio url={item.url} start={item.start} duration={item.duration} onRemove={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))} />
                   </div>
                 ) : null)}
 

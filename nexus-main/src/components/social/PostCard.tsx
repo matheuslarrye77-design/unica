@@ -2,10 +2,10 @@ import { Emoji } from '@/components/Emoji';
 import { MOODS } from '@/components/shell/TeamMood';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Award, FileText, Lock, MoreHorizontal } from 'lucide-react';
-import { SpeedButton, useAudioRate } from './AudioSpeed';
 import { PhotoGallery, ZoomImage } from './PhotoGallery';
 import { ReadMore } from './ReadMore';
-import { useEffect, useState, type FC, type ReactElement } from 'react';
+import { WaveAudio } from './WaveAudio';
+import { useState, type FC, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { AnnouncementPost } from './AnnouncementPost';
 import { Comments } from './Comments';
@@ -15,35 +15,6 @@ import { PostActions } from './PostActions';
 import { RecognitionPost } from './RecognitionPost';
 import { CreatePost, type NewPostDraft } from './CreatePost';
 import type { CommentMedia, PostBlock, SocialPost } from './types';
-
-const AudioClip: FC<{ url: string; start: number; duration?: number }> = ({ url, start, duration }) => {
-  const { ref, rate, cycle, apply } = useAudioRate();
-  useEffect(() => {
-    const audio = ref.current;
-    if (!audio) return;
-    const place = () => {
-      if (audio.currentTime < start || (duration && audio.currentTime >= start + duration)) audio.currentTime = start;
-    };
-    const tick = () => {
-      if (duration && audio.currentTime >= start + duration) {
-        audio.pause();
-        audio.currentTime = start;
-      }
-    };
-    audio.addEventListener('play', place);
-    audio.addEventListener('timeupdate', tick);
-    return () => {
-      audio.removeEventListener('play', place);
-      audio.removeEventListener('timeupdate', tick);
-    };
-  }, [start, duration, ref]);
-  return (
-    <div className="flex w-full items-center gap-2">
-      <audio ref={ref} src={url} controls preload="metadata" className="min-w-0 flex-1" onPlay={apply} />
-      <SpeedButton rate={rate} onCycle={cycle} />
-    </div>
-  );
-};
 
 const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVote: (optionId: string) => void }> = ({ blocks, domId, post, onVote }) => {
   const postId = post.id;
@@ -90,11 +61,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
       return;
     }
     if (block.type === 'audio') {
-      pieces.push(
-        <div key={`${postId}-audio-${index}`} className="rounded-xl border border-border px-3 py-2">
-          <AudioClip url={block.url} start={block.start ?? 0} duration={block.duration} />
-        </div>,
-      );
+      pieces.push(<WaveAudio key={`${postId}-audio-${index}`} url={block.url} start={block.start ?? 0} duration={block.duration} />);
       return;
     }
     if (block.type === 'document') {
@@ -256,11 +223,7 @@ export const PostCard: FC<{
       {!composed ? (post.attachments?.length ? post.attachments : post.attachment ? [post.attachment] : []).filter((item) => !item.url || !blockUrls.has(item.url)).map((item, index) => (
         <div key={`${item.url ?? item.name}-${index}`}>
           {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" className="mt-3 max-h-[420px] w-full rounded-xl bg-black" /> : null}
-          {item.type === 'audio' && item.url ? (
-            <div className="mt-3 rounded-xl border border-border px-3 py-2">
-              <AudioClip url={item.url} start={item.start ?? 0} duration={item.duration} />
-            </div>
-          ) : null}
+          {item.type === 'audio' && item.url ? <div className="mt-3"><WaveAudio url={item.url} start={item.start ?? 0} duration={item.duration} /></div> : null}
           {item.type === 'document' ? (
             item.url ? (
               <a href={item.url} download={item.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm text-foreground">
