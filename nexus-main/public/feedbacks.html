@@ -190,10 +190,11 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .trimline{position:relative;height:20px}
 .trimline span{position:absolute;left:0;right:0;top:50%;height:1px;background:#e5e7eb}
 .trimknob{position:absolute;top:50%;width:14px;height:14px;border:0;border-radius:50%;background:#6B33F6;transform:translate(-50%,-50%);padding:0;cursor:ew-resize}
-.trimwave{position:relative;grid-column:2;height:96px;margin-top:12px;touch-action:none}
+.trimwave{position:relative;grid-column:2;height:96px;margin-top:12px;touch-action:none;overflow:hidden}
 .trimbars{position:absolute;left:0;right:0;top:12px;bottom:12px;display:flex;align-items:center;justify-content:space-between}
-.trimbars i{width:2px;border-radius:999px;background:#374151;flex:none}
+.trimbars i{width:2px;flex:0 0 2px;border-radius:999px;background:#374151}
 .trimframe{position:absolute;top:4px;bottom:4px;border-radius:10px;padding:6px;background:conic-gradient(from 0deg,#FF3B30 0deg,#FF4F93 70deg,#FF4F93 110deg,#6B33F6 160deg,#4600F3 210deg,#4600F3 250deg,#FF4F93 300deg,#FFE14A 328deg,#FF9A1A 348deg,#FF3B30 360deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+#trimov{background:rgba(15,23,42,.25);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 .sg .xstk{position:absolute;top:2px;right:2px;width:18px;height:18px;border:0;border-radius:0;background:transparent;color:#1f1b2e;font-size:14px;line-height:18px;text-align:center;padding:0;box-shadow:none}
 .prow{display:flex;align-items:center;gap:8px}
 .pn{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:#ece6ff;color:#4f33b8;font-size:11px;font-weight:800;flex:none}
@@ -548,7 +549,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="fo"><button type="button" class="btn ghost" id="trimc">Cancelar</button><button type="submit" class="btn main">Usar este trecho</button></div>
   </form>
 </div>
-<script src="/emoji-library.js?v=28"></script>
-<script src="/feedbacks.js?v=28"></script>
+<script src="/emoji-library.js?v=29"></script>
+<script src="/feedbacks.js?v=29"></script>
 </body>
 </html>

@@ -1483,8 +1483,10 @@ function clipChoices(total){
 }
 function durLabel(seconds, whole){
   if(whole) return 'Tudo';
-  if(seconds>=60) return `${Math.max(1, Math.round(seconds/60))} min`;
-  return mmss(seconds);
+  return `${Math.max(1, Math.round(seconds/60))} min`;
+}
+function tellTrim(open){
+  try{parent.postMessage({type:'unica-trim', open:!!open}, location.origin)}catch(_){}
 }
 function encodeWav(buffer){
   const channels=buffer.numberOfChannels, rate=buffer.sampleRate, length=buffer.length;
@@ -1533,7 +1535,7 @@ function paintTrim(){
   if($('trimA')) $('trimA').style.left=left+'%';
   if($('trimB')) $('trimB').style.left=Math.min(100, left+width)+'%';
   const chosen=Math.max(0, end-start);
-  const label=durLabel(chosen, trimWhole&&Math.abs(chosen-total)<0.35&&start<0.35);
+  const label=durLabel(chosen, trimWhole);
   $('trimLen').textContent=mmss(chosen);
   if($('trimDur')) $('trimDur').textContent=total?label:'…';
 }
@@ -1541,7 +1543,6 @@ function setTrim(start, end){
   const total=Number($('trimStart').dataset.total)||0;
   const from=Math.max(0, Math.min(start, total));
   const to=Math.max(from, Math.min(end, total||end));
-  trimWhole=from<0.35&&Math.abs((to-from)-total)<0.35;
   $('trimStart').value=String(from);
   $('trimEnd').value=String(to);
   paintTrim();
@@ -1549,7 +1550,7 @@ function setTrim(start, end){
 async function paintWave(file){
   const bars=$('trimBars');
   if(!bars) return;
-  const count=160;
+  const count=64;
   let peaks=Array.from({length:count},()=>0.28);
   trimBuffer=null;
   if(file.size>24*1024*1024){bars.innerHTML=peaks.map(peak=>`<i style="height:${Math.max(6, Math.round(peak*68))}px"></i>`).join(''); return}
@@ -1586,12 +1587,14 @@ function openTrim(file){
   audio.src=trimUrl;
   $('trimov').classList.add('open');
   $('trimov').setAttribute('aria-hidden','false');
+  tellTrim(true);
   void paintWave(file);
   audio.onloadedmetadata=()=>{
     const total=Number.isFinite(audio.duration)?audio.duration:0;
     $('trimStart').dataset.total=String(total);
-    trimWhole=true;
-    setTrim(0, total);
+    const selected=Math.min(total, 120);
+    trimWhole=false;
+    setTrim(0, selected);
   };
 }
 function closeTrim(){
@@ -1608,6 +1611,7 @@ function closeTrim(){
   trimBuffer=null;
   const next=trimQueue.shift();
   if(next) openTrim(next);
+  else tellTrim(false);
 }
 async function confirmTrim(event){
   event.preventDefault();
@@ -1644,6 +1648,7 @@ async function confirmTrim(event){
 function dragTrim(which, event){
   event.preventDefault();
   event.stopPropagation();
+  if(which!=='move') trimWhole=false;
   if($('trimMenu')) $('trimMenu').classList.remove('open');
   const rect=(which==='move'?$('trimWave'):$('trimLine')).getBoundingClientRect();
   const originStart=Number($('trimStart').value)||0;
