@@ -2,9 +2,10 @@ import { Emoji } from '@/components/Emoji';
 import { MOODS } from '@/components/shell/TeamMood';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Award, FileText, Lock, MoreHorizontal } from 'lucide-react';
+import { SpeedButton, useAudioRate } from './AudioSpeed';
 import { PhotoGallery, ZoomImage } from './PhotoGallery';
 import { ReadMore } from './ReadMore';
-import { useEffect, useRef, useState, type FC, type ReactElement } from 'react';
+import { useEffect, useState, type FC, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { AnnouncementPost } from './AnnouncementPost';
 import { Comments } from './Comments';
@@ -16,7 +17,7 @@ import { CreatePost, type NewPostDraft } from './CreatePost';
 import type { CommentMedia, PostBlock, SocialPost } from './types';
 
 const AudioClip: FC<{ url: string; start: number; duration?: number }> = ({ url, start, duration }) => {
-  const ref = useRef<HTMLAudioElement>(null);
+  const { ref, rate, cycle, apply } = useAudioRate();
   useEffect(() => {
     const audio = ref.current;
     if (!audio) return;
@@ -35,8 +36,13 @@ const AudioClip: FC<{ url: string; start: number; duration?: number }> = ({ url,
       audio.removeEventListener('play', place);
       audio.removeEventListener('timeupdate', tick);
     };
-  }, [start, duration]);
-  return <audio ref={ref} src={url} controls preload="metadata" className="w-full" />;
+  }, [start, duration, ref]);
+  return (
+    <div className="flex w-full items-center gap-2">
+      <audio ref={ref} src={url} controls preload="metadata" className="min-w-0 flex-1" onPlay={apply} />
+      <SpeedButton rate={rate} onCycle={cycle} />
+    </div>
+  );
 };
 
 const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVote: (optionId: string) => void }> = ({ blocks, domId, post, onVote }) => {

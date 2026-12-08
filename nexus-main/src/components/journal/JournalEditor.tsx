@@ -1,5 +1,6 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { AudioTrim } from '@/components/social/AudioTrim';
+import { SpeedButton, useAudioRate } from '@/components/social/AudioSpeed';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { JournalCover, JournalRichText, categoryTone } from '@/components/journal/JournalVisual';
@@ -232,7 +233,7 @@ const AttachedMedia: FC<{ items: JournalMedia[]; onRemove?: (id: string) => void
 );
 
 const ClipAudio: FC<{ url: string; start?: number; duration?: number }> = ({ url, start = 0, duration }) => {
-  const ref = useRef<HTMLAudioElement>(null);
+  const { ref, rate, cycle, apply } = useAudioRate();
   useEffect(() => {
     const audio = ref.current;
     if (!audio) return;
@@ -251,8 +252,13 @@ const ClipAudio: FC<{ url: string; start?: number; duration?: number }> = ({ url
       audio.removeEventListener('play', place);
       audio.removeEventListener('timeupdate', tick);
     };
-  }, [start, duration, url]);
-  return <audio ref={ref} controls src={url} preload="metadata" className="h-8 w-full" />;
+  }, [start, duration, url, ref]);
+  return (
+    <div className="flex w-full items-center gap-2">
+      <audio ref={ref} controls src={url} preload="metadata" className="h-8 min-w-0 flex-1" onPlay={apply} />
+      <SpeedButton rate={rate} onCycle={cycle} />
+    </div>
+  );
 };
 
 function revealJournalField(node: HTMLElement) {

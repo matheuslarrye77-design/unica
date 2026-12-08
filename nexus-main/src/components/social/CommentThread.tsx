@@ -1,7 +1,8 @@
 import { EmojiText } from '@/components/Emoji';
 import { FileText, Heart, MoreHorizontal, Pause, Play, Reply, Star, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useState, type FC } from 'react';
 import { forgetSticker, keepSticker, stickerIsSaved } from '@/lib/stickers';
+import { SpeedButton, useAudioRate } from './AudioSpeed';
 import { ZoomImage } from './PhotoGallery';
 import type { CommentMedia } from './types';
 
@@ -204,8 +205,12 @@ function clock(seconds: number) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+function finiteAudio(value: number) {
+  return Number.isFinite(value) && value > 0 && value < 1e7 ? value : 0;
+}
+
 const CommentAudio: FC<{ url: string }> = ({ url }) => {
-  const ref = useRef<HTMLAudioElement>(null);
+  const { ref, rate, cycle, apply } = useAudioRate();
   const [playing, setPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
   const [at, setAt] = useState(0);
@@ -216,19 +221,46 @@ const CommentAudio: FC<{ url: string }> = ({ url }) => {
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
-  }, []);
+  }, [ref]);
+
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    const tick = () => {
+      const audio = ref.current;
+      if (audio) setAt(audio.currentTime || 0);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, ref]);
 
   const progress = duration > 0 ? Math.min(1, at / duration) : 0;
   const left = Math.max(0, duration - at);
+  const played = Math.round(progress * BARS.length);
 
   return (
-    <div className="flex w-[min(280px,64vw)] items-center gap-2.5 rounded-full bg-white py-[5px] pr-3.5 pl-[5px] shadow-[0_0_0_1px_#e8e4f4]">
+    <div className="flex w-[min(320px,72vw)] items-center gap-2 rounded-full bg-white py-[5px] pr-3 pl-[5px] shadow-[0_0_0_1px_#e8e4f4]">
       <audio
         ref={ref}
         src={url}
         preload="metadata"
         className="hidden"
-        onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
+        onLoadedMetadata={(event) => {
+          const audio = event.currentTarget;
+          const known = finiteAudio(audio.duration);
+          if (known) { setDuration(known); return; }
+          const unlock = () => {
+            audio.removeEventListener('durationchange', unlock);
+            const next = finiteAudio(audio.duration);
+            if (next) {
+              if (audio.paused) audio.currentTime = 0;
+              setDuration(next);
+            }
+          };
+          audio.addEventListener('durationchange', unlock);
+          try { audio.currentTime = 1e101; } catch { /* o navegador informa a duração no próximo evento */ }
+        }}
         onTimeUpdate={(event) => setAt(event.currentTarget.currentTime)}
         onEnded={() => { setPlaying(false); setAt(0); }}
       />
@@ -243,18 +275,21 @@ const CommentAudio: FC<{ url: string }> = ({ url }) => {
             setPlaying(false);
             return;
           }
+          apply();
           void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
         }}
         className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8]"
       >
         {playing ? <Pause className="h-3.5 w-3.5" fill="currentColor" /> : <Play className="h-3.5 w-3.5" fill="currentColor" />}
       </button>
-      <span className="flex h-6 flex-1 items-center gap-0.5">
+      <span className="relative flex h-6 flex-1 items-center gap-0.5">
+        <span className="pointer-events-none absolute top-0 bottom-0 z-[1] w-0.5 rounded-full bg-[#4600f3] shadow-[0_0_0_2px_#fff]" style={{ left: `${progress * 100}%`, opacity: playing || at > 0.05 ? 1 : 0 }} />
         {BARS.map((height, index) => (
-          <i key={index} className={`block min-h-1 flex-1 rounded-sm ${index < Math.round(progress * BARS.length) ? 'bg-[#7c5cf5]' : 'bg-[#d9ccff]'}`} style={{ height }} />
+          <i key={index} className={`block min-h-1 flex-1 rounded-sm ${index < played ? 'bg-[#6644e0]' : 'bg-[#d9ccff]'}`} style={{ height }} />
         ))}
       </span>
       <span className="min-w-[30px] text-right text-[11.5px] font-semibold text-[#8a85a0] tabular-nums">{clock(playing || at > 0 ? left : duration)}</span>
+      <SpeedButton rate={rate} onCycle={cycle} />
     </div>
   );
 };

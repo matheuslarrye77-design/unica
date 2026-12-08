@@ -1,5 +1,6 @@
 import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
 import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent } from 'react';
+import { RatedAudio } from './AudioSpeed';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './CommentThread';
 import { ComposerExtras } from './ComposerExtras';
 import { actor } from '@/lib/session';
@@ -154,7 +155,7 @@ export const Comments: FC<{
               <div className="flex flex-col gap-1.5">
                 {pendingMedia.filter((item) => item.kind === 'audio' || item.kind === 'document').map((media) => (
                   <div key={media.url} className="relative w-fit max-w-full">
-                    {media.kind === 'audio' ? <audio src={media.url} controls className="h-10 max-w-full" /> : <span className="inline-flex items-center gap-1 rounded-xl bg-[#F5F7FC] px-2 py-1 pr-7 text-xs"><FileText className="h-3.5 w-3.5" />{media.name || 'Arquivo'}</span>}
+                    {media.kind === 'audio' ? <RatedAudio src={media.url} className="h-10 min-w-0 flex-1" /> : <span className="inline-flex items-center gap-1 rounded-xl bg-[#F5F7FC] px-2 py-1 pr-7 text-xs"><FileText className="h-3.5 w-3.5" />{media.name || 'Arquivo'}</span>}
                     <button type="button" aria-label="Remover anexo" className="absolute -right-1 -top-1 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
                   </div>
                 ))}

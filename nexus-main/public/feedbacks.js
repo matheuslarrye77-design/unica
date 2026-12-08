@@ -235,6 +235,7 @@ const audios={},rates={};
 function wave(seed,n=36){let h=0;for(const c of String(seed))h=(h*31+c.charCodeAt(0))>>>0;return Array.from({length:n},()=>{h=(h*1664525+1013904223)>>>0;return 6+(h>>>24)%22})}
 function fitWave(el){
   const url=el.closest('.ap')?.dataset.au||'';
+  const box=el.querySelector('.bars')||el;
   const width=el.clientWidth;
   if(width<24) return;
   let n=Math.round((width+2)/5);
@@ -242,7 +243,7 @@ function fitWave(el){
   n=Math.max(4, n);
   if(Number(el.dataset.n)===n) return;
   el.dataset.n=String(n);
-  el.innerHTML=wave(url,n).map(h=>`<i style="height:${h}px"></i>`).join('');
+  box.innerHTML=wave(url,n).map(h=>`<i style="height:${h}px"></i>`).join('');
   if(url&&audios[url]) paintAp(url);
 }
 const waveObserver=new ResizeObserver(entries=>{for(const entry of entries) fitWave(entry.target)});
@@ -254,25 +255,64 @@ function watchWaves(root=document){
     waveObserver.observe(el);
   });
 }
-function audHTML(url,dur){return `<div class="ap" data-au="${esc(url)}"><button type="button" class="plb" data-play aria-label="Reproduzir">${I(P.play,17)}</button><div class="wv" data-seek>${wave(url).map(h=>`<i style="height:${h}px"></i>`).join('')}</div><span class="t">${mmss(dur)}</span><button type="button" class="spd" data-spd aria-label="Velocidade">1x</button></div>`}
+function audHTML(url,dur){return `<div class="ap" data-au="${esc(url)}" data-dur="${Number(dur)||0}"><button type="button" class="plb" data-play aria-label="Reproduzir">${I(P.play,17)}</button><div class="wv" data-seek><span class="head"></span><span class="bars">${wave(url).map(h=>`<i style="height:${h}px"></i>`).join('')}</span></div><span class="t">${mmss(dur)}</span><button type="button" class="spd" data-spd aria-label="Velocidade">1x</button></div>`}
+function finiteDur(value){return Number.isFinite(value)&&value>0&&value<1e7?value:0}
+function spanOf(ap,a){
+  const live=finiteDur(a&&a.duration);
+  if(live) return live;
+  const stored=Number(ap&&ap.dataset.dur)||0;
+  return stored>0?stored:0;
+}
 function getAudio(url){
   if(audios[url])return audios[url];
   const a=new Audio(url);audios[url]=a;a.preload='metadata';
-  a.onloadedmetadata=()=>paintAp(url);
+  a.onloadedmetadata=()=>{
+    if(!finiteDur(a.duration)&&!a._probe){
+      const known=[...document.querySelectorAll('.ap')].some(ap=>ap.dataset.au===url&&Number(ap.dataset.dur)>0);
+      if(!known){
+        a._probe=1;
+        const unlock=()=>{
+          a.removeEventListener('durationchange', unlock);
+          if(finiteDur(a.duration)&&a.paused) a.currentTime=0;
+          paintAp(url);
+        };
+        a.addEventListener('durationchange', unlock);
+        try{a.currentTime=1e101}catch(_){}
+      }
+    }
+    paintAp(url);
+  };
   a.ontimeupdate=()=>paintAp(url);
   a.onended=()=>{a.currentTime=0;paintAp(url);setPlay(url,false)};
   return a;
 }
 function paintAp(url){
-  const a=audios[url];document.querySelectorAll('.ap').forEach(ap=>{
+  const a=audios[url];
+  if(!a) return;
+  document.querySelectorAll('.ap').forEach(ap=>{
     if(ap.dataset.au!==url)return;
-    const bars=ap.querySelectorAll('.wv i'),n=a.duration?Math.round((a.currentTime/a.duration)*bars.length):0;
+    const total=spanOf(ap,a);
+    const ratio=total?Math.min(1,Math.max(0,a.currentTime/total)):0;
+    const bars=ap.querySelectorAll('.wv i');
+    const n=Math.round(ratio*bars.length);
     bars.forEach((b,i)=>b.classList.toggle('on',i<n));
-    const shown=(a.paused&&a.currentTime===0)?a.duration:a.currentTime;
-    if(isFinite(shown))ap.querySelector('.t').textContent=mmss(shown);
+    const head=ap.querySelector('.head');
+    const wave=ap.querySelector('.wv');
+    if(head) head.style.left=(ratio*100)+'%';
+    if(wave) wave.classList.toggle('live', !a.paused||a.currentTime>0.05);
+    const shown=(!a.paused||a.currentTime>0.05)?a.currentTime:(total||0);
+    const label=ap.querySelector('.t');
+    if(label&&Number.isFinite(shown)) label.textContent=mmss(shown);
   });
 }
-function setPlay(url,on){document.querySelectorAll('.ap').forEach(ap=>{if(ap.dataset.au===url)ap.querySelector('[data-play]').innerHTML=I(on?P.pause:P.play,17)})}
+let waveFrame=0;
+function followWave(){
+  cancelAnimationFrame(waveFrame);
+  let live=false;
+  Object.keys(audios).forEach(url=>{if(audios[url]&&!audios[url].paused){live=true; paintAp(url)}});
+  if(live) waveFrame=requestAnimationFrame(followWave);
+}
+function setPlay(url,on){document.querySelectorAll('.ap').forEach(ap=>{if(ap.dataset.au===url)ap.querySelector('[data-play]').innerHTML=I(on?P.pause:P.play,17)}); if(on) followWave()}
 function hydrateAudio(root=document){watchWaves(root); root.querySelectorAll('.ap').forEach(ap=>{const a=getAudio(ap.dataset.au);paintAp(ap.dataset.au);setPlay(ap.dataset.au,!a.paused);const r=rates[ap.dataset.au]||1;ap.querySelector('[data-spd]').textContent=(r===1?'1':String(r))+'x'})}
 function mediaHTML(media){
   const imgs=(media||[]).filter(m=>m.kind==='img'),out=[];
@@ -889,7 +929,7 @@ $('feed').onclick=e=>{
     const url=ap.dataset.au,a=getAudio(url);
     if(e.target.closest('[data-spd]')){const r=({1:1.5,1.5:2,2:1})[rates[url]||1];rates[url]=r;a.playbackRate=r;e.target.closest('[data-spd]').textContent=(r===1?'1':String(r))+'x';return}
     const sk=e.target.closest('[data-seek]');
-    if(sk&&a.duration){const r=sk.getBoundingClientRect();a.currentTime=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))*a.duration;paintAp(url);return}
+    if(sk){const total=spanOf(ap,a); if(total){const r=sk.getBoundingClientRect();a.currentTime=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))*total;paintAp(url)} return}
     if(e.target.closest('[data-play]')){
       if(a.paused){Object.keys(audios).forEach(k=>{if(k!==url&&!audios[k].paused){audios[k].pause();setPlay(k,false)}});a.playbackRate=rates[url]||1;a.play().catch(()=>toast('Não foi possível reproduzir o áudio'));setPlay(url,true)}
       else{a.pause();setPlay(url,false)}
@@ -910,17 +950,29 @@ $('feed').addEventListener('keydown',e=>{
   if(e.key==='Escape'){closeComposer(m)}
 });
 
-let vItems=[],vI=0;
-function openV(items,i){vItems=items;vI=i;drawV();$('vw').classList.add('open');$('vw').setAttribute('aria-hidden','false')}
-function closeV(){$('vw').classList.remove('open');$('vw').setAttribute('aria-hidden','true');$('vb').innerHTML=''}
+let vItems=[],vI=0,viewOpen=false;
+function inFrame(){return window.parent&&window.parent!==window}
+function tellView(open){
+  const src=open&&vItems[vI]?vItems[vI]:'';
+  try{parent.postMessage({type:'unica-view', open:!!open, src, index:vI, total:vItems.length}, location.origin)}catch(_){}
+}
+function openV(items,i){vItems=items;vI=i;viewOpen=true;drawV(); if(inFrame()){tellView(true); return} $('vw').classList.add('open');$('vw').setAttribute('aria-hidden','false')}
+function closeV(){viewOpen=false;$('vw').classList.remove('open');$('vw').setAttribute('aria-hidden','true');$('vb').innerHTML='';tellView(false)}
+function stepV(dir){if(!vItems.length) return; vI=(vI+dir+vItems.length)%vItems.length; drawV(); if(inFrame()) tellView(true)}
 function drawV(){const multi=vItems.length>1;$('vb').innerHTML=`<img src="${vItems[vI]}" alt="">`;['vp','vn','vc'].forEach(id=>$(id).classList.toggle('hide',!multi));$('vc').textContent=(vI+1)+' / '+vItems.length}
-$('vp').onclick=e=>{e.stopPropagation();vI=(vI-1+vItems.length)%vItems.length;drawV()};
-$('vn').onclick=e=>{e.stopPropagation();vI=(vI+1)%vItems.length;drawV()};
+$('vp').onclick=e=>{e.stopPropagation();stepV(-1)};
+$('vn').onclick=e=>{e.stopPropagation();stepV(1)};
 $('vx').onclick=closeV;$('vw').onclick=e=>{if(e.target===$('vw'))closeV()};
 addEventListener('keydown',e=>{
   if(e.key==='Escape'){if($('trimov').classList.contains('open')){closeTrim();return}closeBb();closePoll();closeV();closePk();closeRpk();closeRmenu();$('menu').classList.remove('open');$('plus').classList.remove('on')}
   if(e.key===' '&&$('trimov').classList.contains('open')&&document.activeElement.tagName!=='BUTTON'){e.preventDefault();$('cutPlay').click()}
-  if($('vw').classList.contains('open')&&vItems.length>1){if(e.key==='ArrowLeft')$('vp').click();if(e.key==='ArrowRight')$('vn').click()}
+  if(viewOpen&&vItems.length>1){if(e.key==='ArrowLeft'){$('vp').click();return}if(e.key==='ArrowRight'){$('vn').click();return}}
+});
+addEventListener('message',e=>{
+  if(e.origin!==location.origin||!e.data||e.data.type!=='unica-view-nav') return;
+  if(e.data.dir==='close'){closeV(); return}
+  if(e.data.dir==='prev') stepV(-1);
+  if(e.data.dir==='next') stepV(1);
 });
 
 let pieceSeq=1, focusId='p0', editing=null, caret=null;
@@ -1011,7 +1063,6 @@ function drawPieces(keep){
     if(piece.type==='text'){
       const bare=!piece.text.replace(/\n/g,'');
       if(bare&&!piece.text.includes('\n')&&row.length&&next&&next.type==='image'&&next.display) return;
-      if(bare&&!piece.text.includes('\n')&&row.length&&piece===lastText){row.push(piece); return}
       if(bare&&piece.text.includes('\n')&&piece!==lastText){
         flush();
         const blanks=Math.max(0, piece.text.length-1);
@@ -1316,19 +1367,11 @@ async function uploadFile(file, onProgress){
   catch(_){return uploadOnce(file, onProgress)}
 }
 function fitPhoto(img){
-  const apply=()=>{
-    const nw=img.naturalWidth, nh=img.naturalHeight;
-    if(!nw||!nh) return;
-    const sheet=img.closest('.sheet,.flow,.mc')||img.parentElement;
-    const maxW=Math.max(1, (sheet&&sheet.clientWidth)||nw);
-    const maxH=420;
-    let w=Math.min(nw, maxW), h=w*nh/nw;
-    if(h>maxH){h=maxH; w=h*nw/nh}
-    img.style.width=Math.round(w)+'px';
-    img.style.height=Math.round(h)+'px';
-  };
-  if(img.complete&&img.naturalWidth) apply();
-  else img.addEventListener('load', apply, {once:true});
+  img.style.width='100%';
+  img.style.maxWidth='100%';
+  img.style.height='auto';
+  img.style.maxHeight='none';
+  img.style.objectFit='contain';
 }
 function fitPhotos(root){if(root) root.querySelectorAll('.photo img').forEach(fitPhoto)}
 async function addFiles(files, forced){
@@ -1466,7 +1509,7 @@ $('comp').onclick=e=>{
     const url=ap.dataset.au,a=getAudio(url);
     if(e.target.closest('[data-spd]')){const r=({1:1.5,1.5:2,2:1})[rates[url]||1];rates[url]=r;a.playbackRate=r;e.target.closest('[data-spd]').textContent=(r===1?'1':String(r))+'x';return}
     const sk=e.target.closest('[data-seek]');
-    if(sk&&a.duration){const rect=sk.getBoundingClientRect();a.currentTime=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width))*a.duration;paintAp(url);return}
+    if(sk){const total=spanOf(ap,a); if(total){const rect=sk.getBoundingClientRect();a.currentTime=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width))*total;paintAp(url)} return}
     if(e.target.closest('[data-play]')){
       if(a.paused){a.playbackRate=rates[url]||1;void a.play().catch(()=>toast('Não foi possível reproduzir o áudio'));setPlay(url,true)}
       else{a.pause();setPlay(url,false)}

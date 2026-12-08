@@ -1,4 +1,5 @@
 import { type FC } from 'react';
+import { RatedAudio } from './AudioSpeed';
 import { FileText } from 'lucide-react';
 import { ZoomImage } from './PhotoGallery';
 import { PollPost } from './PollPost';
@@ -34,7 +35,7 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
           <ReadMore id={expandId ?? `${post.id}-reconhecimento`} text={caption} className="text-[15px] leading-6 text-[#514663]" />
         </div>
       ) : null}
-      {audios.map((item, index) => item.url ? <audio key={`audio-${index}`} src={item.url} controls className="mt-3 h-10 w-full" /> : null)}
+      {audios.map((item, index) => item.url ? <div key={`audio-${index}`} className="mt-3"><RatedAudio src={item.url} /></div> : null)}
       {stickers.length ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {stickers.map((block, index) => block.type === 'image' ? <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null)}

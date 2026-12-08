@@ -50,9 +50,12 @@ button{-webkit-tap-highlight-color:transparent}
 .me .ap{background:#fff}
 .plb{width:40px;height:40px;border-radius:50%;border:0;background:var(--p600);color:#fff;cursor:pointer;display:grid;place-items:center;flex:none;transition:.15s;box-shadow:0 6px 14px -6px rgba(102,68,224,.7)}
 .plb:hover{background:var(--p700);transform:scale(1.06)}
-.wv{flex:1;display:flex;align-items:center;justify-content:space-between;height:30px;cursor:pointer;min-width:0;overflow:hidden}
+.wv{position:relative;flex:1;display:flex;align-items:center;height:30px;cursor:pointer;min-width:0;overflow:hidden}
+.wv .bars{display:flex;align-items:center;justify-content:space-between;width:100%;height:30px;min-width:0}
 .wv i{width:3px;flex:0 0 3px;border-radius:2px;background:var(--p200);transition:background .12s}
 .wv i.on{background:var(--p600)}
+.wv .head{position:absolute;top:1px;bottom:1px;left:0;width:2px;margin-left:-1px;border-radius:2px;background:#4600f3;box-shadow:0 0 0 2px #fff;pointer-events:none;z-index:1;opacity:0}
+.wv.live .head{opacity:1}
 .ap .t{font-size:12.5px;font-weight:700;color:#4a4560;font-variant-numeric:tabular-nums;min-width:32px;text-align:right}
 .spd{border:0;border-radius:999px;background:#fff;color:var(--p700);font-size:11.5px;font-weight:800;height:24px;min-width:34px;cursor:pointer;box-shadow:var(--sh2);transition:.15s}
 .me .spd{background:var(--p50)}
@@ -119,8 +122,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .srow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
 .stile{display:grid;width:96px;height:96px;place-items:center;overflow:hidden;border-radius:12px;background:#f5f1ff}
 .stile img{width:96px;height:96px;object-fit:contain}
-.flow .photo{display:block;width:max-content;max-width:100%;padding:0;border:0;background:transparent;cursor:zoom-in}
-.flow .photo img{display:block;width:auto;max-width:100%;height:auto;max-height:420px;object-fit:contain;border-radius:12px}
+.flow .photo{display:block;width:100%;max-width:100%;padding:0;border:0;background:transparent;cursor:zoom-in}
+.flow .photo img{display:block;width:100%;max-width:100%;height:auto;max-height:none;object-fit:contain;border-radius:12px}
 .flow .doc{display:inline-flex;align-items:center;gap:8px;border-radius:12px;border:1px solid #e8e4f4;padding:8px 12px;color:#1f1b2e;font-size:14px;font-weight:600;text-decoration:none}
 .editnote{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px;color:#4f33b8;font-size:13px;font-weight:700}
 .editnote button{border:0;background:transparent;color:#6b6682;font-weight:700;cursor:pointer}
@@ -155,8 +158,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .brk{width:100%}
 .caretgrab{position:fixed;left:-40px;top:0;width:1px;height:22px;opacity:0;border:0;padding:0;resize:none}
 .piece.chipmedia img{width:96px;height:96px;object-fit:contain;border-radius:12px;background:#f5f1ff;display:block}
-.piece.photo{width:max-content;max-width:100%;align-self:flex-start}
-.piece.photo img{display:block;width:auto;max-width:100%;height:auto;max-height:420px;object-fit:contain;border-radius:12px}
+.piece.photo{width:100%;max-width:100%;align-self:stretch}
+.piece.photo img{display:block;width:100%;max-width:100%;height:auto;max-height:none;object-fit:contain;border-radius:12px}
 .pollrow{position:relative;display:inline-flex;align-self:flex-start;max-width:100%;vertical-align:top}
 .pollchip{display:inline-flex;align-items:center;gap:10px;max-width:min(280px,100%);border:0;border-radius:18px;background:#fff;text-align:left;padding:8px 36px 8px 8px;cursor:pointer;box-shadow:4px 4px 10px #d8d2ee,-3px -3px 8px #fff,0 0 0 1px #e8e4f4}
 .pollchip i{width:44px;height:44px;border-radius:13px;background:#f6f3ff;color:#6644e0;display:grid;place-items:center;flex:none}
@@ -290,9 +293,10 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .wave i{display:block;width:3px;flex:0 0 3px;border-radius:2px;background:#f0a0a3;height:5px;animation:wv 1s ease-in-out infinite}
 @keyframes wv{0%,100%{height:5px}50%{height:24px}}
 .rl{font-size:12px;color:var(--red);font-weight:600;white-space:nowrap;padding-right:6px}
-.vw{position:fixed;inset:0;background:rgba(20,16,36,.9);z-index:90;display:grid;place-items:center;opacity:0;visibility:hidden;transition:.2s}
+.vw{position:fixed;inset:0;background:rgba(20,16,36,.9);z-index:90;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:.2s}
 .vw.open{opacity:1;visibility:visible}
-.vw img{max-width:min(92vw,1100px);max-height:86vh;border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+#vb{display:flex;align-items:center;justify-content:center;max-width:min(92vw,1100px);max-height:86vh}
+.vw img{display:block;max-width:min(92vw,1100px);max-height:86vh;width:auto;height:auto;object-fit:contain;border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
 .vx,.va{position:absolute;border:0;border-radius:50%;background:rgba(255,255,255,.95);color:#4a4560;cursor:pointer;display:grid;place-items:center;box-shadow:0 8px 20px rgba(0,0,0,.3);transition:.15s}
 .vx{top:18px;right:18px;width:44px;height:44px;font-size:24px;line-height:1}
 .vx:hover{color:var(--red);transform:scale(1.06)}
@@ -567,7 +571,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="cft"><button type="button" class="ccan" id="cutCancel">Cancelar</button><button type="button" class="cok" id="cutOk" disabled>Usar este trecho</button></div>
   </div>
 </div>
-<script src="/emoji-library.js?v=32"></script>
-<script src="/feedbacks.js?v=32"></script>
+<script src="/emoji-library.js?v=33"></script>
+<script src="/feedbacks.js?v=33"></script>
 </body>
 </html>
