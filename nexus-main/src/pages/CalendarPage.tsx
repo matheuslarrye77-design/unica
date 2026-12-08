@@ -400,12 +400,12 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
         {birthdaysFocus ? <BirthdayTicket /> : <>
         <div className="mt-5 rounded-[32px] bg-white p-6 shadow-[12px_12px_28px_#d6deeb,-10px_-10px_24px_#fff] sm:p-7">
           <div className="flex items-center justify-between">
-            <button type="button" aria-label="Mês anterior" onClick={() => { setHoverDay(null); shiftMonth(-1); }} className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#12274a] shadow-[5px_5px_11px_#d6deeb,-5px_-5px_11px_#fff] active:shadow-[inset_3px_3px_7px_#d6deeb,inset_-3px_-3px_7px_#fff]"><ChevronLeft className="h-4 w-4" /></button>
+            <button type="button" aria-label="Mês anterior" onClick={() => { setHoverDay(null); shiftMonth(-1); }} className="grid h-11 w-11 place-items-center rounded-[11px] bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]"><ChevronLeft className="h-4 w-4" /></button>
             <div className="text-center">
               <p className="font-[family-name:var(--ds-font)] text-4xl font-bold tracking-tight text-gray-800">{(() => { const name = currentDate.toLocaleDateString('pt-BR', { month: 'long' }); return name.charAt(0).toUpperCase() + name.slice(1); })()}</p>
               <p className="mt-1 font-[family-name:var(--ds-font)] text-sm font-medium tracking-tight text-gray-500">{year}</p>
             </div>
-            <button type="button" aria-label="Próximo mês" onClick={() => { setHoverDay(null); shiftMonth(1); }} className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#12274a] shadow-[5px_5px_11px_#d6deeb,-5px_-5px_11px_#fff] active:shadow-[inset_3px_3px_7px_#d6deeb,inset_-3px_-3px_7px_#fff]"><ChevronRight className="h-4 w-4" /></button>
+            <button type="button" aria-label="Próximo mês" onClick={() => { setHoverDay(null); shiftMonth(1); }} className="grid h-11 w-11 place-items-center rounded-[11px] bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]"><ChevronRight className="h-4 w-4" /></button>
           </div>
           <div className="relative mt-6 grid grid-cols-7 border-b border-[#eceff5] pb-3 text-center text-[13px] font-bold text-[#12274a]">
             {weekdayLetters.map((day, index) => <div key={`${day}-${index}`} className={index % 6 === 0 ? 'text-[#f0647a]' : undefined}>{day}</div>)}
@@ -575,9 +575,9 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
                   Novo evento
                 </button>
               )}
-              <Button variant="outline" size="sm" onClick={() => shiftMonth(-1)} aria-label="Mês anterior"><ChevronLeft className="h-4 w-4" /></Button>
-              <Button variant="outline" size="sm" onClick={() => { setCurrentDate(new Date()); setSelectedDay(new Date().getDate()); }}>Hoje</Button>
-              <Button variant="outline" size="sm" onClick={() => shiftMonth(1)} aria-label="Próximo mês"><ChevronRight className="h-4 w-4" /></Button>
+              <button type="button" onClick={() => shiftMonth(-1)} aria-label="Mês anterior" className="grid h-9 w-9 place-items-center rounded-[11px] bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]"><ChevronLeft className="h-4 w-4" /></button>
+              <button type="button" onClick={() => { setCurrentDate(new Date()); setSelectedDay(new Date().getDate()); }} className="inline-flex h-9 items-center rounded-[11px] bg-[#6644e0] px-3 text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]">Hoje</button>
+              <button type="button" onClick={() => shiftMonth(1)} aria-label="Próximo mês" className="grid h-9 w-9 place-items-center rounded-[11px] bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]"><ChevronRight className="h-4 w-4" /></button>
             </div>
           </div>
           <div className="overflow-hidden rounded-xl border bg-card/80">

@@ -22,12 +22,15 @@ type Settings = {
   calendar: { theme: string; wallpaperVersion: number };
 };
 
+type FeedbackAttachment = { kind: string; url: string; name?: string };
+
 type FeedbackReply = {
   id: string;
   authorId: string;
   authorName: string | null;
   text: string;
   createdAt: string;
+  attachments?: FeedbackAttachment[];
 };
 
 type Feedback = {
@@ -127,6 +130,24 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
     return roster.get(account.id) ?? account;
   }
 
+  function cleanAttachments(value: unknown) {
+    if (!Array.isArray(value)) return [];
+    const kinds = new Set(['image', 'video', 'audio', 'document', 'sticker', 'gif']);
+    const attachments: FeedbackAttachment[] = [];
+    for (const item of value) {
+      if (!item || typeof item !== 'object') continue;
+      const record = item as { kind?: unknown; url?: unknown; name?: unknown };
+      const kind = String(record.kind ?? '');
+      const url = String(record.url ?? '');
+      if (!kinds.has(kind) || url.length > 2000) continue;
+      const local = url.startsWith('/') && !url.startsWith('//');
+      if (!local && !url.startsWith('https://')) continue;
+      attachments.push({ kind, url, name: String(record.name ?? '').slice(0, 180) });
+      if (attachments.length === 8) break;
+    }
+    return attachments;
+  }
+
   function viewStatus(status: string): 'novo' | 'analise' | 'respondido' {
     if (status === 'analise') return 'analise';
     if (status === 'resolvido' || status === 'respondido') return 'respondido';
@@ -150,6 +171,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         authorName: item.anonymous && reply.authorId === item.authorId ? null : reply.authorName,
         text: reply.text,
         createdAt: reply.createdAt,
+        attachments: cleanAttachments(reply.attachments),
       })),
     };
   }
@@ -391,14 +413,15 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       if (req.method === 'POST' && replyMatch) {
         const { user, access } = feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as { text?: string };
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { text?: string; attachments?: unknown };
         const text = String(body.text ?? '').trim();
-        if (!text || text.length > 10000) return send(res, 400, { error: 'message' });
+        const attachments = cleanAttachments(body.attachments);
+        if ((!text && !attachments.length) || text.length > 10000) return send(res, 400, { error: 'message' });
         const store = load();
         const item = store.feedback.find((entry) => entry.id === replyMatch[1]);
         if (!item) return send(res, 404, { error: 'missing' });
         if (access !== 'gestao' && item.authorId !== user.id) return send(res, 403, { error: 'forbidden' });
-        const recent = (item.replies ?? []).find((entry) => entry.authorId === user.id && entry.text === text && Date.now() - Date.parse(entry.createdAt) < 5000);
+        const recent = (item.replies ?? []).find((entry) => entry.authorId === user.id && entry.text === text && !attachments.length && !(entry.attachments ?? []).length && Date.now() - Date.parse(entry.createdAt) < 5000);
         if (recent) {
           send(res, 200, { feedback: publicFeedback(item) });
           return;
@@ -409,6 +432,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
           authorName: item.anonymous && item.authorId === user.id ? null : user.name,
           text,
           createdAt: new Date().toISOString(),
+          attachments,
         };
         item.replies = [...(item.replies ?? []), reply];
         save(store);

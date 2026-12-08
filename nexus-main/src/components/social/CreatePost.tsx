@@ -1074,10 +1074,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       }
       if (block.type === 'text' && index > 0 && !block.text.replace(/\n/g, '')) {
         const next = blocks[index + 1];
-        if (!block.text.includes('\n') && row.length && next?.type === 'image' && next.display) {
-          row.push(block);
-          return;
-        }
+        if (!block.text.includes('\n') && row.length && next?.type === 'image' && next.display) return;
         flush();
         const last = index === blocks.length - 1;
         if (!last || block.text.includes('\n')) {

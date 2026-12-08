@@ -18,11 +18,18 @@ export type InstitutionSettings = {
 
 export type SuggestionStatus = 'novo' | 'analise' | 'respondido';
 
+export type SuggestionAttachment = {
+  kind: 'image' | 'video' | 'audio' | 'document' | 'sticker' | 'gif';
+  url: string;
+  name?: string;
+};
+
 export type SuggestionReply = {
   id: string;
   authorName: string | null;
   text: string;
   createdAt: string;
+  attachments?: SuggestionAttachment[];
 };
 
 export type FeedbackItem = {
@@ -184,8 +191,8 @@ export async function updateFeedbackStatus(id: string, status: FeedbackItem['sta
   return request<{ feedback: FeedbackItem }>(`/api/feedback/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
 }
 
-export async function replyToFeedback(id: string, text: string) {
-  return request<{ feedback: FeedbackItem }>(`/api/feedback/${id}/replies`, { method: 'POST', body: JSON.stringify({ text }) });
+export async function replyToFeedback(id: string, text: string, attachments: SuggestionAttachment[] = []) {
+  return request<{ feedback: FeedbackItem }>(`/api/feedback/${id}/replies`, { method: 'POST', body: JSON.stringify({ text, attachments }) });
 }
 
 export async function refreshMoods() {

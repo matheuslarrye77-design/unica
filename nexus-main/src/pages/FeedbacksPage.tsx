@@ -1,15 +1,18 @@
 import { FeedbackDialog } from '@/components/FeedbackDialog';
+import { AudioTrim } from '@/components/social/AudioTrim';
 import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { PageHero } from '@/components/social/LilacWash';
+import { WaveAudio } from '@/components/social/WaveAudio';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { Button } from '@/components/ui/button';
-import { isLeader, loadFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionStatus } from '@/lib/institution';
+import { uploadMedia } from '@/lib/feed';
+import { isLeader, loadFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionAttachment, type SuggestionStatus } from '@/lib/institution';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { actor, useDemoProfile } from '@/lib/session';
 import { cn } from '@/lib/utils';
-import { ChevronDown, ChevronRight, Filter, MessageSquare, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileText, Film, Filter, Image as ImageIcon, ImagePlay, MessageSquare, Mic, Paperclip, Plus, Send, Smile, Sticker } from 'lucide-react';
 import { usePageSearch } from '@/lib/pageSearch';
-import { useEffect, useMemo, useRef, useState, type FC, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FC, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 const STATUS: Record<SuggestionStatus, { label: string; dot: string }> = {
@@ -62,8 +65,6 @@ export const FeedbacksPage: FC = () => {
   const [openId, setOpenId] = useState<string | null>(null);
   const [statusMenu, setStatusMenu] = useState<string | null>(null);
   const [savingStatus, setSavingStatus] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [sending, setSending] = useState<string | null>(null);
   const [composer, setComposer] = useState(false);
   const listTicket = useRef(0);
   const filterRef = useRef<HTMLDivElement>(null);
@@ -148,32 +149,9 @@ export const FeedbacksPage: FC = () => {
     }
   }
 
-  async function sendReply(item: FeedbackItem) {
-    const text = (drafts[item.id] ?? '').trim();
-    if (!text || sending) return;
-    setSending(item.id);
-    try {
-      const saved = await replyToFeedback(item.id, text);
-      holdList();
-      setItems((current) => current.map((entry) => (entry.id === item.id ? saved.feedback : entry)));
-      setDrafts((current) => ({ ...current, [item.id]: '' }));
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Não foi possível enviar a resposta.');
-    } finally {
-      setSending(null);
-    }
-  }
-
   function openReply(id: string) {
     setOpenId(id);
     window.setTimeout(() => document.getElementById(`resposta-${id}`)?.focus(), 0);
-  }
-
-  function onReplyKey(event: KeyboardEvent<HTMLTextAreaElement>, item: FeedbackItem) {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      void sendReply(item);
-    }
   }
 
   return (
@@ -250,7 +228,6 @@ export const FeedbacksPage: FC = () => {
             const name = item.anonymous ? 'Anônimo' : item.authorName || 'Colaborador';
             const open = openId === item.id;
             const count = item.replies?.length ?? 0;
-            const draft = drafts[item.id] ?? '';
             return (
               <article key={item.id} className="rounded-[22px] bg-white px-5 py-4 shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4] transition-transform hover:-translate-y-0.5">
                 <div className="flex items-start gap-3.5">
@@ -304,31 +281,16 @@ export const FeedbacksPage: FC = () => {
                         {(item.replies ?? []).map((reply) => {
                           const replyName = reply.authorName || 'Anônimo';
                           return (
-                            <div key={reply.id} className="mb-2.5 flex gap-2.5 text-[13px] leading-[1.45] break-words whitespace-pre-wrap text-[#4a4560]">
+                            <div key={reply.id} className="mb-2.5 flex gap-2.5 text-[13px] leading-[1.45] text-[#4a4560]">
                               <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[10px] font-bold text-[#4f33b8]">{initials(replyName)}</span>
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <b className="block text-xs font-semibold text-[#8a85a0]">{replyName} <span className="font-normal">{whenLabel(reply.createdAt)}</span></b>
-                                {reply.text}
+                                <ReplyBody reply={reply} />
                               </div>
                             </div>
                           );
                         })}
-                        <textarea
-                          id={`resposta-${item.id}`}
-                          value={draft}
-                          maxLength={10000}
-                          onChange={(event) => setDrafts((current) => ({ ...current, [item.id]: event.target.value.slice(0, 10000) }))}
-                          onKeyDown={(event) => onReplyKey(event, item)}
-                          placeholder="Escreva sua resposta…"
-                          aria-label={`Resposta para ${item.title || 'sugestão'}`}
-                          className="grow-note short w-full overflow-y-auto rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 py-[11px] text-sm text-[#1f1b2e] outline-none focus:border-[#9b82ff] focus:bg-white"
-                        />
-                        <ComposerExtras onEmoji={(emoji) => setDrafts((current) => ({ ...current, [item.id]: `${current[item.id] ?? ''}${emoji}` }))} />
-                        <div className="mt-3 flex justify-end">
-                          <Button type="button" disabled={!draft.trim() || sending === item.id} onClick={() => void sendReply(item)}>
-                            {sending === item.id ? 'Enviando...' : 'Enviar resposta'}
-                          </Button>
-                        </div>
+                        <ReplyComposer item={item} onSent={(saved) => { holdList(); setItems((current) => current.map((entry) => (entry.id === item.id ? saved : entry))); }} />
                       </div>
                     ) : null}
                   </div>
@@ -348,5 +310,192 @@ export const FeedbacksPage: FC = () => {
         }}
       />
     </PageFrame>
+  );
+};
+
+type ReplyFile = SuggestionAttachment & { id: string };
+type ReplyPanel = 'emoji' | 'sticker' | 'gif' | null;
+
+function kindOf(file: File): SuggestionAttachment['kind'] {
+  if (file.type === 'image/gif') return 'gif';
+  if (file.type.startsWith('image/')) return 'image';
+  if (file.type.startsWith('video/')) return 'video';
+  if (file.type.startsWith('audio/')) return 'audio';
+  return 'document';
+}
+
+function ReplyBody({ reply }: { reply: FeedbackItem['replies'][number] }) {
+  const files = reply.attachments ?? [];
+  const stickers = files.filter((file) => file.kind === 'sticker' || file.kind === 'gif');
+  const photos = files.filter((file) => file.kind === 'image');
+  const videos = files.filter((file) => file.kind === 'video');
+  const audios = files.filter((file) => file.kind === 'audio');
+  const docs = files.filter((file) => file.kind === 'document');
+  return (
+    <div className="min-w-0">
+      {reply.text ? <p className="whitespace-pre-wrap break-words">{reply.text}</p> : null}
+      {stickers.length ? (
+        <div className="mt-2 flex w-full flex-wrap gap-2">
+          {stickers.map((file) => <img key={file.url} src={file.url} alt={file.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />)}
+        </div>
+      ) : null}
+      {photos.map((file) => <img key={file.url} src={file.url} alt={file.name || 'Foto'} className="mt-2 block h-auto w-full rounded-xl" />)}
+      {videos.map((file) => <video key={file.url} src={file.url} controls preload="metadata" className="mt-2 max-h-72 w-full rounded-xl bg-black" />)}
+      {audios.map((file) => <div key={file.url} className="mt-2"><WaveAudio url={file.url} /></div>)}
+      {docs.map((file) => <a key={file.url} href={file.url} download={file.name} className="mt-2 inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</a>)}
+    </div>
+  );
+}
+
+function MenuButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex h-10 items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
+      <span className="text-[#7c5cf5]">{icon}</span>{label}
+    </button>
+  );
+}
+
+const ReplyComposer: FC<{ item: FeedbackItem; onSent: (item: FeedbackItem) => void }> = ({ item, onSent }) => {
+  const [text, setText] = useState('');
+  const [files, setFiles] = useState<ReplyFile[]>([]);
+  const [menu, setMenu] = useState(false);
+  const [panel, setPanel] = useState<ReplyPanel>(null);
+  const [busy, setBusy] = useState(false);
+  const [audio, setAudio] = useState<File | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu && !panel) return;
+    function outside(event: MouseEvent) {
+      const target = event.target instanceof Node ? event.target : null;
+      if (!target || boxRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest('[data-composer-menu]')) return;
+      setMenu(false);
+      setPanel(null);
+    }
+    document.addEventListener('mousedown', outside);
+    return () => document.removeEventListener('mousedown', outside);
+  }, [menu, panel]);
+
+  function push(file: ReplyFile) {
+    setFiles((current) => {
+      if (current.length >= 8) {
+        toast.error('É possível anexar até 8 arquivos.');
+        return current;
+      }
+      return [...current, file];
+    });
+  }
+
+  async function place(file: File, kind: SuggestionAttachment['kind']) {
+    const limit = kind === 'video' ? 200 : kind === 'audio' ? 80 : 40;
+    if (file.size > limit * 1024 * 1024) {
+      toast.error(kind === 'video' ? 'O vídeo passa de 200 MB.' : kind === 'audio' ? 'O áudio passa de 80 MB.' : 'O arquivo passa de 40 MB.');
+      return;
+    }
+    try {
+      const uploaded = await uploadMedia(file);
+      push({ id: `${Date.now()}-${file.name}`, kind, url: uploaded.url, name: uploaded.name || file.name });
+    } catch {
+      toast.error('Não foi possível enviar o arquivo.');
+    }
+  }
+
+  async function onFiles(list: File[]) {
+    for (const file of list) {
+      const kind = kindOf(file);
+      if (kind === 'audio') {
+        setAudio(file);
+        continue;
+      }
+      await place(file, kind);
+    }
+  }
+
+  function choose(accept: string) {
+    setMenu(false);
+    const input = fileRef.current;
+    if (!input) return;
+    input.accept = accept;
+    input.click();
+  }
+
+  async function send() {
+    const message = text.trim();
+    const attachments = files.map(({ kind, url, name }) => ({ kind, url, name }));
+    if ((!message && !attachments.length) || busy) return;
+    setBusy(true);
+    try {
+      const saved = await replyToFeedback(item.id, message, attachments);
+      setText('');
+      setFiles([]);
+      setMenu(false);
+      setPanel(null);
+      onSent(saved.feedback);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Não foi possível enviar a resposta.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const stickers = files.filter((file) => file.kind === 'sticker' || file.kind === 'gif');
+  const rest = files.filter((file) => file.kind !== 'sticker' && file.kind !== 'gif');
+  const ready = Boolean(text.trim() || files.length);
+
+  return (
+    <div ref={boxRef} className="mt-2">
+      {stickers.length ? (
+        <div className="mb-2 flex w-full flex-wrap gap-2">
+          {stickers.map((file) => (
+            <span key={file.id} className="relative h-24 w-24 shrink-0">
+              <img src={file.url} alt={file.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />
+              <button type="button" aria-label="Remover" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-white text-sm text-[#1f1b2e]" onClick={() => setFiles((current) => current.filter((entry) => entry.id !== file.id))}>×</button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {rest.map((file) => (
+        <div key={file.id} className="relative mb-2">
+          {file.kind === 'audio' ? <WaveAudio url={file.url} onRemove={() => setFiles((current) => current.filter((entry) => entry.id !== file.id))} /> : null}
+          {file.kind === 'video' ? <video src={file.url} controls preload="metadata" className="max-h-40 w-full rounded-xl bg-black" /> : null}
+          {file.kind === 'image' ? <img src={file.url} alt="" className="max-h-40 w-full rounded-xl object-contain" /> : null}
+          {file.kind === 'document' ? <span className="inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 pr-8 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</span> : null}
+          {file.kind === 'audio' ? null : <button type="button" aria-label="Remover" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-white text-sm" onClick={() => setFiles((current) => current.filter((entry) => entry.id !== file.id))}>×</button>}
+        </div>
+      ))}
+      <input ref={fileRef} type="file" multiple className="hidden" onChange={(event) => { const picked = [...(event.target.files ?? [])]; event.target.value = ''; void onFiles(picked); }} />
+      <div className="relative flex items-center gap-1 rounded-full border-[1.5px] border-[#e6e3f0] bg-white py-1 pr-1.5 pl-1.5 focus-within:border-[#9b82ff] focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)]">
+        <button type="button" aria-label="Anexar" aria-expanded={menu} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#6b6682] hover:bg-[#f6f3ff] hover:text-[#6644e0]" onClick={() => { setPanel(null); setMenu((open) => !open); }}>
+          <Plus className="h-5 w-5" />
+        </button>
+        <input id={`resposta-${item.id}`} value={text} maxLength={10000} placeholder="Escreva sua resposta…" aria-label={`Resposta para ${item.title || 'sugestão'}`} className="min-w-0 flex-1 bg-transparent px-1 text-sm text-[#1f1b2e] outline-none placeholder:text-[#b4b0c6]" onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} />
+        <button type="button" aria-label="Enviar resposta" disabled={!ready || busy} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8] disabled:cursor-default disabled:bg-[#d9ccff] disabled:shadow-none" onClick={() => void send()}>
+          <Send className="h-[18px] w-[18px]" />
+        </button>
+        {menu ? (
+          <div className="absolute top-[calc(100%+8px)] left-0 z-20 flex w-[220px] flex-col gap-1.5 rounded-[22px] bg-white p-2.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+            <MenuButton icon={<Smile className="h-4 w-4" />} label="Emojis" onClick={() => { setMenu(false); setPanel('emoji'); }} />
+            <MenuButton icon={<Sticker className="h-4 w-4" />} label="Figurinhas" onClick={() => { setMenu(false); setPanel('sticker'); }} />
+            <MenuButton icon={<ImagePlay className="h-4 w-4" />} label="GIFs" onClick={() => { setMenu(false); setPanel('gif'); }} />
+            <MenuButton icon={<ImageIcon className="h-4 w-4" />} label="Foto" onClick={() => choose('image/jpeg,image/png,image/webp,image/gif')} />
+            <MenuButton icon={<Film className="h-4 w-4" />} label="Vídeo" onClick={() => choose('video/*')} />
+            <MenuButton icon={<Mic className="h-4 w-4" />} label="Áudio" onClick={() => choose('audio/*')} />
+            <MenuButton icon={<FileText className="h-4 w-4" />} label="Documento" onClick={() => choose('.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt')} />
+            <MenuButton icon={<Paperclip className="h-4 w-4" />} label="Arquivo" onClick={() => choose('*/*')} />
+          </div>
+        ) : null}
+      </div>
+      <ComposerExtras
+        hideTrigger
+        panel={panel}
+        onPanel={setPanel}
+        onEmoji={(emoji) => setText((current) => `${current}${emoji}`.slice(0, 10000))}
+        onSticker={(url) => { push({ id: `stk-${Date.now()}`, kind: 'sticker', url, name: 'Figurinha' }); setPanel(null); }}
+        onGif={(url) => { push({ id: `gif-${Date.now()}`, kind: 'gif', url, name: 'GIF' }); setPanel(null); }}
+      />
+      {audio ? <AudioTrim file={audio} onCancel={() => setAudio(null)} onConfirm={(file) => { setAudio(null); void place(file, 'audio'); }} /> : null}
+    </div>
   );
 };

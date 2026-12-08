@@ -25,7 +25,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
     const items = row;
     row = [];
     pieces.push(
-      <div key={`${domId}-linha-${pieces.length}`} className="flex flex-wrap items-end gap-2">
+      <div key={`${domId}-linha-${pieces.length}`} className="flex w-full flex-wrap items-end gap-2">
         {items.map((item) => (
           <span key={`${postId}-imagem-${item.index}`} className="inline-grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F5F1FF]">
             <ZoomImage src={item.url} alt={item.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" />

@@ -190,8 +190,8 @@ export const FloatingHelpButton: FC = () => {
         aria-label={minimized ? 'Mostrar suporte' : 'Suporte'}
         title={minimized ? 'Toque para abrir' : 'Arraste para fora da tela para recolher'}
         className={minimized
-          ? 'grid h-12 w-12 cursor-grab place-items-center rounded-2xl border-0 bg-blue-600 text-white shadow-lg shadow-blue-500/25 active:cursor-grabbing'
-          : 'grid h-14 w-14 cursor-grab place-items-center rounded-2xl border-0 bg-blue-600 text-white shadow-lg shadow-blue-500/25 active:cursor-grabbing'}
+          ? 'grid h-12 w-12 cursor-grab place-items-center rounded-[16px] border-0 bg-[#6644e0] text-white shadow-[0_12px_24px_-8px_rgba(102,68,224,.55),0_2px_6px_rgba(31,27,46,.14)] hover:bg-[#4f33b8] active:cursor-grabbing'
+          : 'grid h-14 w-14 cursor-grab place-items-center rounded-[18px] border-0 bg-[#6644e0] text-white shadow-[0_12px_24px_-8px_rgba(102,68,224,.55),0_2px_6px_rgba(31,27,46,.14)] hover:-translate-y-0.5 hover:bg-[#4f33b8] active:cursor-grabbing'}
         onPointerDown={(event) => grab(event, !minimized)}
       >
         <Headphones className="pointer-events-none h-6 w-6" />

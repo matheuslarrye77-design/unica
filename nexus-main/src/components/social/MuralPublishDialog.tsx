@@ -509,7 +509,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                 ) : null)}
 
                 {stickers.length || gifs.length ? (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="mt-3 flex w-full flex-wrap gap-2">
                     {[...stickers, ...gifs].map((item) => (
                       <div key={item.id} className="relative">
                         <img src={item.url} alt={item.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-20 w-20 rounded-xl bg-[#F5F1FF] object-contain" />

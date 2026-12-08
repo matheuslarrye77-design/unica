@@ -53,7 +53,7 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
       ) : null}
       {audios.map((item, index) => item.url ? <div key={`audio-${index}`} className="mb-3"><WaveAudio url={item.url} start={item.start} duration={item.duration} /></div> : null)}
       {stickers.length ? (
-        <div className="mb-3 flex flex-wrap gap-2">
+        <div className="mb-3 flex w-full flex-wrap gap-2">
           {stickers.map((block, index) => block.type === 'image' ? <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null)}
         </div>
       ) : null}

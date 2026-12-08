@@ -162,10 +162,10 @@ export const Comments: FC<{
               </div>
             ) : null}
             {pendingMedia.some((item) => item.kind !== 'audio' && item.kind !== 'document') ? (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex w-full flex-wrap gap-2">
                 {pendingMedia.filter((item) => item.kind !== 'audio' && item.kind !== 'document').map((media) => (
                   <div key={media.url} className="relative inline-block">
-                    {media.kind === 'video' ? <video src={media.url} className="h-16 rounded-xl" /> : <img src={media.url} alt="" className={`${media.kind === 'image' ? 'h-16 w-16 object-cover' : 'h-16 w-16 bg-[#F5F1FF] object-contain'} rounded-xl`} />}
+                    {media.kind === 'video' ? <video src={media.url} className="h-24 rounded-xl" /> : <img src={media.url} alt="" className={`${media.kind === 'image' ? 'h-24 w-24 object-cover' : 'h-24 w-24 bg-[#F5F1FF] object-contain'} rounded-xl`} />}
                     <button type="button" aria-label="Remover anexo" className="absolute -right-1 -top-1 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
                   </div>
                 ))}

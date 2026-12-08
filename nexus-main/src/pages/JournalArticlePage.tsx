@@ -193,9 +193,19 @@ const CommentComposer: FC<{
 
   return (
     <div ref={boxRef} className="mt-2" data-reply-box>
-      {media.length ? (
-        <div className="mb-2 flex flex-wrap gap-2">
-          {media.map((item) => (
+      {media.some((item) => item.kind === 'sticker' || item.kind === 'gif') ? (
+        <div className="mb-2 flex w-full flex-wrap gap-2">
+          {media.filter((item) => item.kind === 'sticker' || item.kind === 'gif').map((item) => (
+            <span key={item.url} className="relative h-24 w-24 shrink-0">
+              <img src={item.url} alt={item.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />
+              <button type="button" aria-label="Remover arquivo" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e]" onClick={() => setMedia((current) => current.filter((piece) => piece.url !== item.url))}><X className="h-3 w-3" /></button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {media.some((item) => item.kind !== 'sticker' && item.kind !== 'gif') ? (
+        <div className="mb-2 flex w-full flex-wrap gap-2">
+          {media.filter((item) => item.kind !== 'sticker' && item.kind !== 'gif').map((item) => (
             <span key={item.url} className="inline-flex items-center gap-1 rounded-full bg-[#F6F3FF] px-2 py-1 text-xs font-medium text-[#4f33b8]">
               {item.name || item.kind}
               <button type="button" aria-label="Remover arquivo" onClick={() => setMedia((current) => current.filter((piece) => piece.url !== item.url))}><X className="h-3 w-3" /></button>

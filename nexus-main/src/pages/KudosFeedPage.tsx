@@ -270,7 +270,7 @@ export const KudosFeedPage: FC = () => {
       ) : null}
       {tab === 'metas' && goals ? createPortal(
         <>
-          <button type="button" aria-pressed={assistant} aria-label="Assistente de metas" onClick={() => setAssistant((value) => !value)} className="fixed right-5 bottom-[88px] z-[60] grid h-14 w-14 place-items-center rounded-full border-2 border-[#4600F3] bg-white text-[#4600F3] shadow-lg">
+          <button type="button" aria-pressed={assistant} aria-label="Assistente de metas" onClick={() => setAssistant((value) => !value)} className="fixed right-5 bottom-[88px] z-[60] grid h-14 w-14 place-items-center rounded-[18px] border-0 bg-[#6644e0] text-white shadow-[0_12px_24px_-8px_rgba(102,68,224,.55),0_2px_6px_rgba(31,27,46,.14)] hover:-translate-y-0.5 hover:bg-[#4f33b8]">
             <Sparkles className="h-5 w-5" />
           </button>
           {assistant ? <GoalsAssistant startWide onClose={() => setAssistant(false)} /> : null}

@@ -179,14 +179,14 @@ function CommentMediaBlock({ media, saveStickers }: { media?: CommentMedia[]; sa
         </div>
       ) : null}
       {visuals.length ? (
-        <div className="mt-1.5 flex flex-wrap gap-2">
+        <div className="mt-1.5 flex w-full flex-wrap gap-2">
           {visuals.map((item) => (
             <div key={item.url} className="relative inline-block">
               {item.kind === 'video' ? (
                 <video src={item.url} controls className="max-h-48 max-w-full rounded-xl bg-black" />
               ) : (
-                <span className={`inline-block overflow-hidden rounded-xl bg-[#ece6ff] ${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-28 w-28'}`}>
-                  <ZoomImage src={item.url} alt={item.kind === 'gif' ? 'GIF' : item.kind === 'sticker' ? 'Figurinha' : 'Foto'} className={`${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-28 w-28'} object-contain`} />
+                <span className={`inline-block overflow-hidden rounded-xl bg-[#ece6ff] ${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-24 w-24'}`}>
+                  <ZoomImage src={item.url} alt={item.kind === 'gif' ? 'GIF' : item.kind === 'sticker' ? 'Figurinha' : 'Foto'} className={`${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-24 w-24'} object-contain`} />
                 </span>
               )}
               {item.kind === 'sticker' && saveStickers ? <SaveSticker url={item.url} /> : null}
