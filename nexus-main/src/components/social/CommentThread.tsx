@@ -46,10 +46,11 @@ export const ReplyChip: FC<{ name: string; onCancel: () => void }> = ({ name, on
 export const CommentThread: FC<{
   comments: ThreadComment[];
   reveal?: { id: string; tick: number } | null;
+  fill?: boolean;
   onLike: (id: string) => void;
   onDelete: (id: string) => void;
   onReply: (rootId: string, author: string) => void;
-}> = ({ comments, reveal, onLike, onDelete, onReply }) => {
+}> = ({ comments, reveal, fill = false, onLike, onDelete, onReply }) => {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [menu, setMenu] = useState<string | null>(null);
 
@@ -74,7 +75,7 @@ export const CommentThread: FC<{
   return (
     <div>
       {comments.map((comment) => (
-        <CommentRow key={comment.id} comment={comment} rootId={comment.id} nested={false} open={Boolean(open[comment.id])} menu={menu} onToggle={() => setOpen((current) => ({ ...current, [comment.id]: !current[comment.id] }))} onMenu={setMenu} onLike={onLike} onDelete={onDelete} onReply={onReply} />
+        <CommentRow key={comment.id} comment={comment} rootId={comment.id} nested={false} fill={fill} open={Boolean(open[comment.id])} menu={menu} onToggle={() => setOpen((current) => ({ ...current, [comment.id]: !current[comment.id] }))} onMenu={setMenu} onLike={onLike} onDelete={onDelete} onReply={onReply} />
       ))}
     </div>
   );
@@ -84,6 +85,7 @@ const CommentRow: FC<{
   comment: ThreadComment;
   rootId: string;
   nested: boolean;
+  fill: boolean;
   open: boolean;
   menu: string | null;
   onToggle: () => void;
@@ -91,14 +93,14 @@ const CommentRow: FC<{
   onLike: (id: string) => void;
   onDelete: (id: string) => void;
   onReply: (rootId: string, author: string) => void;
-}> = ({ comment, rootId, nested, open, menu, onToggle, onMenu, onLike, onDelete, onReply }) => {
+}> = ({ comment, rootId, nested, fill, open, menu, onToggle, onMenu, onLike, onDelete, onReply }) => {
   const count = comment.replies.length;
   const menuOpen = menu === comment.id;
   return (
     <div className={`group relative flex gap-2.5 ${nested ? 'py-1.5' : 'py-2'}`}>
       <Avatar name={comment.author} src={comment.avatar} small={nested} />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <div className="max-w-full rounded-[6px_18px_18px_18px] bg-[#f6f5fa] px-3.5 pt-2 pb-[9px]">
+        <div className={`max-w-full rounded-[6px_18px_18px_18px] bg-[#f6f5fa] px-3.5 pt-2 pb-[9px] ${fill && comment.media?.length ? 'w-full' : ''}`}>
           <div className="flex items-baseline gap-2">
             <b className="text-[13px] font-bold text-[#1f1b2e]">{comment.author}</b>
             <time title={comment.timeTitle} className="cursor-default text-[11.5px] text-[#8a85a0]">{comment.time}</time>
@@ -140,7 +142,7 @@ const CommentRow: FC<{
         {count > 0 && open ? (
           <div className="w-full">
             {comment.replies.map((reply) => (
-              <CommentRow key={reply.id} comment={reply} rootId={rootId} nested open={false} menu={menu} onToggle={() => undefined} onMenu={onMenu} onLike={onLike} onDelete={onDelete} onReply={onReply} />
+              <CommentRow key={reply.id} comment={reply} rootId={rootId} nested fill={fill} open={false} menu={menu} onToggle={() => undefined} onMenu={onMenu} onLike={onLike} onDelete={onDelete} onReply={onReply} />
             ))}
           </div>
         ) : null}
@@ -172,7 +174,7 @@ function CommentMediaBlock({ media, saveStickers }: { media?: CommentMedia[]; sa
   return (
     <>
       {files.length ? (
-        <div className="mt-1.5 flex flex-col gap-1.5">
+        <div className="mt-1.5 flex w-full flex-col gap-1.5">
           {files.map((item) => item.kind === 'audio'
             ? <WaveAudio key={item.url} url={item.url} />
             : <a key={item.url} href={item.url} download={item.name} className="inline-flex w-fit max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm text-[#4a4560] shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{item.name || 'Arquivo'}</a>)}

@@ -461,6 +461,14 @@ textarea.grow-note.caption:focus,
 textarea.grow-note.caption:focus-visible {
   height: 150px;
 }
+textarea.journal-share {
+  field-sizing: content;
+  height: auto;
+  min-height: 1.75rem;
+  max-height: 9rem;
+  resize: none;
+  overflow: auto;
+}
 .grow-desc {
   height: 84px;
   min-height: 84px;
