@@ -324,7 +324,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
 
   function fileKind(file: File) {
     if (file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(file.name)) return 'image';
-    if (file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv)$/i.test(file.name)) return 'video';
+    if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(file.name)) return 'video';
     if (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac)$/i.test(file.name)) return 'audio';
     return 'document';
   }
@@ -1015,7 +1015,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         {edgeRims(block.id)}
         {block.type === 'video' ? (
           <div className="relative overflow-hidden rounded-xl bg-black">
-            <video src={block.url} controls preload="metadata" playsInline className="max-h-[420px] w-full" />
+            <video src={block.url} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full object-contain" />
             <button type="button" onClick={() => removeBlock(block.id)} className="absolute right-2 top-2 z-20 rounded-full bg-background/90 p-1" aria-label="Remover vídeo"><X className="h-4 w-4" /></button>
           </div>
         ) : null}

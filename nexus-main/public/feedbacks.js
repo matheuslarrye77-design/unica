@@ -1307,7 +1307,7 @@ function setProgress(ratio){
   $('send').disabled=true;
 }
 function fileMime(file){
-  const type=String(file.type||'').toLowerCase();
+  const type=String(file.type||'').split(';')[0].trim().toLowerCase();
   if(type&&type!=='application/octet-stream') return type;
   const name=String(file.name||'').toLowerCase();
   if(name.endsWith('.jpg')||name.endsWith('.jpeg')) return 'image/jpeg';
@@ -1319,9 +1319,13 @@ function fileMime(file){
   if(name.endsWith('.aac')) return 'audio/aac';
   if(name.endsWith('.wav')) return 'audio/wav';
   if(name.endsWith('.ogg')) return 'audio/ogg';
-  if(name.endsWith('.webm')) return 'audio/webm';
-  if(name.endsWith('.mp4')) return 'video/mp4';
+  if(name.endsWith('.webm')) return 'video/webm';
+  if(name.endsWith('.mp4')||name.endsWith('.m4v')) return 'video/mp4';
   if(name.endsWith('.mov')) return 'video/quicktime';
+  if(name.endsWith('.mkv')) return 'video/x-matroska';
+  if(name.endsWith('.3gp')) return 'video/3gpp';
+  if(name.endsWith('.avi')) return 'video/x-msvideo';
+  if(name.endsWith('.mpeg')||name.endsWith('.mpg')) return 'video/mpeg';
   if(name.endsWith('.pdf')) return 'application/pdf';
   return 'application/octet-stream';
 }
@@ -1380,7 +1384,9 @@ async function addFiles(files, forced){
   const list=[...files];
   try{
     for(const file of list){
-      const kind=forced||(file.type.startsWith('image/')?'image':file.type.startsWith('video/')?'video':file.type.startsWith('audio/')?'audio':'document');
+      const name=String(file.name||'').toLowerCase();
+      const type=String(file.type||'').toLowerCase();
+      const kind=forced||(type.startsWith('audio/')?'audio':type.startsWith('image/')||/\.(png|jpe?g|gif|webp)$/.test(name)?'image':type.startsWith('video/')||/\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/.test(name)?'video':'document');
       if(kind==='audio'){audios.push(file); continue}
       try{
         setProgress(0);

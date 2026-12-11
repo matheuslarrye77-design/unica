@@ -178,17 +178,20 @@ function CommentMediaBlock({ media, saveStickers }: { media?: CommentMedia[]; sa
             : <a key={item.url} href={item.url} download={item.name} className="inline-flex w-fit max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm text-[#4a4560] shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{item.name || 'Arquivo'}</a>)}
         </div>
       ) : null}
-      {visuals.length ? (
+      {visuals.some((item) => item.kind === 'video') ? (
+        <div className="mt-1.5 flex w-full flex-col gap-2">
+          {visuals.filter((item) => item.kind === 'video').map((item) => (
+            <video key={item.url} src={item.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />
+          ))}
+        </div>
+      ) : null}
+      {visuals.some((item) => item.kind !== 'video') ? (
         <div className="mt-1.5 flex w-full flex-wrap gap-2">
-          {visuals.map((item) => (
+          {visuals.filter((item) => item.kind !== 'video').map((item) => (
             <div key={item.url} className="relative inline-block">
-              {item.kind === 'video' ? (
-                <video src={item.url} controls className="max-h-48 max-w-full rounded-xl bg-black" />
-              ) : (
-                <span className={`inline-block overflow-hidden rounded-xl bg-[#ece6ff] ${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-24 w-24'}`}>
-                  <ZoomImage src={item.url} alt={item.kind === 'gif' ? 'GIF' : item.kind === 'sticker' ? 'Figurinha' : 'Foto'} className={`${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-24 w-24'} object-contain`} />
-                </span>
-              )}
+              <span className={`inline-block overflow-hidden rounded-xl bg-[#ece6ff] ${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-24 w-24'}`}>
+                <ZoomImage src={item.url} alt={item.kind === 'gif' ? 'GIF' : item.kind === 'sticker' ? 'Figurinha' : 'Foto'} className={`${item.kind === 'image' ? 'max-h-60 max-w-full' : 'h-24 w-24'} object-contain`} />
+              </span>
               {item.kind === 'sticker' && saveStickers ? <SaveSticker url={item.url} /> : null}
             </div>
           ))}

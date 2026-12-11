@@ -353,7 +353,7 @@ export const JournalArticlePage: FC = () => {
                     <JournalAudio key={item.id} url={resolveJournalAsset(item.url)} start={item.start} duration={item.duration} />
                   ))}
                   {article.media.filter((item) => item.kind === 'video').map((item) => (
-                    <video key={item.id} controls src={resolveJournalAsset(item.url)} className="w-full rounded-2xl" />
+                    <video key={item.id} controls playsInline src={resolveJournalAsset(item.url)} className="block h-auto max-h-[420px] w-full rounded-2xl bg-black object-contain" />
                   ))}
                   {article.media.filter((item) => item.kind === 'document').map((item) => {
                     const ext = item.name.split('.').pop()?.toUpperCase() || 'ARQ';

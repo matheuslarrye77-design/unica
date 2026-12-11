@@ -57,7 +57,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
       return;
     }
     if (block.type === 'video') {
-      pieces.push(<video key={`${postId}-video-${index}`} src={block.url} controls preload="metadata" playsInline className="max-h-[420px] w-full rounded-xl bg-black" />);
+      pieces.push(<video key={`${postId}-video-${index}`} src={block.url} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
       return;
     }
     if (block.type === 'audio') {
@@ -222,7 +222,7 @@ export const PostCard: FC<{
       {post.kind === 'leadership' && post.image ? <ZoomImage src={post.image} className="mt-3 max-h-80 w-full rounded-[12px] object-cover" /> : null}
       {!composed ? (post.attachments?.length ? post.attachments : post.attachment ? [post.attachment] : []).filter((item) => !item.url || !blockUrls.has(item.url)).map((item, index) => (
         <div key={`${item.url ?? item.name}-${index}`}>
-          {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" className="mt-3 max-h-[420px] w-full rounded-xl bg-black" /> : null}
+          {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
           {item.type === 'audio' && item.url ? <div className="mt-3"><WaveAudio url={item.url} start={item.start ?? 0} duration={item.duration} /></div> : null}
           {item.type === 'document' ? (
             item.url ? (

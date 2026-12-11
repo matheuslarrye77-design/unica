@@ -319,10 +319,11 @@ type ReplyFile = SuggestionAttachment & { id: string };
 type ReplyPanel = 'emoji' | 'sticker' | 'gif' | null;
 
 function kindOf(file: File): SuggestionAttachment['kind'] {
-  if (file.type === 'image/gif') return 'gif';
-  if (file.type.startsWith('image/')) return 'image';
-  if (file.type.startsWith('video/')) return 'video';
+  const name = file.name.toLowerCase();
   if (file.type.startsWith('audio/')) return 'audio';
+  if (file.type === 'image/gif' || name.endsWith('.gif')) return 'gif';
+  if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(name)) return 'image';
+  if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(name)) return 'video';
   return 'document';
 }
 
@@ -342,7 +343,7 @@ function ReplyBody({ reply }: { reply: FeedbackItem['replies'][number] }) {
         </div>
       ) : null}
       {photos.map((file) => <img key={file.url} src={file.url} alt={file.name || 'Foto'} className="mt-2 block h-auto w-full rounded-xl" />)}
-      {videos.map((file) => <video key={file.url} src={file.url} controls preload="metadata" className="mt-2 max-h-72 w-full rounded-xl bg-black" />)}
+      {videos.map((file) => <video key={file.url} src={file.url} controls playsInline preload="metadata" className="mt-2 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />)}
       {audios.map((file) => <div key={file.url} className="mt-2"><WaveAudio url={file.url} /></div>)}
       {docs.map((file) => <a key={file.url} href={file.url} download={file.name} className="mt-2 inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</a>)}
     </div>
@@ -518,7 +519,7 @@ const ReplyComposer: FC<{ item: FeedbackItem; onSent: (item: FeedbackItem) => vo
       {rest.map((file) => (
         <div key={file.id} className="relative mb-2">
           {file.kind === 'audio' ? <WaveAudio url={file.url} onRemove={() => setFiles((current) => current.filter((entry) => entry.id !== file.id))} /> : null}
-          {file.kind === 'video' ? <video src={file.url} controls preload="metadata" className="max-h-40 w-full rounded-xl bg-black" /> : null}
+          {file.kind === 'video' ? <video src={file.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
           {file.kind === 'image' ? <img src={file.url} alt="" className="max-h-40 w-full rounded-xl object-contain" /> : null}
           {file.kind === 'document' ? <span className="inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 pr-8 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</span> : null}
           {file.kind === 'audio' ? null : <button type="button" aria-label="Remover" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-white text-sm" onClick={() => setFiles((current) => current.filter((entry) => entry.id !== file.id))}>×</button>}

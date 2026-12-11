@@ -161,11 +161,21 @@ export const Comments: FC<{
                 ))}
               </div>
             ) : null}
-            {pendingMedia.some((item) => item.kind !== 'audio' && item.kind !== 'document') ? (
+            {pendingMedia.some((item) => item.kind === 'video') ? (
+              <div className="flex w-full flex-col gap-2">
+                {pendingMedia.filter((item) => item.kind === 'video').map((media) => (
+                  <div key={media.url} className="relative w-full">
+                    <video src={media.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />
+                    <button type="button" aria-label="Remover anexo" className="absolute right-2 top-2 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {pendingMedia.some((item) => item.kind !== 'audio' && item.kind !== 'document' && item.kind !== 'video') ? (
               <div className="flex w-full flex-wrap gap-2">
-                {pendingMedia.filter((item) => item.kind !== 'audio' && item.kind !== 'document').map((media) => (
+                {pendingMedia.filter((item) => item.kind !== 'audio' && item.kind !== 'document' && item.kind !== 'video').map((media) => (
                   <div key={media.url} className="relative inline-block">
-                    {media.kind === 'video' ? <video src={media.url} className="h-24 rounded-xl" /> : <img src={media.url} alt="" className={`${media.kind === 'image' ? 'h-24 w-24 object-cover' : 'h-24 w-24 bg-[#F5F1FF] object-contain'} rounded-xl`} />}
+                    <img src={media.url} alt="" className={`${media.kind === 'image' ? 'h-24 w-24 object-cover' : 'h-24 w-24 bg-[#F5F1FF] object-contain'} rounded-xl`} />
                     <button type="button" aria-label="Remover anexo" className="absolute -right-1 -top-1 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
                   </div>
                 ))}

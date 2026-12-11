@@ -48,7 +48,7 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
       ) : null}
       {docs.map((item, index) => (
         <div key={`${item.url ?? item.name}-${index}`} className="mt-3">
-          {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" className="max-h-[420px] w-full rounded-xl bg-black" /> : null}
+          {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
           {item.type === 'document' && item.url ? <a href={item.url} download={item.name} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{item.name}</a> : null}
         </div>
       ))}

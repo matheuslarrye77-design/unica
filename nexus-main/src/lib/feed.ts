@@ -1,7 +1,6 @@
 import type { SocialPost } from '@/components/social/types';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { authHeaders, getDemoId } from '@/lib/session';
-import { shrinkVideo } from '@/lib/shrinkVideo';
 
 const DIRECT = 4 * 1024 * 1024;
 
@@ -26,18 +25,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function fileMime(file: File) {
-  if (file.type) return file.type;
+  const type = file.type.split(';')[0].trim().toLowerCase();
   const name = file.name.toLowerCase();
-  if (name.endsWith('.mp4')) return 'video/mp4';
+  if (type && type !== 'application/octet-stream') return type;
+  if (name.endsWith('.mp4') || name.endsWith('.m4v')) return 'video/mp4';
   if (name.endsWith('.mov')) return 'video/quicktime';
   if (name.endsWith('.webm')) return 'video/webm';
+  if (name.endsWith('.mkv')) return 'video/x-matroska';
+  if (name.endsWith('.3gp')) return 'video/3gpp';
+  if (name.endsWith('.avi')) return 'video/x-msvideo';
+  if (name.endsWith('.mpeg') || name.endsWith('.mpg')) return 'video/mpeg';
+  if (name.endsWith('.ogg')) return 'video/ogg';
   if (name.endsWith('.wav')) return 'audio/wav';
   if (name.endsWith('.mp3')) return 'audio/mpeg';
   return 'application/octet-stream';
 }
 
 export async function uploadMedia(file: File, onProgress?: (ratio: number) => void) {
-  const prepared = file.type.startsWith('video/') ? await shrinkVideo(file) : file;
+  try {
+    return await uploadOnce(file, onProgress);
+  } catch {
+    return uploadOnce(file, onProgress);
+  }
+}
+
+async function uploadOnce(file: File, onProgress?: (ratio: number) => void) {
+  const prepared = file;
   const mime = fileMime(prepared);
   if (prepared.size <= DIRECT) return sendDirect(prepared, mime, onProgress);
   const started = await request<{ id: string; chunkSize: number }>('/api/uploads', {

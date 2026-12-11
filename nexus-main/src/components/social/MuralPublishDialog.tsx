@@ -48,7 +48,7 @@ type Props = {
 
 function kindOf(file: File) {
   if (file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(file.name)) return 'image';
-  if (file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv)$/i.test(file.name)) return 'video';
+  if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(file.name)) return 'video';
   if (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac|webm)$/i.test(file.name)) return 'audio';
   return 'document';
 }
@@ -544,7 +544,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   <div key={`${item.url}-${index}`} className="mt-3">
                     {item.type === 'video' && item.url ? (
                       <div className="relative overflow-hidden rounded-xl bg-black">
-                        <video src={item.url} controls preload="metadata" playsInline className="max-h-64 w-full" />
+                        <video src={item.url} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full object-contain" />
                         <button type="button" aria-label="Remover vídeo" onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="absolute right-2 top-2 rounded-full bg-white/90 p-1"><X className="h-4 w-4" /></button>
                       </div>
                     ) : null}

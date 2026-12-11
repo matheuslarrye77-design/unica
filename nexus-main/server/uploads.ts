@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { readUploadFile, writeUploadFile } from './durable.mjs';
 
-const CHUNK = 4 * 1024 * 1024;
+const CHUNK = 2 * 1024 * 1024;
 
 const LIMITS: Record<string, number> = {
   'image/jpeg': 12 * 1024 * 1024,
@@ -24,6 +24,14 @@ const LIMITS: Record<string, number> = {
   'video/mp4': 200 * 1024 * 1024,
   'video/webm': 200 * 1024 * 1024,
   'video/quicktime': 200 * 1024 * 1024,
+  'video/x-m4v': 200 * 1024 * 1024,
+  'video/3gpp': 200 * 1024 * 1024,
+  'video/3gpp2': 200 * 1024 * 1024,
+  'video/x-matroska': 200 * 1024 * 1024,
+  'video/x-msvideo': 200 * 1024 * 1024,
+  'video/avi': 200 * 1024 * 1024,
+  'video/mpeg': 200 * 1024 * 1024,
+  'video/ogg': 200 * 1024 * 1024,
   'application/pdf': 40 * 1024 * 1024,
   'text/plain': 8 * 1024 * 1024,
   'application/msword': 40 * 1024 * 1024,
@@ -62,6 +70,10 @@ function readMeta(file: string): Meta | null {
   }
 }
 
+function looksLikeIso(buf: Buffer) {
+  return buf.subarray(0, Math.min(buf.length, 4096)).toString('latin1').includes('ftyp');
+}
+
 function sniff(buf: Buffer, mime: string) {
   if (buf.length < 12) return false;
   if (mime === 'image/jpeg') return buf[0] === 0xff && buf[1] === 0xd8;
@@ -69,8 +81,11 @@ function sniff(buf: Buffer, mime: string) {
   if (mime === 'image/gif') return buf.toString('ascii', 0, 3) === 'GIF';
   if (mime === 'image/webp') return buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP';
   if (mime === 'application/pdf') return buf.toString('ascii', 0, 4) === '%PDF';
-  if (mime === 'video/webm' || mime === 'audio/webm') return buf[0] === 0x1a && buf[1] === 0x45;
-  if (mime === 'video/mp4' || mime === 'video/quicktime' || mime === 'audio/mp4' || mime === 'audio/m4a' || mime === 'audio/x-m4a') return buf.toString('ascii', 4, 8) === 'ftyp';
+  if (mime === 'video/webm' || mime === 'audio/webm' || mime === 'video/x-matroska') return buf[0] === 0x1a && buf[1] === 0x45;
+  if (mime === 'video/mp4' || mime === 'video/quicktime' || mime === 'video/x-m4v' || mime === 'video/3gpp' || mime === 'video/3gpp2' || mime === 'audio/mp4' || mime === 'audio/m4a' || mime === 'audio/x-m4a') return looksLikeIso(buf);
+  if (mime === 'video/x-msvideo' || mime === 'video/avi') return buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'AVI ';
+  if (mime === 'video/ogg') return buf.toString('ascii', 0, 4) === 'OggS';
+  if (mime === 'video/mpeg') return buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0x01;
   if (mime === 'audio/mpeg' || mime === 'audio/aac') return (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) || buf[0] === 0xff;
   if (mime === 'audio/wav' || mime === 'audio/wave' || mime === 'audio/x-wav') return buf.toString('ascii', 0, 4) === 'RIFF';
   if (mime === 'audio/ogg') return buf.toString('ascii', 0, 4) === 'OggS';
@@ -100,11 +115,11 @@ function readBody(req: IncomingMessage, max: number) {
 const DIRECT_CAP = 4 * 1024 * 1024;
 
 async function finishUpload(meta: Meta, dataFile: string, metaFile: string) {
-  const sample = Buffer.alloc(16);
+  const sample = Buffer.alloc(4096);
   const fd = fs.openSync(dataFile, 'r');
-  fs.readSync(fd, sample, 0, 16, 0);
+  const read = fs.readSync(fd, sample, 0, 4096, 0);
   fs.closeSync(fd);
-  if (!sniff(sample, meta.mime)) {
+  if (!sniff(sample.subarray(0, read), meta.mime)) {
     fs.rmSync(dataFile, { force: true });
     fs.rmSync(metaFile, { force: true });
     return null;
@@ -115,6 +130,56 @@ async function finishUpload(meta: Meta, dataFile: string, metaFile: string) {
   const stored = await writeUploadFile(meta.id, bytes, meta.mime, { name: meta.name });
   if (!stored) console.error('[unica] media write', 'upload');
   return { url: `/api/uploads/${meta.id}`, name: meta.name, mime: meta.mime };
+}
+
+function byteSpan(header: string | undefined, size: number) {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || size <= 0) return { invalid: true as const };
+  const startText = match[1];
+  const endText = match[2];
+  let start: number;
+  let end: number;
+  if (startText === '') {
+    const tail = Number(endText);
+    if (!Number.isFinite(tail) || tail <= 0) return { invalid: true as const };
+    start = Math.max(0, size - tail);
+    end = size - 1;
+  } else {
+    start = Number(startText);
+    end = endText === '' ? size - 1 : Number(endText);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return { invalid: true as const };
+    if (end >= size) end = size - 1;
+  }
+  if (start < 0 || start >= size || end < start) return { invalid: true as const };
+  return { start, end };
+}
+
+function sendMedia(req: IncomingMessage, res: ServerResponse, mime: string, name: string, size: number, read: (start: number, end: number) => Buffer | fs.ReadStream) {
+  res.setHeader('Content-Type', mime || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(name)}"`);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  const span = byteSpan(typeof req.headers.range === 'string' ? req.headers.range : undefined, size);
+  if (span && 'invalid' in span) {
+    res.statusCode = 416;
+    res.setHeader('Content-Range', `bytes */${size}`);
+    res.end();
+    return;
+  }
+  const start = span ? span.start : 0;
+  const end = span ? span.end : Math.max(0, size - 1);
+  const length = size === 0 ? 0 : end - start + 1;
+  res.statusCode = span ? 206 : 200;
+  if (span) res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+  res.setHeader('Content-Length', String(length));
+  if (length === 0) {
+    res.end();
+    return;
+  }
+  const body = read(start, end);
+  if (Buffer.isBuffer(body)) res.end(body);
+  else body.pipe(res);
 }
 
 function writeChunk(req: IncomingMessage, file: string, offset: number, max: number) {
@@ -166,7 +231,7 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
       send(res, 400, { error: 'file' });
       return;
     }
-    if (!bytes.length || bytes.length > DIRECT_CAP || !sniff(bytes.subarray(0, 16), mime)) {
+    if (!bytes.length || bytes.length > DIRECT_CAP || !sniff(bytes.subarray(0, Math.min(bytes.length, 4096)), mime)) {
       send(res, 400, { error: 'file' });
       return;
     }
@@ -221,11 +286,8 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
 
   if (req.method === 'GET') {
     if (meta?.done && fs.existsSync(dataFile)) {
-      res.statusCode = 200;
-      res.setHeader('Content-Type', meta.mime);
-      res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(meta.name)}"`);
-      res.setHeader('Cache-Control', 'private, max-age=3600');
-      fs.createReadStream(dataFile).pipe(res);
+      const size = fs.statSync(dataFile).size;
+      sendMedia(req, res, meta.mime, meta.name, size, (start, end) => fs.createReadStream(dataFile, { start, end }));
       return;
     }
     const stored = await readUploadFile(id);
@@ -233,11 +295,7 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
       send(res, 404, { error: 'missing' });
       return;
     }
-    res.statusCode = 200;
-    res.setHeader('Content-Type', stored.mime);
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(stored.name)}"`);
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-    res.end(stored.bytes);
+    sendMedia(req, res, stored.mime, stored.name, stored.bytes.length, (start, end) => stored.bytes.subarray(start, end + 1));
     return;
   }
 

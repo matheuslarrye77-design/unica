@@ -222,7 +222,7 @@ const AttachedMedia: FC<{ items: JournalMedia[]; onRemove?: (id: string) => void
       <li key={item.id} className="flex items-center gap-2 rounded-xl bg-[#FBF9FD] px-3 py-2" onPointerDown={(event) => event.stopPropagation()}>
         <span className="min-w-0 flex-1">
           {item.kind === 'audio' ? <ClipAudio url={resolveJournalAsset(item.url)} start={item.start} duration={item.duration} /> : null}
-          {item.kind === 'video' ? <video controls src={resolveJournalAsset(item.url)} className="max-h-36 w-full rounded-lg" /> : null}
+          {item.kind === 'video' ? <video controls playsInline src={resolveJournalAsset(item.url)} className="block h-auto max-h-[420px] w-full rounded-lg bg-black object-contain" /> : null}
           {item.kind === 'image' ? <img src={resolveJournalAsset(item.url)} alt="" className="max-h-28 rounded-lg object-contain" /> : null}
           {item.kind === 'document' ? <a href={resolveJournalAsset(item.url)} target="_blank" rel="noreferrer" className="block truncate text-[13px] font-medium text-[#3600C2] underline">{item.name}</a> : null}
         </span>
