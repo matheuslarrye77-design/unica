@@ -23,7 +23,7 @@ import {
 import { currentUser } from '@/data/mockData';
 import { assertPermission, useInstitution } from '@/lib/institution';
 import { cn } from '@/lib/utils';
-import { Bookmark, CalendarDays, Download, FileText, Filter, MoreHorizontal, Pencil, Plus, Search } from 'lucide-react';
+import { Bookmark, CalendarDays, ChevronRight, Download, FileText, Filter, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { authHeaders } from '@/lib/session';
 import { useEffect, useMemo, useRef, useState, type FC, type FocusEvent } from 'react';
 import { toast } from 'sonner';
@@ -88,7 +88,7 @@ export const ResourcesPage: FC = () => {
   const visible = useMemo(() => {
     const text = search.trim().toLowerCase();
     const list = documents.filter((document) => {
-      if (!document.published && !canManage && !canSend) return false;
+      if (!document.published) return false;
       if (category !== 'todos' && document.category !== category) return false;
       if (system !== 'todos' && document.system !== system) return false;
       if (!text) return true;
@@ -105,6 +105,8 @@ export const ResourcesPage: FC = () => {
   }, [documents, category, system, search, sort, canManage, canSend]);
 
   const featured = documents.filter((document) => document.featured && document.published && (category === 'todos' || document.category === category) && (system === 'todos' || document.system === system)).slice(0, 3);
+  const drafts = canEdit ? documents.filter((document) => !document.published).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : [];
+  const showingDrafts = canEdit && drafts.length > 0 && !search.trim() && !savedOnly && category === 'todos' && system === 'todos';
 
   function upsert(document: CompanyDocument) {
     setDocuments((current) => {
@@ -182,6 +184,25 @@ export const ResourcesPage: FC = () => {
             ) : null}
           </div>
 
+          {showingDrafts ? (
+            <section className="unica-surface mb-4 px-5 py-5">
+              <h2 className="text-lg font-bold text-gray-800">Rascunhos</h2>
+              <div className="mt-4 flex flex-col gap-2">
+                {drafts.map((document) => (
+                  <div key={document.id} className="flex items-center gap-2">
+                    <button type="button" onClick={() => openEditor(document)} className="flex h-11 min-w-0 flex-1 items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white px-4 text-left text-base text-gray-800 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
+                      <span className="truncate">{document.title || 'Sem título'}</span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" />
+                    </button>
+                    <button type="button" aria-label={`Excluir rascunho ${document.title}`} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-[#DB2777]" onClick={() => { if (window.confirm('Excluir este rascunho?')) void remove(document); }}>
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           {featured.length > 0 && !search.trim() && !savedOnly ? (
             <section className="mb-8">
               <h2 className="mb-4 text-lg font-bold text-gray-800">Fixados</h2>
@@ -226,7 +247,7 @@ export const ResourcesPage: FC = () => {
                         <SystemMark system={document.system} />
                         <span className="min-w-0">
                           <span className="block text-base font-bold text-gray-800">{document.title}</span>
-                          <span className="mt-0.5 block text-sm text-gray-500">{categoryLabel(document.category)} · {systemLabel(document.system)}{document.published ? '' : ' · Rascunho'}</span>
+                          <span className="mt-0.5 block text-sm text-gray-500">{categoryLabel(document.category)} · {systemLabel(document.system)}</span>
                           <span className="mt-0.5 block text-sm text-gray-500">{document.subtitle}</span>
                           <span className="mt-1.5 block text-sm text-gray-400">Atualizado em {formatDate(document.updatedAt)}</span>
                         </span>
@@ -246,7 +267,6 @@ export const ResourcesPage: FC = () => {
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem onClick={() => openEditor(document)}>Editar</DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => void saveDocument({ ...document, published: !document.published, updatedAt: new Date().toISOString() }).then(() => upsert({ ...document, published: !document.published, updatedAt: new Date().toISOString() }))}>{document.published ? 'Despublicar' : 'Publicar'}</DropdownMenuItem>
                               <DropdownMenuItem onClick={() => { const saved = withPinLimit({ ...document, featured: !document.featured }, documents); void Promise.all(saved.map(saveDocument)).then(() => saved.forEach(upsert)); }}>{document.featured ? 'Desafixar' : 'Fixar'}</DropdownMenuItem>
                               <DropdownMenuItem onClick={() => void remove(document)}>Excluir</DropdownMenuItem>
                             </DropdownMenuContent>
@@ -295,7 +315,7 @@ export const ResourcesPage: FC = () => {
                   {previewUrl ? <button type="button" className="rounded-[11px] bg-white px-[18px] py-2.5 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]" onClick={() => window.open(previewUrl, '_blank')}>Abrir</button> : null}
                   <button type="button" className="rounded-[11px] bg-white px-[18px] py-2.5 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]" onClick={() => void download(selected)}>Baixar</button>
                   {canEdit ? <button type="button" aria-label="Editar" className="grid h-[42px] w-[42px] place-items-center rounded-[11px] bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]" onClick={() => { const current = selected; setSelected(null); openEditor(current); }}><Pencil className="h-4 w-4" /></button> : null}
-                  <button type="button" aria-pressed={isSaved(selected)} className={cn('inline-flex items-center gap-[7px] rounded-[11px] px-[18px] py-2.5 text-sm font-semibold', isSaved(selected) ? 'bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]')} onClick={() => void favorite(selected)}>
+                  <button type="button" aria-pressed={isSaved(selected)} className={cn('inline-flex items-center gap-[7px] rounded-[11px] px-[18px] py-2.5 text-sm font-semibold', isSaved(selected) ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-blue-600')} onClick={() => void favorite(selected)}>
                     <Bookmark className="h-3.5 w-3.5" fill={isSaved(selected) ? 'currentColor' : 'none'} />
                     {isSaved(selected) ? 'Salvo' : 'Salvar'}
                   </button>
@@ -449,14 +469,14 @@ const DocumentEditor: FC<{
           <div className="flex min-h-[46px] items-center gap-1.5" role="group" aria-label="Categoria">
             {DOCUMENT_CATEGORIES.map((item) => {
               const on = category === item.id;
-              return <button key={item.id} type="button" aria-pressed={on} onClick={() => setCategory(item.id)} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[13px] outline-none', on ? 'border-transparent bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>{item.label}</button>;
+              return <button key={item.id} type="button" aria-pressed={on} onClick={() => setCategory(item.id)} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[13px] outline-none', on ? 'border-transparent bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>{item.label}</button>;
             })}
           </div>
           <span className={`${legend} mt-2`}>Sistema de origem</span>
           <div className="flex min-h-[46px] items-center gap-1.5" role="group" aria-label="Sistema de origem">
             {SOURCE_SYSTEMS.map((item) => {
               const on = system === item.id;
-              return <button key={item.id} type="button" aria-pressed={on} onClick={() => setSystem(item.id)} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[13px] outline-none', on ? 'border-transparent bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>{item.label}</button>;
+              return <button key={item.id} type="button" aria-pressed={on} onClick={() => setSystem(item.id)} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[13px] outline-none', on ? 'border-transparent bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>{item.label}</button>;
             })}
           </div>
           <span className={`${legend} mt-2`}>Arquivo</span>
@@ -498,7 +518,7 @@ const DocumentEditor: FC<{
           <button type="button" onClick={() => void submit(false)} className="h-11 rounded-full px-4 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Rascunho</button>
           <span className="flex-1" />
           <div className="group relative">
-            <button type="button" aria-pressed={featured} aria-label={pinLabel} onClick={() => setFeatured((value) => !value)} className={cn('grid h-11 w-11 place-items-center rounded-full', featured ? 'bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)]' : 'bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] hover:text-[#6644e0]')}>
+            <button type="button" aria-pressed={featured} aria-label={pinLabel} onClick={() => setFeatured((value) => !value)} className={cn('grid h-11 w-11 place-items-center rounded-full', featured ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] hover:text-blue-600')}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z" /></svg>
             </button>
             <span role="tooltip" className="pointer-events-none invisible absolute right-[-4px] bottom-[calc(100%+12px)] z-20 w-[min(300px,78vw)] translate-y-1.5 rounded-[14px] bg-[#1f1b2e] px-3.5 py-3 text-[12.5px] leading-snug text-white opacity-0 shadow-[0_16px_32px_-12px_rgba(31,27,46,0.5)] transition group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
@@ -507,7 +527,7 @@ const DocumentEditor: FC<{
               <span className="absolute top-full right-[18px] border-[7px] border-transparent border-t-[#1f1b2e]" />
             </span>
           </div>
-          <button type="button" onClick={() => void submit(true)} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#2b62e8] px-[22px] text-[15px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(43,98,232,0.8)] hover:brightness-110">
+          <button type="button" onClick={() => void submit(true)} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" /></svg>
             Publicar
           </button>

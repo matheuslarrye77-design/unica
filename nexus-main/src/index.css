@@ -944,6 +944,68 @@ html .border-blue-600 { border-color: var(--unica-brand); }
 html .hover\:bg-blue-500:hover { background-color: color-mix(in srgb, var(--unica-brand) 88%, white); }
 html .hover\:text-blue-600:hover { color: var(--unica-brand); }
 
+html button[class*="bg-[#6644e0]"],
+html a[class*="bg-[#6644e0]"],
+html button[class*="bg-[#6a3de0]"],
+html a[class*="bg-[#6a3de0]"],
+html button[class*="bg-[#4600F3]"],
+html a[class*="bg-[#4600F3]"],
+html button[class*="bg-[#6B33F6]"],
+html a[class*="bg-[#6B33F6]"],
+html button[class*="bg-[#7c5cf5]"],
+html a[class*="bg-[#7c5cf5]"],
+html button[class*="bg-[#2b62e8]"],
+html a[class*="bg-[#2b62e8]"],
+html button[class*="bg-[#6D32F5]"],
+html a[class*="bg-[#6D32F5]"],
+html button[class*="bg-[#6d32f5]"],
+html a[class*="bg-[#6d32f5]"],
+html label[class*="bg-[#6644e0]"],
+html label[class*="bg-[#6a3de0]"],
+html label[class*="bg-[#4600F3]"],
+html label[class*="bg-[#2b62e8]"],
+html button [class*="bg-[#6644e0]"],
+html a [class*="bg-[#6644e0]"],
+html button [class*="bg-[#4600F3]"],
+html a [class*="bg-[#4600F3]"] {
+  background-color: var(--unica-brand);
+  border-color: var(--unica-brand);
+}
+html button[class*="bg-[#6644e0]"]:hover,
+html a[class*="bg-[#6644e0]"]:hover,
+html button[class*="bg-[#6a3de0]"]:hover,
+html a[class*="bg-[#6a3de0]"]:hover,
+html button[class*="bg-[#4600F3]"]:hover,
+html a[class*="bg-[#4600F3]"]:hover,
+html button[class*="bg-[#6B33F6]"]:hover,
+html a[class*="bg-[#6B33F6]"]:hover,
+html button[class*="bg-[#7c5cf5]"]:hover,
+html a[class*="bg-[#7c5cf5]"]:hover,
+html button[class*="hover:bg-[#4f33b8]"]:hover,
+html a[class*="hover:bg-[#4f33b8]"]:hover,
+html button[class*="hover:bg-[#5530c4]"]:hover,
+html a[class*="hover:bg-[#5530c4]"]:hover,
+html button[class*="bg-[#2b62e8]"]:hover,
+html a[class*="bg-[#2b62e8]"]:hover,
+html button[class*="hover:bg-[#6644e0]"]:hover,
+html a[class*="hover:bg-[#6644e0]"]:hover,
+html label[class*="bg-[#6644e0]"]:hover,
+html label[class*="hover:bg-[#4f33b8]"]:hover {
+  background-color: color-mix(in srgb, var(--unica-brand) 88%, white);
+  border-color: color-mix(in srgb, var(--unica-brand) 88%, white);
+  filter: none;
+}
+html button[class*="disabled:bg-[#d9ccff]"]:disabled,
+html button[class*="bg-[#6644e0]"]:disabled,
+html button[class*="bg-[#6a3de0]"]:disabled,
+html button[class*="bg-[#4600F3]"]:disabled {
+  background-color: color-mix(in srgb, var(--unica-brand) 42%, white);
+  border-color: transparent;
+}
+html .peer:checked ~ [class*="peer-checked:bg-[#7c5cf5]"] {
+  background-color: var(--unica-brand);
+}
+
 .sticker-cut {
   filter:
     drop-shadow(1px 0 0 #fff)
