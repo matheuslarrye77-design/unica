@@ -712,7 +712,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
   const tools = TOOLS.filter((item) => item.id !== 'crop' || !forced);
 
   const overlay = (
-    <div data-journal-overlay className="pointer-events-auto fixed inset-0 z-[90] grid place-items-center bg-[rgba(31,27,46,0.45)] p-4" style={{ pointerEvents: 'auto' }} onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
+    <div data-journal-overlay className="pointer-events-auto fixed inset-0 z-[90] grid place-items-center bg-[rgba(31,27,46,0.45)] p-4" style={{ pointerEvents: 'auto', zIndex: 120 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
       <div className="pointer-events-auto max-h-[calc(100dvh-32px)] w-[min(460px,100%)] overflow-y-auto rounded-[22px] bg-white px-[22px] pt-5 pb-[18px] text-[#1f1b2e] shadow-[0_30px_80px_-20px_rgba(79,51,184,0.45)]" style={{ pointerEvents: 'auto' }} role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
         <div className="mb-3.5 flex items-center justify-between">
           <h2 className="text-lg font-bold">{title}</h2>

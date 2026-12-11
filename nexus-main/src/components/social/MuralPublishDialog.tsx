@@ -3,19 +3,20 @@ import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { AudioTrim } from '@/components/social/AudioTrim';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalNewsCard } from '@/components/social/JournalNewsCard';
+import { PollDraftDialog, type PollDraft } from '@/components/social/PollDraftDialog';
 import { PostCard } from '@/components/social/PostCard';
 import { ExpandProvider } from '@/components/social/ReadMore';
 import { personAvatar, RecognitionArtCard } from '@/components/social/RecognitionArtCard';
 import type { RecognitionDraft } from '@/components/social/RecognitionComposer';
 import type { Attachment, PollOption, PostBlock, SocialPost } from '@/components/social/types';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { articleCover, articleSummary, categoryLabel, type JournalArticle } from '@/data/journal';
+import { articleSummary, categoryLabel, type JournalArticle } from '@/data/journal';
 import { teamRoster } from '@/data/team';
 import { createFeedPost, uploadMedia } from '@/lib/feed';
 import { recognitionLine } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
 import { ChevronDown, Eye, FileText, ImagePlay, ListChecks, Loader2, Mic, Paperclip, Pencil, Send, Smile, Sparkles, Sticker, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type FC } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 const MAX = 10000;
@@ -79,6 +80,11 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
+  const [pollMultiple, setPollMultiple] = useState(false);
+  const [pollShowVoters, setPollShowVoters] = useState(false);
+  const [pollCloses, setPollCloses] = useState('');
+  const [pollDraft, setPollDraft] = useState<PollDraft | null>(null);
+  const [pollTried, setPollTried] = useState(false);
   const [options, setOptions] = useState(['', '']);
   const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
   const [menu, setMenu] = useState(false);
@@ -100,6 +106,11 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     setPreview(false);
     setPollOpen(false);
     setPollQuestion('');
+    setPollMultiple(false);
+    setPollShowVoters(false);
+    setPollCloses('');
+    setPollDraft(null);
+    setPollTried(false);
     setOptions(['', '']);
     setAttachments([]);
     setAudioFile(null);
@@ -258,8 +269,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const received = existing ? Boolean(existing.received) : false;
   const recognizedName = existing ? existing.to : (person?.name ?? '');
   const fromName = existing ? existing.from : user.name;
-  const cover = journal ? articleCover(journal) : '';
-  const photoUrls = [...(cover ? [cover] : []), ...photos.map((item) => item.url)];
+  const photoUrls = photos.map((item) => item.url);
   const labels = pollOpen ? options.map((item) => item.trim()).filter(Boolean) : [];
   const poll: PollOption[] | undefined = labels.length ? labels.map((label, index) => ({ id: `opt-${index}`, label, votes: 0 })) : undefined;
 
@@ -298,6 +308,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       attachment: attachments[0],
       attachments,
       poll,
+      pollMultiple: pollOpen ? pollMultiple : undefined,
+      pollShowVoters: pollOpen ? pollShowVoters : undefined,
+      pollClosesAt: pollOpen && pollCloses ? new Date(pollCloses).toISOString() : undefined,
       likes: 0,
       liked: false,
       shares: 0,
@@ -316,6 +329,58 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       comment: existing?.comment || undefined,
     };
   }
+
+  function openPoll() {
+    setMenu(false);
+    setPanel(null);
+    setPreview(false);
+    setPollTried(false);
+    setPollDraft({
+      question: pollQuestion,
+      options: options.length >= 2 ? [...options] : ['', ''],
+      multiple: pollMultiple,
+      showVoters: pollShowVoters,
+      closes: pollCloses,
+    });
+  }
+
+  function clearPoll() {
+    setPollOpen(false);
+    setPollQuestion('');
+    setPollMultiple(false);
+    setPollShowVoters(false);
+    setPollCloses('');
+    setOptions(['', '']);
+    setPollDraft(null);
+  }
+
+  function savePoll(event: FormEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!pollDraft) return;
+    const question = pollDraft.question.trim();
+    const values = pollDraft.options.map((item) => item.trim());
+    const repeated = values.every(Boolean) && new Set(values.map((item) => item.toLowerCase())).size !== values.length;
+    if (!question || values.some((item) => !item) || repeated) {
+      setPollTried(true);
+      if (repeated) toast.error('As opções da enquete não podem se repetir.');
+      return;
+    }
+    setPollQuestion(question);
+    setOptions(values);
+    setPollMultiple(pollDraft.multiple);
+    setPollShowVoters(pollDraft.showVoters);
+    setPollCloses(pollDraft.closes);
+    setPollOpen(true);
+    setPollDraft(null);
+  }
+
+  const pollMeta = pollOpen ? {
+    poll,
+    pollMultiple,
+    pollShowVoters,
+    pollClosesAt: pollCloses ? new Date(pollCloses).toISOString() : undefined,
+  } : {};
 
   const ready = (() => {
     if (sending || progress !== null || recording) return false;
@@ -345,9 +410,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           images: built ? undefined : photoUrls,
           blocks: built,
           attachment: attachments[0],
-      attachments,
-          poll,
-          caption: message || undefined,
+          attachments,
+          ...pollMeta,
+          caption: text.trim() || undefined,
           journalCategory: article.category,
           journalExcerpt: articleSummary(article.content),
           nonce: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -368,8 +433,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         images: built ? undefined : photoUrls,
         blocks: built,
         attachment: attachments[0],
-      attachments,
-        poll,
+        attachments,
+        ...pollMeta,
         bannerTitle: recognizedName,
         nonce: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       });
@@ -408,14 +473,14 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 
   return (
     <>
-    <Dialog open={open} onOpenChange={(next) => { if (!next && (audioFile || recording || imageQueue.length > 0)) return; if (!next) close(); }}>
+    <Dialog open={open} modal={!audioFile && imageQueue.length === 0 && !pollDraft} onOpenChange={(next) => { if (!next && (audioFile || recording || imageQueue.length > 0 || pollDraft)) return; if (!next) close(); }}>
       <DialogContent
         showCloseButton={false}
         overlayClassName="bg-slate-900/25 backdrop-blur-md"
         className={`!flex !max-h-[min(760px,calc(100dvh-2rem))] w-[min(640px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !overflow-hidden !p-0 border-0 bg-white ${isRecognition ? 'rounded-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35),0_2px_6px_rgba(31,27,46,0.06)] sm:!max-w-[600px]' : 'rounded-2xl border border-gray-100 shadow-[0_8px_24px_rgba(15,23,42,0.08)] sm:!max-w-[640px]'}`}
-        onEscapeKeyDown={(event) => { if (imageQueue.length > 0 || audioFile) event.preventDefault(); }}
-        onPointerDownOutside={(event) => { const target = event.target as HTMLElement | null; if (audioFile || recording || target?.closest('[data-journal-overlay]')) event.preventDefault(); }}
-        onInteractOutside={(event) => { const target = event.target as HTMLElement | null; if (audioFile || recording || target?.closest('[data-journal-overlay]')) event.preventDefault(); }}
+        onEscapeKeyDown={(event) => { if (imageQueue.length > 0 || audioFile || pollDraft) event.preventDefault(); }}
+        onPointerDownOutside={(event) => { const target = event.target as HTMLElement | null; if (audioFile || recording || imageQueue.length > 0 || pollDraft || target?.closest('[data-journal-overlay]')) event.preventDefault(); }}
+        onInteractOutside={(event) => { const target = event.target as HTMLElement | null; if (audioFile || recording || imageQueue.length > 0 || pollDraft || target?.closest('[data-journal-overlay]')) event.preventDefault(); }}
       >
         <DialogDescription className="sr-only">{dialogText}</DialogDescription>
         <div className="flex min-h-0 flex-1 flex-col">
@@ -558,31 +623,15 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                 ))}
 
                 {pollOpen ? (
-                  <div className="mt-3 space-y-2">
-                    <p className="text-[12.5px] font-medium text-[#3600C2]">Enquete</p>
-                    <input
-                      value={pollQuestion}
-                      onChange={(event) => setPollQuestion(event.target.value)}
-                      placeholder="Pergunta da enquete"
-                      className="h-10 w-full rounded-xl border border-[#D8CEF6] px-3 text-sm outline-none focus-visible:border-[#8A5CF8]"
-                    />
-                    {options.map((option, index) => (
-                      <div key={index} className="flex items-center gap-2">
-                        <input
-                          value={option}
-                          onChange={(event) => setOptions((current) => current.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)))}
-                          placeholder={`Alternativa ${index + 1}`}
-                          className="h-10 min-w-0 flex-1 rounded-xl border border-[#D8CEF6] px-3 text-sm outline-none focus-visible:border-[#8A5CF8]"
-                        />
-                        {options.length > 2 ? <button type="button" aria-label={`Remover alternativa ${index + 1}`} onClick={() => setOptions((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="h-4 w-4" /></button> : null}
-                      </div>
-                    ))}
-                    <div className="flex flex-wrap items-center gap-4 pt-2">
-                      {options.length < 12 ? (
-                        <button type="button" onClick={() => setOptions((current) => [...current, ''])} className="text-sm font-medium text-[#4600F3]">Adicionar alternativa</button>
-                      ) : null}
-                      <button type="button" onClick={() => { setPollOpen(false); setPollQuestion(''); setOptions(['', '']); }} className="text-[12.5px] text-[#8A7C98]">Remover enquete</button>
-                    </div>
+                  <div className="mt-3">
+                    <span className="relative inline-flex max-w-[280px] items-center gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
+                      <button type="button" onClick={openPoll} className="min-w-0 text-left">
+                        <span className="block max-w-[170px] truncate">{pollQuestion}</span>
+                        <small className="block text-[11px] font-medium text-[#8a85a0]">Enquete · {options.length} opções</small>
+                      </button>
+                      <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
+                    </span>
                   </div>
                 ) : null}
 
@@ -619,7 +668,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               <div role="menu" aria-label="Conteúdo interativo" className="absolute bottom-16 left-4 z-20 w-48 rounded-2xl border border-[#EFE6F4] bg-white p-1 shadow-lg">
                 <MenuItem icon={Sticker} label="Figurinhas" onClick={() => { setPanel('sticker'); setMenu(false); setPreview(false); }} />
                 <MenuItem icon={ImagePlay} label="GIFs" onClick={() => { setPanel('gif'); setMenu(false); setPreview(false); }} />
-                <MenuItem icon={ListChecks} label="Enquetes" onClick={() => { setPollOpen(true); setPanel(null); setMenu(false); setPreview(false); }} />
+                <MenuItem icon={ListChecks} label="Enquetes" onClick={openPoll} />
                 <MenuItem icon={Smile} label="Emojis" onClick={() => { setPanel('emoji'); setMenu(false); setPreview(false); }} />
               </div>
             ) : null}
@@ -642,6 +691,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         </div>
       </DialogContent>
     </Dialog>
+    <PollDraftDialog draft={pollDraft} tried={pollTried} onChange={setPollDraft} onClose={() => setPollDraft(null)} onSubmit={savePoll} />
     {audioFile ? <AudioTrim file={audioFile} onCancel={() => setAudioFile(null)} onConfirm={(clipFile, clip) => { setAudioFile(null); void uploadAttachment(clipFile, 'audio', clip); }} /> : null}
     {imageQueue[0] ? (
       <ImageCrop

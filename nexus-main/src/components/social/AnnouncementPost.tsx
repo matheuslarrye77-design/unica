@@ -53,8 +53,12 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
       ) : null}
       {audios.map((item, index) => item.url ? <div key={`audio-${index}`} className="mb-3"><WaveAudio url={item.url} start={item.start} duration={item.duration} /></div> : null)}
       {stickers.length ? (
-        <div className="mb-3 flex w-full flex-wrap gap-2">
-          {stickers.map((block, index) => block.type === 'image' ? <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null)}
+        <div className="mb-3 flex w-full flex-wrap items-end gap-2">
+          {stickers.map((block, index) => block.type === 'image' ? (
+            <span key={`${block.url}-${index}`} className="inline-grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F5F1FF]">
+              <ZoomImage src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" />
+            </span>
+          ) : null)}
         </div>
       ) : null}
       {extras.length ? (
@@ -68,7 +72,7 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
           {item.type === 'document' && item.url ? <a href={item.url} download={item.name} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{item.name}</a> : null}
         </div>
       ))}
-      {post.poll && post.poll.length > 0 && onVote ? <div className="mb-3"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /></div> : null}
+      {post.poll && post.poll.length > 0 && onVote ? <div className="mb-3"><PollPost post={post} onVote={onVote} optionsOnly={caption === (post.body || '').trim()} expandId={`${post.id}-enquete`} /></div> : null}
       <JournalNewsCard title={title} category={category} excerpt={excerpt} href={href} />
     </div>
   );

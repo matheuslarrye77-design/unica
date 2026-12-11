@@ -1,4 +1,5 @@
 import { type FC, type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { clipToWavFile } from '@/lib/audioClip';
 
 function clamp(value: number, min: number, max: number) {
@@ -330,8 +331,8 @@ export const AudioTrim: FC<{ file: File; onCancel: () => void; onConfirm: (file:
 
   const ready = duration > 0 && end > start && !error;
 
-  return (
-    <div data-journal-overlay className="pointer-events-auto fixed inset-0 z-[80] grid place-items-center bg-[rgba(20,16,40,0.45)] p-4 backdrop-blur-[6px]" style={{ pointerEvents: 'auto' }} onPointerDown={(event) => { if (event.target === event.currentTarget) { stop(); onCancel(); } }}>
+  return createPortal(
+    <div data-journal-overlay className="pointer-events-auto fixed inset-0 z-[80] grid place-items-center bg-[rgba(20,16,40,0.45)] p-4 backdrop-blur-[6px]" style={{ pointerEvents: 'auto', zIndex: 120 }} onPointerDown={(event) => { if (event.target === event.currentTarget) { stop(); onCancel(); } }}>
       <div role="dialog" aria-modal="true" aria-labelledby="cortar-audio" className="pointer-events-auto w-full max-w-[460px] rounded-[28px] bg-white p-6 text-[#151226] shadow-[0_30px_80px_-20px_rgba(40,20,120,0.45)]" style={{ pointerEvents: 'auto', animation: 'unica-trim-pop .22s cubic-bezier(.2,.9,.3,1.2)' }} onPointerDown={(event) => event.stopPropagation()}>
         <style>{'@keyframes unica-trim-pop{from{opacity:0;transform:scale(.94) translateY(8px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){[role="dialog"]{animation:none!important}}[data-sel].is-narrow .ch-l,[data-sel].is-narrow .ch-r{width:calc(50% + 8px)}[data-sel].is-narrow .ch-l{left:-8px}[data-sel].is-narrow .ch-r{right:-8px}'}</style>
         <div className="grid grid-cols-[36px_1fr_36px] items-center">
@@ -371,6 +372,7 @@ export const AudioTrim: FC<{ file: File; onCancel: () => void; onConfirm: (file:
           <button type="button" disabled={!ready || busy} className="h-12 rounded-[14px] bg-[#6a3de0] px-5 text-base font-bold text-white shadow-[0_8px_20px_-8px_#6a3de0] hover:bg-[#5530c4] disabled:opacity-40" onClick={() => void confirm()}>{busy ? 'Recortando...' : 'Usar este trecho'}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
