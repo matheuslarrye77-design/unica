@@ -265,6 +265,19 @@ function revealJournalField(node: HTMLElement) {
   window.setTimeout(() => node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 340);
 }
 
+const DescriptionFiles: FC<{ large?: boolean; onVideo: () => void; onAudio: () => void; onDocument: () => void }> = ({ large, onVideo, onAudio, onDocument }) => (
+  <DropdownMenu>
+    <DropdownMenuTrigger aria-label="Inserir arquivo na descrição" className={large ? 'grid h-8 w-8 place-items-center rounded-full text-[#4600F3] hover:bg-[#EDE7FE]' : 'grid h-[26px] w-[26px] place-items-center rounded-lg text-[#6644e0] hover:bg-[#f6f3ff]'}>
+      <Paperclip className="h-4 w-4" />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="z-[80]">
+      <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); onVideo(); }}>Vídeo</DropdownMenuItem>
+      <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); onAudio(); }}>Áudio</DropdownMenuItem>
+      <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); onDocument(); }}>Documento</DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
+
 const DescriptionBalloon = forwardRef<DescriptionHandle, {
   pieces: JournalPiece[];
   expanded?: boolean;
@@ -274,7 +287,8 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   onDeactivate?: () => void;
   onPieces: (pieces: JournalPiece[]) => void;
   onImageFile: (file: File) => void;
-}>(function DescriptionBalloon({ pieces, expanded, plainLength, open, onActivate, onDeactivate, onPieces, onImageFile }, ref) {
+  onAttachment?: (file: File) => void;
+}>(function DescriptionBalloon({ pieces, expanded, plainLength, open, onActivate, onDeactivate, onPieces, onImageFile, onAttachment }, ref) {
   const editorRef = useRef<HTMLDivElement>(null);
   const localSerial = useRef<string | null>(null);
   const savedRange = useRef<Range | null>(null);
@@ -501,11 +515,12 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   }
 
   function onPaste(event: ClipboardEvent<HTMLDivElement>) {
-    const file = [...event.clipboardData.files].find((item) => imageFile(item));
+    const file = event.clipboardData.files[0];
     event.preventDefault();
     rememberCaret();
     if (file) {
-      onImageFile(file);
+      if (imageFile(file)) onImageFile(file);
+      else onAttachment?.(file);
       return;
     }
     const room = CONTENT_LIMIT - plainLength;
@@ -536,12 +551,13 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault();
-          const file = [...event.dataTransfer.files].find((item) => imageFile(item));
+          const file = event.dataTransfer.files[0];
           if (!file) return;
           const point = document.caretRangeFromPoint(event.clientX, event.clientY);
           if (point && editorRef.current?.contains(point.startContainer)) savedRange.current = point;
           else rememberCaret();
-          onImageFile(file);
+          if (imageFile(file)) onImageFile(file);
+          else onAttachment?.(file);
         }}
       />
       <p className="pointer-events-none absolute right-3.5 bottom-2 text-[11.5px] text-[#8a85a0]">{plainLength}/{CONTENT_LIMIT}</p>
@@ -653,6 +669,22 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       return;
     }
     setInlineFile(file);
+  }
+
+  function attachDescriptionFile(file: File) {
+    if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(file.name)) {
+      void addUpload(file, 'video');
+      return;
+    }
+    if (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac)$/i.test(file.name)) {
+      if (file.size > AUDIO_MAX) {
+        toast.error('O áudio passa de 80 MB.');
+        return;
+      }
+      setAudioFile(file);
+      return;
+    }
+    void addUpload(file, 'document');
   }
 
   function onCoverFile(file?: File) {
@@ -786,6 +818,13 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     .map((item, index) => ({ ...item, name: `Imagem ${index + 1}` }))
     .filter((item) => item.name.toLowerCase().includes(libraryQuery.trim().toLowerCase()));
 
+  function overlayOpen(event: { target: EventTarget | null; detail?: { originalEvent?: Event } }) {
+    if (coverFile || inlineFile || attachFile || audioFile) return true;
+    const original = event.detail?.originalEvent?.target;
+    const node = original instanceof Element ? original : event.target instanceof Element ? event.target : null;
+    return Boolean(node?.closest('[data-journal-overlay]'));
+  }
+
   const previewArticle = {
     title: title || 'Título da publicação',
     content,
@@ -815,15 +854,13 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             setWriting(false);
             return;
           }
-          if (coverFile || inlineFile || audioFile) event.preventDefault();
+          if (coverFile || inlineFile || attachFile || audioFile) event.preventDefault();
         }}
         onPointerDownOutside={(event) => {
-          const target = event.target as HTMLElement | null;
-          if (target?.closest('[data-journal-overlay]')) event.preventDefault();
+          if (overlayOpen(event)) event.preventDefault();
         }}
         onInteractOutside={(event) => {
-          const target = event.target as HTMLElement | null;
-          if (target?.closest('[data-journal-overlay]')) {
+          if (overlayOpen(event)) {
             event.preventDefault();
             return;
           }
@@ -863,13 +900,14 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                 <span className="flex-1" />
                 <span className="flex items-center">
                   <button type="button" aria-label="Inserir imagem na descrição" onClick={() => inlineInput.current?.click()} className="grid h-[26px] w-[26px] place-items-center rounded-lg text-[#6644e0] hover:bg-[#f6f3ff]"><ImagePlus className="h-4 w-4" /></button>
+                  <DescriptionFiles onVideo={() => videoInput.current?.click()} onAudio={() => audioInput.current?.click()} onDocument={() => documentInput.current?.click()} />
                   <button type="button" aria-pressed={writing} aria-label="Ampliar descrição" onClick={() => setWriting(true)} className="grid h-[26px] w-[26px] place-items-center rounded-lg text-[#6644e0] hover:bg-[#f6f3ff]">
                     <Maximize2 className="h-4 w-4" />
                   </button>
                 </span>
               </span>
-              <DescriptionBalloon ref={fieldEditor} pieces={pieces} plainLength={plainLength} open={grown === 'body'} onActivate={(fromPointer) => activateField('body', fromPointer)} onDeactivate={() => setGrown((current) => current === 'body' ? null : current)} onPieces={setPieces} onImageFile={queueInline} />
-              <input ref={inlineInput} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setInlineFile(file); }} />
+              <DescriptionBalloon ref={fieldEditor} pieces={pieces} plainLength={plainLength} open={grown === 'body'} onActivate={(fromPointer) => activateField('body', fromPointer)} onDeactivate={() => setGrown((current) => current === 'body' ? null : current)} onPieces={setPieces} onImageFile={queueInline} onAttachment={attachDescriptionFile} />
+              <input ref={inlineInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) queueInline(file); }} />
             </div>
             <div className="mt-3.5 flex flex-col gap-3 sm:flex-row">
               <div className="relative min-w-0 flex-1" data-category-menu>
@@ -925,11 +963,11 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                 <DropdownMenuTrigger className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[#4a4560] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#4f33b8]">
                   <Paperclip className="h-[17px] w-[17px]" /> Arquivos <ChevronDown className="h-3.5 w-3.5" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="rounded-2xl">
-                  <DropdownMenuItem onSelect={() => audioInput.current?.click()}>Enviar áudio</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => videoInput.current?.click()}>Enviar vídeo</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => imageInput.current?.click()}>Enviar imagem</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => documentInput.current?.click()}>Enviar documentos</DropdownMenuItem>
+                <DropdownMenuContent align="start" className="z-[80] rounded-2xl">
+                  <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); audioInput.current?.click(); }}>Enviar áudio</DropdownMenuItem>
+                  <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); videoInput.current?.click(); }}>Enviar vídeo</DropdownMenuItem>
+                  <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); imageInput.current?.click(); }}>Enviar imagem</DropdownMenuItem>
+                  <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); documentInput.current?.click(); }}>Enviar documentos</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               {canAutosave ? <button type="button" onClick={() => publish('draft')} className="h-11 rounded-full px-3.5 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Rascunho</button> : null}
@@ -951,10 +989,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                 <Send className="h-[17px] w-[17px]" /> Publicar
               </button>
             </div>
-            <input ref={audioInput} type="file" accept="audio/*" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; if (file.size > AUDIO_MAX) { toast.error('O áudio passa de 80 MB.'); return; } setAudioFile(file); }} />
-            <input ref={videoInput} type="file" accept="video/*" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addUpload(file, 'video'); }} />
-            <input ref={imageInput} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void addImageAttachment(file); }} />
-            <input ref={documentInput} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addUpload(file, 'document'); }} />
+            <input ref={audioInput} type="file" accept="audio/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; if (file.size > AUDIO_MAX) { toast.error('O áudio passa de 80 MB.'); return; } setAudioFile(file); }} />
+            <input ref={videoInput} type="file" accept="video/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addUpload(file, 'video'); }} />
+            <input ref={imageInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void addImageAttachment(file); }} />
+            <input ref={documentInput} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addUpload(file, 'document'); }} />
           </>
         )}
         <div aria-hidden={!library} className={cn('absolute inset-0 z-10 flex flex-col bg-white transition duration-300', library ? 'visible translate-y-0 opacity-100' : 'pointer-events-none invisible translate-y-4 opacity-0')}>
@@ -1025,11 +1063,12 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                 <p className="text-[15px] font-semibold text-[#241B33]">Descrição</p>
                 <span className="flex items-center gap-0.5">
                   <button type="button" aria-label="Inserir imagem na descrição" onClick={() => inlineInput.current?.click()} className="grid h-8 w-8 place-items-center rounded-full text-[#4600F3] hover:bg-[#EDE7FE]"><ImagePlus className="h-4 w-4" /></button>
+                  <DescriptionFiles large onVideo={() => videoInput.current?.click()} onAudio={() => audioInput.current?.click()} onDocument={() => documentInput.current?.click()} />
                   <button type="button" aria-label="Reduzir descrição" onClick={() => setWriting(false)} className="grid h-8 w-8 place-items-center rounded-full text-[#3600C2] hover:bg-[#EDE7FE]"><Minimize2 className="h-4 w-4" /></button>
                 </span>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <DescriptionBalloon ref={modalEditor} expanded pieces={pieces} plainLength={plainLength} onPieces={setPieces} onImageFile={queueInline} />
+                <DescriptionBalloon ref={modalEditor} expanded pieces={pieces} plainLength={plainLength} onPieces={setPieces} onImageFile={queueInline} onAttachment={attachDescriptionFile} />
               </div>
             </div>
           </div>,

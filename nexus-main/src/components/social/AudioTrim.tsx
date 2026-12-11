@@ -331,8 +331,8 @@ export const AudioTrim: FC<{ file: File; onCancel: () => void; onConfirm: (file:
   const ready = duration > 0 && end > start && !error;
 
   return (
-    <div data-journal-overlay className="fixed inset-0 z-[80] grid place-items-center bg-[rgba(20,16,40,0.45)] p-4 backdrop-blur-[6px]" onPointerDown={(event) => { if (event.target === event.currentTarget) { stop(); onCancel(); } }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="cortar-audio" className="w-full max-w-[460px] rounded-[28px] bg-white p-6 text-[#151226] shadow-[0_30px_80px_-20px_rgba(40,20,120,0.45)]" style={{ animation: 'unica-trim-pop .22s cubic-bezier(.2,.9,.3,1.2)' }} onPointerDown={(event) => event.stopPropagation()}>
+    <div data-journal-overlay className="pointer-events-auto fixed inset-0 z-[80] grid place-items-center bg-[rgba(20,16,40,0.45)] p-4 backdrop-blur-[6px]" style={{ pointerEvents: 'auto' }} onPointerDown={(event) => { if (event.target === event.currentTarget) { stop(); onCancel(); } }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="cortar-audio" className="pointer-events-auto w-full max-w-[460px] rounded-[28px] bg-white p-6 text-[#151226] shadow-[0_30px_80px_-20px_rgba(40,20,120,0.45)]" style={{ pointerEvents: 'auto', animation: 'unica-trim-pop .22s cubic-bezier(.2,.9,.3,1.2)' }} onPointerDown={(event) => event.stopPropagation()}>
         <style>{'@keyframes unica-trim-pop{from{opacity:0;transform:scale(.94) translateY(8px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){[role="dialog"]{animation:none!important}}[data-sel].is-narrow .ch-l,[data-sel].is-narrow .ch-r{width:calc(50% + 8px)}[data-sel].is-narrow .ch-l{left:-8px}[data-sel].is-narrow .ch-r{right:-8px}'}</style>
         <div className="grid grid-cols-[36px_1fr_36px] items-center">
           <h2 id="cortar-audio" className="col-start-2 m-0 text-center text-[20px] font-extrabold tracking-tight">Cortar áudio</h2>
