@@ -32,6 +32,7 @@ type Recognition = {
 
 
 const EXTRA_KEY = 'unica-recognition-list';
+const LIKE_KEY = 'unica-recognition-likes';
 
 function areaFromTag(tag: string): Area {
   return tag === 'Atendimento' ? 'Suporte' : 'Gestão';
@@ -73,7 +74,15 @@ export const KudosFeedPage: FC = () => {
     try { return JSON.parse(sessionStorage.getItem('unica-recognition-mural') ?? '{}') as Record<string, boolean>; } catch { return {}; }
   });
   useEffect(() => { sessionStorage.setItem('unica-recognition-mural', JSON.stringify(posted)); }, [posted]);
-  const [liked, setLiked] = useState<Record<string, boolean>>({});
+  const [liked, setLiked] = useState<Record<string, boolean>>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(LIKE_KEY) ?? '{}') as Record<string, boolean>;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => { localStorage.setItem(LIKE_KEY, JSON.stringify(liked)); }, [liked]);
   const [goals, setGoals] = useState<GoalsPayload | null>(null);
   const [week, setWeek] = useState('');
   const [podiumMonth, setPodiumMonth] = useState('');

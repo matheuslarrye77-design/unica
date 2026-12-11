@@ -16,7 +16,7 @@ import { createFeedPost, uploadMedia } from '@/lib/feed';
 import { recognitionLine } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
 import { ChevronDown, Eye, FileText, ImagePlay, ListChecks, Loader2, Mic, Paperclip, Pencil, Send, Smile, Sparkles, Sticker, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 const MAX = 10000;
@@ -129,6 +129,18 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   }
 
   useEffect(() => {
+    if (!panel && !menu) return;
+    function outside(event: MouseEvent) {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target || target.closest('[data-share-tools]')) return;
+      setPanel(null);
+      setMenu(false);
+    }
+    document.addEventListener('mousedown', outside);
+    return () => document.removeEventListener('mousedown', outside);
+  }, [panel, menu]);
+
+  useEffect(() => {
     if (!open) {
       setImageQueue([]);
       return;
@@ -225,6 +237,22 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     const list = [...(event.target.files ?? [])];
     event.target.value = '';
     void takeFiles(list);
+  }
+
+  function pasteMedia(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const direct = [...(event.clipboardData?.files ?? [])];
+    const nested = [...(event.clipboardData?.items ?? [])].flatMap((item) => {
+      if (item.kind !== 'file') return [];
+      const file = item.getAsFile();
+      return file ? [file] : [];
+    });
+    const files = [...direct, ...nested].filter((file, index, all) => {
+      const media = file.type.startsWith('image/') || file.type.startsWith('video/') || /\.(png|jpe?g|gif|webp|mp4|m4v|mov|webm|mkv)$/i.test(file.name);
+      return media && all.findIndex((other) => other === file || (other.name === file.name && other.size === file.size && other.lastModified === file.lastModified)) === index;
+    });
+    if (!files.length) return;
+    event.preventDefault();
+    void takeFiles(files);
   }
 
   async function toggleRecord() {
@@ -462,6 +490,14 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     }
   }
 
+  const editingLayer = Boolean(audioFile) || imageQueue.length > 0 || Boolean(pollDraft);
+  useEffect(() => {
+    if (!editingLayer) return;
+    const unlock = () => { document.body.style.pointerEvents = ''; };
+    unlock();
+    const frame = requestAnimationFrame(unlock);
+    return () => cancelAnimationFrame(frame);
+  }, [editingLayer]);
   const dialogTitle = props.source === 'recognition-new' ? 'Postar reconhecimento' : props.source === 'recognition-existing' ? 'Publicar reconhecimento' : 'Postar no mural';
   const dialogText = props.source === 'journal' ? 'Escreva o conteúdo e publique no mural.' : 'Compartilhe um reconhecimento com sua equipe.';
   const tool = isRecognition
@@ -473,10 +509,11 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 
   return (
     <>
-    <Dialog open={open} modal={!audioFile && imageQueue.length === 0 && !pollDraft} onOpenChange={(next) => { if (!next && (audioFile || recording || imageQueue.length > 0 || pollDraft)) return; if (!next) close(); }}>
+    <Dialog open={open} modal={!editingLayer} onOpenChange={(next) => { if (!next && (audioFile || recording || imageQueue.length > 0 || pollDraft)) return; if (!next) close(); }}>
       <DialogContent
         showCloseButton={false}
-        overlayClassName="bg-slate-900/25 backdrop-blur-md"
+        style={editingLayer ? { pointerEvents: 'none' } : undefined}
+        overlayClassName={editingLayer ? 'pointer-events-none bg-slate-900/25 backdrop-blur-md' : 'bg-slate-900/25 backdrop-blur-md'}
         className={`!flex !max-h-[min(760px,calc(100dvh-2rem))] w-[min(640px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !overflow-hidden !p-0 border-0 bg-white ${isRecognition ? 'rounded-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35),0_2px_6px_rgba(31,27,46,0.06)] sm:!max-w-[600px]' : 'rounded-2xl border border-gray-100 shadow-[0_8px_24px_rgba(15,23,42,0.08)] sm:!max-w-[640px]'}`}
         onEscapeKeyDown={(event) => { if (imageQueue.length > 0 || audioFile || pollDraft) event.preventDefault(); }}
         onPointerDownOutside={(event) => { const target = event.target as HTMLElement | null; if (audioFile || recording || imageQueue.length > 0 || pollDraft || target?.closest('[data-journal-overlay]')) event.preventDefault(); }}
@@ -550,6 +587,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                     ref={field}
                     value={text}
                     maxLength={textMax}
+                    onPaste={pasteMedia}
                     onChange={(event) => setText(event.target.value.slice(0, textMax))}
                     placeholder={isRecognition ? 'Adicione uma legenda (opcional)...' : 'Digite o conteúdo da sua publicação…'}
                     className={`w-full bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400 ${isRecognition ? 'grow-note caption' : journal ? 'journal-share' : 'min-h-[190px] resize-none'}`}
@@ -645,7 +683,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
             )}
           </div>
 
-          <div className="relative flex flex-wrap items-center gap-3 border-t border-gray-100 px-5 py-4">
+          <div data-share-tools className="relative flex flex-wrap items-center gap-3 border-t border-gray-100 px-5 py-4">
             {panel ? (
               <div className="absolute bottom-full left-4 z-30 mb-2 max-h-64 w-[min(360px,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg">
                 <ComposerExtras
