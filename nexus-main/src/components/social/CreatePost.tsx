@@ -157,6 +157,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const focusId = useRef(seed?.focus ?? 'texto');
   const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const caretFocus = useRef<{ id: string; rim: CaretRim } | null>(null);
+  const spot = useRef<{ kind: 'rim'; id: string; rim: CaretRim } | { kind: 'text'; id: string; offset: number; atEnd: boolean } | null>(null);
   const carets = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const photoRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
@@ -165,29 +166,62 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const menuBtn = useRef<HTMLElement | null>(null);
   const videoTickets = useRef(new Set<string>());
 
+  function markSpot() {
+    const rim = caretFocus.current;
+    if (rim) {
+      spot.current = { kind: 'rim', id: rim.id, rim: rim.rim };
+      return;
+    }
+    const id = focusId.current;
+    const field = fields.current[id];
+    const offset = field?.selectionStart ?? 0;
+    spot.current = { kind: 'text', id, offset, atEnd: !field || field.selectionStart === field.value.length };
+  }
+
   function insertPiece(block: DraftBlock) {
     const textId = `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const rim = caretFocus.current;
+    const here = spot.current;
     let focus = focusId.current;
     let placed = false;
     setBlocks((current) => {
       if (block.type === 'image' && current.filter((item) => item.type === 'image').length >= 10) return current;
       if (block.type === 'poll' && current.some((item) => item.type === 'poll')) return current;
+      const next = [...current];
+      if (here?.kind === 'text') {
+        const index = next.findIndex((item) => item.id === here.id && item.type === 'text');
+        const host = next[index];
+        if (host?.type === 'text') {
+          const cut = here.atEnd ? host.text.length : Math.min(here.offset, host.text.length);
+          const before = host.text.slice(0, cut);
+          const after = host.text.slice(cut);
+          const parts: DraftBlock[] = [];
+          if (before || next.length === 1) parts.push({ ...host, text: before });
+          parts.push(block, { id: textId, type: 'text', text: after });
+          next.splice(index, 1, ...parts);
+          spot.current = { kind: 'text', id: textId, offset: 0, atEnd: false };
+          focus = textId;
+          placed = true;
+          return next;
+        }
+      }
+      const rim = here?.kind === 'rim' ? here : caretFocus.current;
       const found = rim
-        ? current.findIndex((item) => item.id === rim.id)
-        : current.findIndex((item) => item.id === focusId.current);
-      const index = found >= 0 ? found : current.length - 1;
-      const host = current[index];
+        ? next.findIndex((item) => item.id === rim.id)
+        : next.findIndex((item) => item.id === focusId.current);
+      const index = found >= 0 ? found : next.length - 1;
+      const host = next[index];
       const at = rim && found >= 0
         ? (rim.rim === 'left' || rim.rim === 'top' ? index : index + 1)
         : host?.type === 'text' && host.text === '' ? index : index + 1;
-      const next = [...current];
       next.splice(at, 0, block);
       const after = next[at + 1];
-      if (after?.type === 'text') focus = after.id;
-      else {
+      if (after?.type === 'text') {
+        focus = after.id;
+        spot.current = { kind: 'text', id: after.id, offset: 0, atEnd: after.text.length === 0 };
+      } else {
         next.splice(at + 1, 0, { id: textId, type: 'text', text: '' });
         focus = textId;
+        spot.current = { kind: 'text', id: textId, offset: 0, atEnd: false };
       }
       placed = true;
       return next;
@@ -195,7 +229,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     if (!placed) return;
     caretFocus.current = null;
     focusId.current = focus;
-    requestAnimationFrame(() => fields.current[focus]?.focus());
+    focusText(focus, 0);
   }
 
   function placeImage(url: string, display?: 'sticker' | 'gif') {
@@ -340,6 +374,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   function onDropFiles(event: DragEvent<HTMLFormElement>) {
     event.preventDefault();
     setOver(false);
+    markSpot();
     receiveFiles([...event.dataTransfer.files]);
   }
 
@@ -412,6 +447,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const file = clipboardFile(event.clipboardData);
     if (!file) return;
     event.preventDefault();
+    const field = event.currentTarget;
+    spot.current = { kind: 'text', id: focusId.current, offset: field.selectionStart, atEnd: field.selectionStart === field.value.length };
     if (file.type.startsWith('video/')) {
       void takeVideo(file);
       return;
@@ -1215,7 +1252,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         <input ref={audioRef} type="file" accept="audio/*" multiple className="hidden" onChange={readAudio} />
         <input ref={fileRef} type="file" multiple className="hidden" onChange={readFile} />
         <div className={recording ? 'hidden' : 'contents'}>
-        <button type="button" data-composer-tool aria-label={feeling ? `Humor: ${feeling.label}` : 'Emojis, humor, GIFs e figurinhas'} aria-expanded={menu === 'face'} title={feeling ? feeling.label : 'Emojis, humor, GIFs e figurinhas'} onClick={(event) => toggleMenu('face', event)} className={`composer-btn composer-round relative grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] ${menu === 'face' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
+        <button type="button" data-composer-tool aria-label={feeling ? `Humor: ${feeling.label}` : 'Emojis, humor, GIFs e figurinhas'} aria-expanded={menu === 'face'} title={feeling ? feeling.label : 'Emojis, humor, GIFs e figurinhas'} onMouseDown={markSpot} onClick={(event) => toggleMenu('face', event)} className={`composer-btn composer-round relative grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] ${menu === 'face' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
           <Smile className="h-[19px] w-[19px]" />
           {feeling ? <span className="absolute -bottom-0.5 -right-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-white shadow-[2px_2px_5px_#d8d2ee,0_0_0_1px_#e8e4f4]"><Emoji emoji={feeling.emoji} className="h-3.5 w-3.5" /></span> : null}
         </button>
@@ -1223,11 +1260,11 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
           {audience === 'management' ? <Lock className="h-[17px] w-[17px] text-[#d98a14]" /> : <Users className="h-[17px] w-[17px] text-[#7c5cf5]" />}
           <span className="max-[560px]:hidden">{audience === 'management' ? 'Só gestão' : 'Todos'}</span>
         </button>
-        <button type="button" data-composer-tool aria-label="Adicionar conteúdo" aria-expanded={menu === 'add'} title="Adicionar conteúdo" onClick={(event) => toggleMenu('add', event)} className={`composer-btn composer-round grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] ${menu === 'add' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
+        <button type="button" data-composer-tool aria-label="Adicionar conteúdo" aria-expanded={menu === 'add'} title="Adicionar conteúdo" onMouseDown={markSpot} onClick={(event) => toggleMenu('add', event)} className={`composer-btn composer-round grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] ${menu === 'add' ? 'bg-[#f6f3ff] shadow-[0_0_0_1.5px_#7c5cf5]' : ''}`}>
           <Plus className="h-[19px] w-[19px]" strokeWidth={2.2} />
         </button>
         </div>
-        <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`composer-btn composer-round ml-auto grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full ${recording ? 'bg-[#e5484d] text-white shadow-[0_8px_18px_-8px_rgba(229,72,77,.8)] hover:bg-[#cf3a3f]' : 'bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff]'}`}>
+        <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onMouseDown={() => { if (!recording) markSpot(); }} onClick={() => void toggleRecord()} className={`composer-btn composer-round ml-auto grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full ${recording ? 'bg-[#e5484d] text-white shadow-[0_8px_18px_-8px_rgba(229,72,77,.8)] hover:bg-[#cf3a3f]' : 'bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff]'}`}>
           {recording ? <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" /></svg> : <Mic className="h-[19px] w-[19px]" />}
         </button>
         {onCancel ? <button type="button" onClick={onCancel} className="px-1 text-[13px] font-semibold text-[#6b6682] hover:text-[#4f33b8]">Cancelar</button> : null}

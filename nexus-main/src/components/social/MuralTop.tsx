@@ -38,6 +38,19 @@ function sameDay(a: Date, b: Date) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
+function inBirthdayWeek(month: number, day: number, date: Date) {
+  const point = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  for (const year of [date.getFullYear() - 1, date.getFullYear(), date.getFullYear() + 1]) {
+    const birthday = new Date(year, month, day);
+    if (birthday.getMonth() !== month || birthday.getDate() !== day) continue;
+    const start = startOfWeek(birthday);
+    const end = new Date(start);
+    end.setDate(start.getDate() + 7);
+    if (point >= start.getTime() && point < end.getTime()) return true;
+  }
+  return false;
+}
+
 function readOrder() {
   try {
     const parsed = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]') as unknown;
@@ -208,7 +221,7 @@ export const MuralTop: FC = () => {
 
   function celebrates(person: Person, date = selected) {
     const hit = birthdayOf(person);
-    return Boolean(hit && hit.month === date.getMonth() && hit.day === date.getDate());
+    return Boolean(hit && inBirthdayWeek(hit.month, hit.day, date));
   }
 
   function dayHasBirthday(date: Date) {

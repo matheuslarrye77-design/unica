@@ -273,6 +273,30 @@ function paintFitted(context: CanvasRenderingContext2D, editor: Editor) {
   context.restore();
 }
 
+function fadeCanvas(context: CanvasRenderingContext2D, width: number, height: number, opacity: number) {
+  if (opacity >= 1) return;
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.globalCompositeOperation = 'destination-in';
+  context.globalAlpha = opacity;
+  context.fillStyle = '#000';
+  context.fillRect(0, 0, width, height);
+  context.globalAlpha = 1;
+  context.globalCompositeOperation = 'source-over';
+}
+
+function storeCanvas(canvas: HTMLCanvasElement, opacity: number, file: File, onConfirm: (file: File) => void) {
+  const faded = opacity < 1;
+  const type = faded ? 'image/png' : 'image/jpeg';
+  canvas.toBlob((blob) => {
+    if (!blob) {
+      toast.error('Não foi possível guardar o ajuste.');
+      return;
+    }
+    const extension = type === 'image/png' ? '.png' : '.jpg';
+    onConfirm(new File([blob], file.name.replace(/\.\w+$/, '') + extension, { type }));
+  }, type, 0.92);
+}
+
 function exportFree(current: Editor, file: File, onConfirm: (file: File) => void) {
   const box = current.R.w > 1 ? current.R : { x: 0, y: 0, w: current.viewW, h: current.viewH };
   const full = box.x <= 1 && box.y <= 1 && box.w >= current.viewW - 2 && box.h >= current.viewH - 2;
@@ -288,7 +312,10 @@ function exportFree(current: Editor, file: File, onConfirm: (file: File) => void
   const viewContext = view.getContext('2d');
   if (!viewContext) return;
   viewContext.setTransform(factor, 0, 0, factor, 0, 0);
+  const opacity = current.op;
+  current.op = 1;
   paintFitted(viewContext, current);
+  current.op = opacity;
   const output = document.createElement('canvas');
   output.width = Math.max(1, Math.round(box.w * factor));
   output.height = Math.max(1, Math.round(box.h * factor));
@@ -296,13 +323,8 @@ function exportFree(current: Editor, file: File, onConfirm: (file: File) => void
   if (!context) return;
   context.imageSmoothingQuality = 'high';
   context.drawImage(view, box.x * factor, box.y * factor, box.w * factor, box.h * factor, 0, 0, output.width, output.height);
-  output.toBlob((blob) => {
-    if (!blob) {
-      toast.error('Não foi possível guardar o ajuste.');
-      return;
-    }
-    onConfirm(new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }));
-  }, 'image/jpeg', 0.92);
+  fadeCanvas(context, output.width, output.height, opacity);
+  storeCanvas(output, opacity, file, onConfirm);
 }
 
 function exportPlain(current: Editor, file: File, onConfirm: (file: File) => void, darken: boolean) {
@@ -327,18 +349,10 @@ function exportPlain(current: Editor, file: File, onConfirm: (file: File) => voi
   context.translate(width / 2, height / 2);
   context.scale(current.fx, current.fy);
   context.rotate((current.rot * Math.PI) / 2);
-  context.globalAlpha = darken ? 1 : current.op;
   context.imageSmoothingQuality = 'high';
   context.drawImage(image, (-image.naturalWidth * scale) / 2, (-image.naturalHeight * scale) / 2, image.naturalWidth * scale, image.naturalHeight * scale);
-  const type = current.op < 1 ? 'image/png' : 'image/jpeg';
-  output.toBlob((blob) => {
-    if (!blob) {
-      toast.error('Não foi possível guardar o ajuste.');
-      return;
-    }
-    const extension = type === 'image/png' ? '.png' : '.jpg';
-    onConfirm(new File([blob], file.name.replace(/\.\w+$/, '') + extension, { type }));
-  }, type, 0.92);
+  if (!darken) fadeCanvas(context, width, height, current.op);
+  storeCanvas(output, darken ? 1 : current.op, file, onConfirm);
 }
 
 export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file: File) => void; banner?: boolean; darken?: boolean; lock?: string; holdCrop?: boolean }> = ({ file, onCancel, onConfirm, banner, darken = false, lock, holdCrop = false }) => {
@@ -480,6 +494,7 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
       requestAnimationFrame(layout);
     };
     image.onerror = () => {
+      if (!alive) return;
       toast.error('Formato não suportado. Use uma imagem JPG, PNG ou WebP.');
       onCancel();
     };
@@ -670,23 +685,15 @@ export const ImageCrop: FC<{ file: File; onCancel: () => void; onConfirm: (file:
     context.beginPath();
     shapePath(context, 0, 0, width, height, current.shape);
     context.clip();
-    context.globalAlpha = darken ? 1 : current.op;
     paintImage(context, current, (current.S / 2 + current.tx - box.x) * scale, (current.S / 2 + current.ty - box.y) * scale, scale);
     if (darken && current.op < 1) {
       context.globalAlpha = 1 - current.op;
       context.fillStyle = '#000';
       context.fillRect(0, 0, width, height);
-    }
-    const shaped = current.shape === 'circle' || current.shape === 'round' || current.shape === 'banner';
-    const type = shaped ? 'image/png' : 'image/jpeg';
-    output.toBlob((blob) => {
-      if (!blob) {
-        toast.error('Não foi possível guardar o ajuste.');
-        return;
-      }
-      const extension = type === 'image/png' ? '.png' : '.jpg';
-      onConfirm(new File([blob], file.name.replace(/\.\w+$/, '') + extension, { type }));
-    }, type, 0.92);
+      context.globalAlpha = 1;
+    } else fadeCanvas(context, width, height, current.op);
+    const shaped = current.shape === 'circle' || current.shape === 'round' || current.shape === 'banner' || current.op < 1;
+    storeCanvas(output, shaped ? Math.min(current.op, 0.999) : 1, file, onConfirm);
   }
 
   const title = forced === 'circle' ? 'Ajustar foto de perfil' : forced === 'banner' ? 'Ajustar capa' : 'Ajustar foto';
