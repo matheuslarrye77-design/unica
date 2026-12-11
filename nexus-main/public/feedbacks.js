@@ -174,12 +174,13 @@ async function push(rev){
   pushing=true;
   const sentMsg=String(bb.msg||'');
   try{
-    const response=await fetch('/api/feedbacks',{method:'PUT', credentials:'include', headers:apiHeaders(), body:JSON.stringify({messages:msgs.map(stripMsg), announcement:{on:!!bb.on, days:[...(bb.days||[])], dates:[...(bb.dates||[])], msg:sentMsg}})});
+    const response=await fetch('/api/feedbacks',{method:'PUT', credentials:'include', headers:apiHeaders(), body:JSON.stringify({messages:msgs.map(stripMsg), removed:[...droppedIds], announcement:{on:!!bb.on, days:[...(bb.days||[])], dates:[...(bb.dates||[])], msg:sentMsg}})});
     if(!response.ok){toast('Não foi possível guardar'); return}
     const data=await response.json();
     if(rev!==revision) return;
     serverSnap=JSON.stringify(data.messages||[]);
     rememberConfirmed(data.messages||[]);
+    applyServer(data, atBottom());
     if(data.announcement&&String(data.announcement.msg||'')===sentMsg) announceHold=0;
     else if(announceHold>Date.now()&&sentMsg&&announceTries<2){announceTries+=1; announceHold=Date.now()+20000; schedulePush()}
     takeAnnouncement(data.announcement);
@@ -1283,7 +1284,11 @@ function send(){
     return;
   }
   const text=blocks.filter(block=>block.type==='text').map(block=>block.text).join('\n\n');
-  const message={id:nid++, mine:true, authorId:MY_ID, a:ME, text, blocks, media:[], rx:{}, rep:[], open:false, replying:false, ...pollPayload()};
+  const used=new Set(msgs.map(item=>Number(item.id)));
+  let id=0;
+  do{id=Math.floor(Math.random()*900000000)+1}while(used.has(id));
+  if(id>=nid) nid=id+1;
+  const message={id, mine:true, authorId:MY_ID, a:ME, text, blocks, media:[], rx:{}, rep:[], open:false, replying:false, ...pollPayload()};
   hold(message.id);
   msgs.push(message);
   resetPieces();

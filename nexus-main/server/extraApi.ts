@@ -977,22 +977,24 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
-  function mergeReplyList(incoming: ChatReply[], stored: ChatReply[], user: Account): ChatReply[] {
+  function mergeReplyList(incoming: ChatReply[], stored: ChatReply[], user: Account, removed: Set<string>): ChatReply[] {
     const previous = new Map(stored.map((item) => [item.id, item]));
     const seen = new Set<string>();
     const merged: ChatReply[] = incoming.map((item): ChatReply => {
       seen.add(item.id);
       const old = previous.get(item.id);
       if (!old) return { ...item, authorId: user.id, a: user.name };
-      if (old.authorId !== user.id) return { ...old, rx: item.rx, kids: mergeReplyList(item.kids, old.kids, user) };
+      if (old.authorId !== user.id) return { ...old, rx: item.rx, kids: mergeReplyList(item.kids, old.kids, user, removed) };
       const poll = mergePoll(item.poll, old.poll, user.name, true);
       return attachPoll(
-        { ...item, authorId: old.authorId, a: old.a, kids: mergeReplyList(item.kids, old.kids, user) },
+        { ...item, authorId: old.authorId, a: old.a, kids: mergeReplyList(item.kids, old.kids, user, removed) },
         { poll, pollMultiple: item.pollMultiple, pollShowVoters: item.pollShowVoters, pollClosesAt: item.pollClosesAt },
       );
     });
     for (const item of stored) {
-      if (!seen.has(item.id) && item.authorId !== user.id) merged.push(item);
+      if (seen.has(item.id)) continue;
+      if (removed.has(item.id) && item.authorId === user.id) continue;
+      merged.push(item);
     }
     return merged.slice(0, 80);
   }
@@ -1915,8 +1917,12 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'PUT' && url === '/api/feedbacks') {
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as { messages?: unknown; announcement?: unknown };
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { messages?: unknown; announcement?: unknown; removed?: unknown };
         const current = loadFeedbackChat();
+        const removed = new Set((Array.isArray(body.removed) ? body.removed : []).flatMap((id) => {
+          const key = String(id ?? '').trim();
+          return key.length > 0 && key.length <= 40 ? [key] : [];
+        }));
         const incoming = (Array.isArray(body.messages) ? body.messages : []).slice(0, 200).flatMap((item, index) => {
           const message = cleanMessage(item, user, index);
           return message ? [message] : [];
@@ -1932,12 +1938,14 @@ export function extraApi(): Connect.NextHandleFunction {
           const poll = closed ? old.poll : mergePoll(item.poll, old.poll, user.name, owner);
           const flags = owner ? item : old;
           const next = owner
-            ? { ...item, authorId: old.authorId, a: old.a, rep: mergeReplyList(item.rep, old.rep ?? [], user) }
-            : { ...old, rx: item.rx, rep: mergeReplyList(item.rep, old.rep ?? [], user) };
+            ? { ...item, authorId: old.authorId, a: old.a, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) }
+            : { ...old, rx: item.rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) };
           return attachPoll(next, { poll, pollMultiple: flags.pollMultiple, pollShowVoters: flags.pollShowVoters, pollClosesAt: flags.pollClosesAt });
         });
         for (const item of current.messages) {
-          if (!seen.has(item.id) && item.authorId !== user.id) merged.push(item);
+          if (seen.has(item.id)) continue;
+          if (removed.has(String(item.id)) && item.authorId === user.id) continue;
+          merged.push(item);
         }
         merged.sort((left, right) => left.id - right.id);
         const next = {

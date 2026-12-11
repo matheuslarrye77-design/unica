@@ -25,9 +25,9 @@ button{-webkit-tap-highlight-color:transparent}
 .feed{display:flex;flex-direction:column;gap:18px;padding:6px 88px 30px 12px;flex:1;min-height:0;overflow-y:auto}
 .empty{margin:auto;text-align:center;color:var(--muted);font-size:14.5px;padding:60px 0}
 .empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
-.msg{align-self:flex-start;width:min(520px,72%);margin-right:auto;background:#fff;border-radius:22px 22px 22px 6px;padding:16px 20px 2px;box-shadow:var(--sh),0 0 0 1px rgba(31,27,46,.03)}
-.msg:has(.srow),.rbub:has(.srow){width:100%;max-width:100%}
-.msg.me{align-self:flex-end;margin-left:auto;margin-right:0;background:linear-gradient(180deg,#faf8ff,#f4f0ff);border-radius:22px 22px 6px 22px;box-shadow:var(--sh),0 0 0 1px rgba(124,92,245,.14)}
+.msg{align-self:flex-start;box-sizing:border-box;width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%);margin-right:auto;background:#fff;border-radius:22px 22px 22px 6px;padding:16px 20px 2px;box-shadow:var(--sh),0 0 0 1px rgba(31,27,46,.03)}
+.msg:has(.srow),.msg.me:has(.srow),.rbub:has(.srow){width:100%;min-width:0;max-width:100%}
+.msg.me{align-self:flex-end;box-sizing:border-box;width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%);margin-left:auto;margin-right:0;background:linear-gradient(180deg,#faf8ff,#f4f0ff);border-radius:22px 22px 6px 22px;box-shadow:var(--sh),0 0 0 1px rgba(124,92,245,.14)}
 .msg.fresh{animation:inL .38s cubic-bezier(.3,1.3,.5,1)}
 .msg.me.fresh{animation-name:inR}
 @keyframes inL{from{opacity:0;transform:translate(-14px,8px) scale(.97)}}
@@ -260,7 +260,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .pc .nm small{color:var(--muted);font-weight:500;font-size:11px}
 .pc>button{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;font-size:16px;line-height:1}
 .pc>button:hover{background:#fff1f1;color:var(--red)}
-.bar{position:relative;z-index:30;display:flex;align-items:center;gap:10px;margin-top:10px}
+.bar{position:relative;z-index:30;display:flex;align-items:flex-end;gap:10px;margin-top:10px}
+.bar .sheet{flex:1;min-width:0;margin:0;padding:10px 16px}
 .rb{position:relative;width:44px;height:44px;flex:none;border:0;border-radius:50%;background:#fff;color:var(--p600);cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:var(--sh2)}
 .rb:hover{background:var(--p50);transform:translateY(-1px)}
 .rb.on{background:var(--p50);box-shadow:0 0 0 1.5px var(--p500)}
@@ -277,7 +278,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .msgin:focus{border-color:var(--p400);background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
 .pieces .msgin{min-height:28px;background:transparent;border:0;border-radius:0;padding:2px 0;box-shadow:none}
 .pieces .msgin:focus{background:transparent;border:0;box-shadow:none}
-#mic{margin-left:auto}
+#mic{margin-left:0}
 .send{width:44px;height:44px;flex:none;border:0;border-radius:50%;background:var(--p600);color:#fff;cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:0 8px 18px -8px rgba(102,68,224,.8)}
 .send:hover:not(:disabled){background:var(--p700);transform:translateY(-1px)}
 .send:disabled{background:var(--p200);box-shadow:none;cursor:default}
@@ -477,10 +478,6 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <div class="comp" id="comp">
       <div class="editnote hide" id="editnote"><span id="editlabel">Editando mensagem</span><button type="button" id="editcancel">Cancelar</button></div>
       <div class="editnote hide" id="replynote"><span id="replylabel">Respondendo</span><button type="button" id="replycancel">Cancelar</button></div>
-      <div class="sheet" id="sheet">
-        <div class="pieces" id="pieces"></div>
-        <textarea id="caret" class="caretgrab" aria-label="Cursor da mídia"></textarea>
-      </div>
       <div class="recbar hide" id="recbar">
         <button type="button" class="trash" id="trash" aria-label="Descartar gravação"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
         <span class="dot"></span><span class="tm" id="tm">0:00</span><div class="wave" id="wave"></div><span class="rl">Gravando…</span>
@@ -499,6 +496,10 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
             <button type="button" data-f="aud"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/></svg>Áudio</button>
             <button type="button" data-f="doc"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>Documento</button>
           </div>
+        </div>
+        <div class="sheet" id="sheet">
+          <div class="pieces" id="pieces"></div>
+          <textarea id="caret" class="caretgrab" aria-label="Cursor da mídia"></textarea>
         </div>
         <button type="button" class="rb" id="mic" aria-label="Gravar áudio"><svg id="micIc" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button type="button" class="send" id="send" disabled aria-label="Enviar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 3 10l7 3 3 7z"/><path d="m10 13 11-10"/></svg></button>
@@ -573,6 +574,6 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
   </div>
 </div>
 <script src="/emoji-library.js?v=35"></script>
-<script src="/feedbacks.js?v=36"></script>
+<script src="/feedbacks.js?v=37"></script>
 </body>
 </html>

@@ -14,7 +14,6 @@ import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { Plus, Star } from 'lucide-react';
 
 import { usePageSearch } from '@/lib/pageSearch';
-import { useInstitution } from '@/lib/institution';
 import { type FC, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -54,7 +53,6 @@ function isOverdue(activity: Activity) {
 
 export const ActivityBoard: FC = () => {
   const [params, setParams] = useSearchParams();
-  const { isLeader: gestao } = useInstitution();
   const tab = params.get('painel') === 'missoes' ? 'leadership' : 'mine';
   const [store] = useState(loadActivityStore);
   const [activities, setActivities] = useState<Activity[]>(store.activities);
@@ -106,7 +104,7 @@ export const ActivityBoard: FC = () => {
 
   function canMove(activity: Activity | undefined) {
     if (!activity) return false;
-    return activity.origin !== 'leadership' || gestao;
+    return activity.origin !== 'leadership' || canSeeMission(activity);
   }
 
   function onDragOver(event: DragOverEvent) {
@@ -203,12 +201,12 @@ export const ActivityBoard: FC = () => {
               key={status}
               status={status}
               activities={columns(status)}
-              canMoveLeadership={gestao}
+              canMoveLeadership
               onCreate={() => openCreate(status)}
               onEdit={(activity) => { setEditing(activity); setDialogOpen(true); }}
               onDelete={setPendingDelete}
               onMove={(activity, next) => {
-                if (activity.origin === 'leadership' && !gestao) return;
+                if (!canMove(activity)) return;
                 setActivities((current) => moveActivity(current, activity.id, next));
               }}
             />
