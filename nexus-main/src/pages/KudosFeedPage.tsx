@@ -37,6 +37,8 @@ type Recognition = {
 
 const EXTRA_KEY = 'unica-recognition-list';
 const LIKE_KEY = 'unica-recognition-likes';
+const MURAL_KEY = 'unica-recognition-mural';
+const LIKE_MIGRATED_KEY = 'unica-recognition-likes-migrated';
 
 function areaFromTag(tag: string): Area {
   return tag === 'Atendimento' ? 'Suporte' : 'Gestão';
@@ -75,9 +77,13 @@ export const KudosFeedPage: FC = () => {
   const [extra, setExtra] = useState<Recognition[]>(readExtra);
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)); }, [extra]);
   const [posted, setPosted] = useState<Record<string, boolean>>(() => {
-    try { return JSON.parse(sessionStorage.getItem('unica-recognition-mural') ?? '{}') as Record<string, boolean>; } catch { return {}; }
+    try {
+      const saved = localStorage.getItem(MURAL_KEY) ?? sessionStorage.getItem(MURAL_KEY);
+      const parsed = JSON.parse(saved ?? '{}') as Record<string, boolean>;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch { return {}; }
   });
-  useEffect(() => { sessionStorage.setItem('unica-recognition-mural', JSON.stringify(posted)); }, [posted]);
+  useEffect(() => { localStorage.setItem(MURAL_KEY, JSON.stringify(posted)); }, [posted]);
   const me = actor().id;
   const [hearts, setHearts] = useState<Record<string, string[]>>(() => {
     try {
@@ -100,18 +106,28 @@ export const KudosFeedPage: FC = () => {
     let cancelled = false;
     likeQueue.current = likeQueue.current.then(async () => {
       try {
-        const stored = JSON.parse(localStorage.getItem(LIKE_KEY) ?? '{}') as Record<string, boolean>;
-        const seed = Object.entries(stored ?? {}).filter((entry) => entry[1]).map(([id]) => id);
-        const response = await fetch('/api/recognition/likes', {
-          method: 'POST',
-          credentials: 'include',
-          headers: goalsHeaders(),
-          body: JSON.stringify({ seed }),
-        });
+        const response = await fetch('/api/recognition/likes', { credentials: 'include', headers: goalsHeaders() });
         const data = await response.json().catch(() => null) as { likes?: Record<string, string[]> } | null;
-        if (cancelled || heartTouched.current || !response.ok || !data?.likes) return;
-        setHearts(data.likes);
-        rememberHearts(data.likes);
+        if (cancelled || !response.ok || !data?.likes) return;
+        let likes = data.likes;
+        if (localStorage.getItem(LIKE_MIGRATED_KEY) !== '1') {
+          const stored = JSON.parse(localStorage.getItem(LIKE_KEY) ?? '{}') as Record<string, boolean>;
+          const seed = Object.entries(stored ?? {}).filter((entry) => entry[1] && !(likes[entry[0]] ?? []).includes(me)).map(([id]) => id);
+          if (seed.length) {
+            const seeded = await fetch('/api/recognition/likes', {
+              method: 'POST',
+              credentials: 'include',
+              headers: goalsHeaders(),
+              body: JSON.stringify({ seed }),
+            });
+            const seededData = await seeded.json().catch(() => null) as { likes?: Record<string, string[]> } | null;
+            if (seeded.ok && seededData?.likes) likes = seededData.likes;
+          }
+          localStorage.setItem(LIKE_MIGRATED_KEY, '1');
+        }
+        if (cancelled || heartTouched.current) return;
+        setHearts(likes);
+        rememberHearts(likes);
       } catch {
         /* a curtida local continua visível até o servidor responder */
       }
@@ -121,6 +137,7 @@ export const KudosFeedPage: FC = () => {
   function toggleHeart(id: string) {
     heartTouched.current = true;
     const mine = (hearts[id] ?? []).includes(me);
+    const previous = hearts;
     setHearts((current) => {
       const people = new Set(current[id] ?? []);
       if (mine) people.delete(me);
@@ -139,11 +156,16 @@ export const KudosFeedPage: FC = () => {
           body: JSON.stringify({ id, on: !mine }),
         });
         const data = await response.json().catch(() => null) as { likes?: Record<string, string[]> } | null;
-        if (!response.ok || !data?.likes) return;
+        if (!response.ok || !data?.likes) {
+          setHearts(previous);
+          rememberHearts(previous);
+          return;
+        }
         setHearts(data.likes);
         rememberHearts(data.likes);
       } catch {
-        /* a curtida local segue até a próxima sincronização */
+        setHearts(previous);
+        rememberHearts(previous);
       }
     });
   }
@@ -160,8 +182,8 @@ export const KudosFeedPage: FC = () => {
         const response = await fetch('/api/goals', { credentials: 'include', headers: goalsHeaders() });
         const data = await response.json().catch(() => null) as GoalsPayload | null;
         if (cancelled || !data || typeof data.canManage !== 'boolean') return;
-        const version = String(data.updatedAt ?? '');
-        if (version && version === stamp.current) return;
+        const version = String(data.updatedAt ?? '') || 'sem-versao';
+        if (version === stamp.current) return;
         stamp.current = version;
         setGoals(data);
       } catch {
@@ -190,11 +212,12 @@ export const KudosFeedPage: FC = () => {
   }, []);
   const activeKey = week || goals?.currentKey || '';
   const months = [...new Set((goals?.podiums ?? []).map((item) => item.periodKey))].sort((left, right) => left.localeCompare(right));
-  const podiumKey = podiumMonth || goals?.currentPodiumKey || months[months.length - 1] || '';
+  const podiumKey = months.includes(podiumMonth) ? podiumMonth : months.includes(goals?.currentPodiumKey ?? '') ? (goals?.currentPodiumKey ?? '') : months[months.length - 1] || '';
   const needle = query.trim().toLowerCase();
   const items = [...extra, ...RECENT].filter((item) => {
     if (!needle) return true;
-    return `${item.to} ${item.from} ${item.quote} ${item.area} ${item.caption ?? ''} ${item.comment ?? ''}`.toLowerCase().includes(needle);
+    const blocks = (item.blocks ?? []).map((block) => (block.type === 'text' ? block.text : block.type === 'document' ? block.name : '')).join(' ');
+    return `${item.to} ${item.from} ${item.quote} ${item.area} ${item.caption ?? ''} ${item.comment ?? ''} ${blocks}`.toLowerCase().includes(needle);
   });
   const canManageGoals = Boolean(goals?.canManage);
   const tab = canManageGoals && params.get('painel') === 'metas' ? 'metas' : 'mural';
@@ -254,7 +277,11 @@ export const KudosFeedPage: FC = () => {
                 </h2>
               </div>
               <ul className="mt-5 grid gap-3">
-                {items.map((item) => (
+                {items.length === 0 ? <li className="rounded-2xl border border-gray-100 bg-white px-4 py-10 text-center text-sm text-gray-500">Nenhum reconhecimento encontrado.</li> : null}
+                {items.map((item) => {
+                  const shared = Boolean(posted[item.id]);
+                  const headline = item.received ? recognitionHeadline(item.from, item.to, true) : `${item.from.split(/\s+/)[0] || item.from} reconheceu ${item.to.split(/\s+/)[0] || item.to}`;
+                  return (
                   <li key={item.id} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
                     <div className="flex items-start gap-4">
                       <div className="relative shrink-0">
@@ -264,7 +291,7 @@ export const KudosFeedPage: FC = () => {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <p className="text-base font-semibold leading-6 text-gray-800">{item.received ? recognitionHeadline(item.from, item.to, true) : `${item.from.split(/\s+/)[0]} reconheceu ${item.to.split(/\s+/)[0]}`}</p>
+                            <p className="text-base font-semibold leading-6 text-gray-800">{headline}</p>
                             <p className="mt-0.5 text-sm text-gray-500">{item.when}</p>
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
@@ -273,10 +300,12 @@ export const KudosFeedPage: FC = () => {
                             </button>
                             <button
                               type="button"
-                              aria-label="Postar no mural"
-                              title="Postar no mural"
-                              onClick={() => setMuralTarget(item)}
-                              className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600"
+                              aria-label={shared ? 'Já está no mural' : 'Postar no mural'}
+                              title={shared ? 'Já está no mural' : 'Postar no mural'}
+                              aria-pressed={shared}
+                              disabled={shared}
+                              onClick={() => { if (!shared) setMuralTarget(item); }}
+                              className={`grid h-11 w-11 place-items-center rounded-2xl bg-white shadow-[0_8px_24px_rgba(15,23,42,0.06)] ${shared ? 'text-blue-600' : 'text-gray-600 hover:text-blue-600'}`}
                             >
                               <Megaphone className="h-4 w-4" />
                             </button>
@@ -286,14 +315,18 @@ export const KudosFeedPage: FC = () => {
                           if (block.type === 'text') {
                             const next = item.blocks?.[index + 1];
                             const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
-                            return shown.trim() ? <p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-base leading-7 text-gray-800">{shown}</p> : null;
+                            if (!shown.trim()) {
+                              const blanks = shown.match(/\n/g)?.length ?? 0;
+                              return blanks ? <div key={`quebra-${index}`} style={{ height: blanks * 22 }} /> : null;
+                            }
+                            return <p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-base leading-7 text-gray-800">{shown}</p>;
                           }
                           if (block.type === 'image') return <ZoomImage key={`${block.url}-${index}`} src={block.url} alt="" className={block.display ? 'mt-3 h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'mt-3 max-h-48 w-full rounded-xl object-cover'} />;
                           if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-64 w-full rounded-xl bg-black object-contain" />;
                           if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;
                           if (block.type === 'document') return <a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm"><FileText className="h-4 w-4 text-blue-600" />{block.name}</a>;
                           return null;
-                        }) : item.quote.trim() && item.quote.trim() !== `${item.from.split(/\s+/)[0]} reconheceu ${item.to.split(/\s+/)[0]}` ? <p className="mt-2 text-base leading-7 text-gray-800">{item.quote}</p> : null}
+                        }) : item.quote.trim() && item.quote.trim() !== headline ? <p className="mt-2 whitespace-pre-wrap text-base leading-7 text-gray-800">{item.quote}</p> : null}
                         {item.blocks?.some((block) => block.type !== 'text' && block.type !== 'poll') || !item.photos?.length ? null : (
                           <div className={`mt-3 grid gap-2 ${item.photos.length > 1 ? 'grid-cols-2' : ''}`}>
                             {item.photos.map((url) => <ZoomImage key={url} src={url} className="max-h-48 w-full rounded-xl object-cover" />)}
@@ -302,7 +335,8 @@ export const KudosFeedPage: FC = () => {
                       </div>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </section>
             </>
@@ -347,8 +381,11 @@ export const KudosFeedPage: FC = () => {
             caption: muralTarget.caption,
             comment: muralTarget.comment,
             photos: muralTarget.photos,
+            blocks: muralTarget.blocks,
           }}
           onPublished={() => {
+            const id = muralTarget.id;
+            setPosted((current) => ({ ...current, [id]: true }));
             setMuralTarget(null);
           }}
         />

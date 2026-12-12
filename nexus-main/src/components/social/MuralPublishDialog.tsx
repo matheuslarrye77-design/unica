@@ -41,6 +41,7 @@ type ExistingRecognition = {
   caption?: string;
   comment?: string;
   photos?: string[];
+  blocks?: PostBlock[];
 };
 
 type Props = {
@@ -126,13 +127,26 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     setProgress(null);
     if (props.source === 'recognition-existing') {
       const seed = (props.item.caption || props.item.quote || '').slice(0, MAX);
-      const pieces: FlowPiece[] = [{ id: `texto-${Date.now()}`, type: 'text', text: seed }];
-      (props.item.photos ?? []).forEach((url, index) => {
-        pieces.push({ id: `foto-${index}-${Date.now()}`, type: 'image', url });
-        pieces.push({ id: `texto-depois-${index}-${Date.now()}`, type: 'text', text: '' });
+      const pieces: FlowPiece[] = [];
+      (props.item.blocks ?? []).forEach((block, index) => {
+        const id = `bloco-${index}-${Date.now()}`;
+        if (block.type === 'text') pieces.push({ id, type: 'text', text: block.text.slice(0, MAX) });
+        else if (block.type === 'image') pieces.push({ id, type: block.display === 'gif' ? 'gif' : block.display === 'sticker' ? 'sticker' : 'image', url: block.url });
+        else if (block.type === 'video' || block.type === 'audio' || block.type === 'document') pieces.push({ id, type: block.type, url: block.url, name: block.name, start: block.start, duration: block.duration });
       });
-      const host = pieces[0];
-      flowCaret.current = host.type === 'text' ? { id: host.id, start: seed.length, end: seed.length } : { id: host.id, start: 0, end: 0 };
+      if (!pieces.length) {
+        pieces.push({ id: `texto-${Date.now()}`, type: 'text', text: seed });
+        (props.item.photos ?? []).forEach((url, index) => {
+          pieces.push({ id: `foto-${index}-${Date.now()}`, type: 'image', url });
+          pieces.push({ id: `texto-depois-${index}-${Date.now()}`, type: 'text', text: '' });
+        });
+      } else if (!pieces.some((piece) => piece.type === 'text')) {
+        pieces.push({ id: `texto-${Date.now()}`, type: 'text', text: '' });
+      }
+      const host = pieces[0] ?? { id: `texto-${Date.now()}`, type: 'text' as const, text: seed };
+      if (!pieces.length) pieces.push(host);
+      const offset = host.type === 'text' ? host.text.length : 0;
+      flowCaret.current = { id: host.id, start: offset, end: offset };
       setFlow(pieces);
       setPhotos([]);
       setPersonId('');

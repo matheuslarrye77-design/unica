@@ -214,7 +214,10 @@ export const PodiumStage: FC<{
   }, [podiums]);
   const periodIndex = periods.findIndex((item) => item.key === periodKey);
   const [channel, setChannel] = useState<(typeof CATEGORIES)[number]['id']>('Ligação');
+  const channelPicked = useRef(false);
+  useEffect(() => { channelPicked.current = false; }, [periodKey]);
   useEffect(() => {
+    if (channelPicked.current) return;
     const filled = CATEGORIES.find((item) => podiums.some((entry) => entry.periodKey === periodKey && entry.channel === item.id && entry.ranking?.length));
     const currentHasPeople = podiums.some((entry) => entry.periodKey === periodKey && entry.channel === channel && entry.ranking?.length);
     if (filled && !currentHasPeople) setChannel(filled.id);
@@ -261,7 +264,7 @@ export const PodiumStage: FC<{
                 title={item.id}
                 aria-label={item.id}
                 aria-pressed={channel === item.id}
-                onClick={() => setChannel(item.id)}
+                onClick={() => { channelPicked.current = true; setChannel(item.id); }}
                 className={cn('grid h-11 place-items-center rounded-2xl transition', channel === item.id ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')}
               >
                 <item.Icon className="h-4 w-4" aria-hidden="true" strokeWidth={2} />
