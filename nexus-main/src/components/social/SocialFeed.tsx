@@ -57,6 +57,14 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
       setCommentAudios((current) => [...current, queued].slice(0, 8));
       return;
     }
+    if (kind === 'video' && file.size > 200 * 1024 * 1024) {
+      toast.error('O vídeo passa de 200 MB.');
+      return;
+    }
+    if (kind === 'document' && file.size > 40 * 1024 * 1024) {
+      toast.error('O documento passa de 40 MB.');
+      return;
+    }
     attachCommentFile(postId, file, kind);
   }
 
@@ -187,10 +195,15 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     }
   }
 
+  function sameAuthor(authorId: string | undefined, authorName: string) {
+    if (authorId) return authorId === user.id;
+    return authorName === user.name;
+  }
+
   function canDelete(post: SocialPost, commentId: string) {
     const comment = post.comments.find((item) => item.id === commentId);
     if (!comment) return false;
-    return comment.authorId === user.id || comment.author === user.name || post.authorId === user.id || post.author === user.name || isLeader(user);
+    return sameAuthor(comment.authorId, comment.author) || sameAuthor(post.authorId, post.author) || isLeader(user);
   }
 
   function matchesQuery(post: SocialPost) {
@@ -198,20 +211,34 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     if (!needle || mode !== 'mural') return true;
     const texts = [
       post.body,
+      post.author,
       post.bannerTitle ?? '',
-      ...(post.blocks ?? []).flatMap((block) => (block.type === 'text' ? [block.text] : [])),
+      post.recognizedName ?? '',
+      post.recognizedBy ?? '',
+      ...(post.poll ?? []).map((option) => option.label),
+      ...(post.comments ?? []).map((comment) => `${comment.author}\n${comment.body}`),
+      ...(post.blocks ?? []).flatMap((block) => (block.type === 'text' ? [block.text] : block.type === 'document' || block.type === 'video' || block.type === 'audio' ? [block.name] : [])),
     ];
     return texts.join('\n').toLowerCase().includes(needle);
   }
 
   const visiblePosts = (mode === 'recognition' ? posts.filter((post) => post.kind === 'recognition') : posts).filter((post) => (!savedOnly || post.saved) && matchesQuery(post));
   function canRemove(post: SocialPost) {
-    return post.authorId === user.id || post.author === user.name;
+    return sameAuthor(post.authorId, post.author);
   }
   const visibleReposts = (mode === 'recognition'
     ? reposts.filter((repost) => posts.find((post) => post.id === repost.originalId)?.kind === 'recognition')
     : reposts
   ).filter((repost) => !savedOnly || Boolean(posts.find((post) => post.id === repost.originalId)?.saved));
+
+  const feedCards = [
+    ...visiblePosts.map((post) => ({ at: Date.parse(post.createdAt ?? '') || 0, key: post.id, post, repost: undefined as Repost | undefined })),
+    ...visibleReposts.flatMap((repost) => {
+      const original = posts.find((post) => post.id === repost.originalId);
+      if (!original || !matchesQuery(original)) return [];
+      return [{ at: Date.parse(repost.createdAt) || 0, key: `repost-${repost.id}`, post: original, repost }];
+    }),
+  ].sort((a, b) => b.at - a.at);
 
   function renderFeedPost(post: SocialPost, cardKey = post.id, repost?: Repost) {
     return (
@@ -220,8 +247,8 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
           anchorId={cardKey}
           post={{ ...post, commentsOpen: openCard === cardKey }}
           repost={repost ? { name: repost.userName, avatar: repost.avatar, note: repost.note } : undefined}
-          onLike={() => void likeFeedPost(post.id, 'like').then((result) => { holdFeed(); replace(result.post); }).catch(() => toast.error('Não foi possível registrar a reação.'))}
-          onReact={(kind) => void likeFeedPost(post.id, kind).then((result) => { holdFeed(); replace(result.post); }).catch(() => toast.error('Não foi possível registrar a reação.'))}
+          onLike={() => { holdFeed(); void likeFeedPost(post.id, 'like').then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar a reação.')); }}
+          onReact={(kind) => { holdFeed(); void likeFeedPost(post.id, kind).then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar a reação.')); }}
           onToggleSave={() => {
             holdFeed();
             const nextSaved = !post.saved;
@@ -242,13 +269,16 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
             const media = draft?.media ?? [];
             if (media.some((item) => item.url.startsWith('blob:'))) {
               toast.error('Espere o arquivo terminar de enviar.');
-              return;
+              return false;
             }
-            if (!text && media.length === 0) return;
-            void commentFeedPost(post.id, text, media, replyTo, draft?.blocks).then((result) => {
-              holdFeed();
+            if (!text && media.length === 0) return false;
+            holdFeed();
+            return commentFeedPost(post.id, text, media, replyTo, draft?.blocks).then((result) => {
               replace({ ...result.post, commentsOpen: true });
-            }).catch(() => toast.error('Não foi possível comentar.'));
+            }).catch(() => {
+              toast.error('Não foi possível comentar.');
+              return false;
+            });
           }}
           onFile={(file) => stageCommentFile(post.id, file)}
           onGifFile={(file) => stageCommentFile(post.id, file, 'gif')}
@@ -262,7 +292,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
             queued.forEach((item) => slot.add(item));
           }}
           onLikeComment={(commentId) => void likeFeedComment(post.id, commentId).then((result) => replace({ ...result.post, commentsOpen: true })).catch(() => toast.error('Não foi possível curtir o comentário.'))}
-          onVote={(optionId) => void voteFeedPost(post.id, optionId).then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar o voto.'))}
+          onVote={(optionId) => { holdFeed(); void voteFeedPost(post.id, optionId).then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar o voto.')); }}
           onDelete={!repost && canRemove(post) ? () => void removePost(post) : undefined}
           onSaveEdit={mode === 'mural' && !repost && canRemove(post) && post.kind !== 'recognition' ? async (draft) => {
             try {
@@ -302,7 +332,8 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
         <p className="unica-surface px-5 py-8 text-center text-[13px] text-muted-foreground">Não foi possível carregar as publicações. Nada foi apagado do mural.</p>
       ) : null}
 
-      {savedOnly && visiblePosts.length === 0 && visibleReposts.length === 0 ? <p className="unica-surface px-5 py-8 text-center text-[13px] text-muted-foreground">Nenhuma publicação salva.</p> : null}
+      {savedOnly && feedCards.length === 0 ? <p className="unica-surface px-5 py-8 text-center text-[13px] text-muted-foreground">Nenhuma publicação salva.</p> : null}
+      {!savedOnly && query.trim() && mode === 'mural' && posts.length > 0 && feedCards.length === 0 ? <p className="unica-surface px-5 py-8 text-center text-[13px] text-muted-foreground">Nenhuma publicação encontrada.</p> : null}
 
       {preview && mode === 'mural' ? <FeedPreview /> : null}
 
@@ -310,13 +341,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
         <p className="unica-surface px-5 py-8 text-center text-[13px] text-muted-foreground">Nenhum reconhecimento ainda.</p>
       ) : null}
 
-      {visibleReposts.map((repost) => {
-        const original = posts.find((post) => post.id === repost.originalId);
-        if (!original) return null;
-        return renderFeedPost(original, `repost-${repost.id}`, repost);
-      })}
-
-      {visiblePosts.map((post) => renderFeedPost(post))}
+      {feedCards.map((card) => renderFeedPost(card.post, card.key, card.repost))}
       <SharePostDialog
         post={sharePost}
         onClose={() => setSharePost(null)}

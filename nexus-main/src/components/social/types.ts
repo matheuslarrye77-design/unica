@@ -101,4 +101,5 @@ export type SocialPost = {
   mood?: string;
   moodAudience?: 'team' | 'management' | 'self';
   shareMood?: boolean;
+  createdAt?: string;
 };

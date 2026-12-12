@@ -84,7 +84,7 @@ function draftFrom(pieces: Piece[], mention: string): CommentDraft | null {
 export const Comments: FC<{
   inputId: string;
   comments: SocialComment[];
-  onSubmit: (replyTo?: string, draft?: CommentDraft) => void;
+  onSubmit: (replyTo?: string, draft?: CommentDraft) => void | boolean | Promise<void | boolean>;
   onLike: (commentId: string) => void;
   canDelete?: (commentId: string) => boolean;
   onDelete?: (commentId: string) => void;
@@ -101,6 +101,7 @@ export const Comments: FC<{
   const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
   const dropped = useRef(false);
+  const pending = useRef(false);
   const onSlotRef = useRef(onSlot);
   onSlotRef.current = onSlot;
   const [blocks, setBlocks] = useState<Piece[]>(blocksRef.current);
@@ -175,17 +176,33 @@ export const Comments: FC<{
   const mention = reply ? `@${reply.name.split(' ')[0] ?? reply.name}` : '';
   const ready = draftFrom(blocks, mention);
 
-  function send() {
-    const payload = draftFrom(blocksRef.current, mention);
-    if (!payload) return;
-    const parent = reply?.id;
-    if (parent) setReveal({ id: parent, tick: Date.now() });
-    onSubmit(parent, payload);
+  function clearDraft() {
     const fresh = textPiece(pieceId('texto'));
     place.current = { id: fresh.id, offset: 0 };
     commit([fresh]);
     setReply(null);
     focusText(fresh.id, 0);
+  }
+
+  function send() {
+    if (pending.current) return;
+    const payload = draftFrom(blocksRef.current, mention);
+    if (!payload) return;
+    const parent = reply?.id;
+    if (parent) setReveal({ id: parent, tick: Date.now() });
+    const result = onSubmit(parent, payload);
+    if (result instanceof Promise) {
+      pending.current = true;
+      void result.then((ok) => {
+        pending.current = false;
+        if (ok !== false) clearDraft();
+      }).catch(() => {
+        pending.current = false;
+      });
+      return;
+    }
+    if (result === false) return;
+    clearDraft();
   }
 
   function submit(event: FormEvent) {

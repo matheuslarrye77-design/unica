@@ -337,6 +337,11 @@ function cleanCommentBlocks(value: unknown) {
   return blocks;
 }
 
+function wroteIt(authorId: string | undefined, authorName: string | undefined, userId: string, userName: string) {
+  if (authorId) return authorId === userId;
+  return Boolean(authorName) && authorName === userName;
+}
+
 function reactionsOf(post: FeedPost): Reaction[] {
   if (Array.isArray(post.reactions)) return post.reactions;
   return (post.likedBy ?? []).map((id) => ({ userId: id, name: 'Colaborador', kind: 'like' as const }));
@@ -1877,7 +1882,7 @@ export function extraApi(): Connect.NextHandleFunction {
           if (!post) return { skip: true, missing: true, store: feed };
           const comment = post.comments.find((item) => item.id === deleteComment[2]);
           if (!comment) return { skip: true, missing: true, store: feed };
-          const allowed = comment.authorId === user.id || post.authorId === user.id || isLeader(user);
+          const allowed = wroteIt(comment.authorId, comment.author, user.id, user.name) || wroteIt(post.authorId, post.author, user.id, user.name) || isLeader(user);
           if (!allowed) return { skip: true, forbidden: true, store: feed };
           post.comments = post.comments.filter((item) => item.id !== comment.id && item.replyTo !== comment.id);
           post.updatedAt = new Date().toISOString();
@@ -1896,7 +1901,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const result = await applyFeed(res, (feed) => {
           const post = openPost(feed, editPost[1], user);
           if (!post) return { skip: true, missing: true, store: feed };
-          if (post.authorId !== user.id && post.author !== user.name) return { skip: true, forbidden: true, store: feed };
+          if (!wroteIt(post.authorId, post.author, user.id, user.name)) return { skip: true, forbidden: true, store: feed };
           if (post.kind === 'recognition') return { skip: true, forbidden: true, store: feed };
           const incoming = body.blocks !== undefined ? cleanBlocks(body.blocks) : undefined;
           const written = body.body !== undefined ? String(body.body).trim().slice(0, 4000) : undefined;
@@ -1995,7 +2000,7 @@ export function extraApi(): Connect.NextHandleFunction {
           if (index < 0) return { skip: true, missing: true, store: feed };
           const post = feed.posts[index];
           if (!canSeePost(post, user)) return { skip: true, missing: true, store: feed };
-          const allowed = post.authorId === user.id || post.author === user.name;
+          const allowed = wroteIt(post.authorId, post.author, user.id, user.name);
           if (!allowed) return { skip: true, forbidden: true, store: feed };
           const removedReposts = feed.reposts.filter((item) => item.originalId === post.id).map((item) => item.id);
           feed.deletedIds = [...new Set([...(feed.deletedIds ?? []), post.id])];

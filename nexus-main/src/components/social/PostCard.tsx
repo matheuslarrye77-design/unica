@@ -3,6 +3,7 @@ import { MOODS } from '@/components/shell/TeamMood';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Award, FileText, Lock, MoreHorizontal } from 'lucide-react';
 import { PhotoGallery, ZoomImage } from './PhotoGallery';
+import { shownBesideMedia } from './composerBreak';
 import { ReadMore } from './ReadMore';
 import { WaveAudio } from './WaveAudio';
 import { useState, type FC, type ReactElement } from 'react';
@@ -36,15 +37,16 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
   };
   blocks.forEach((block, index) => {
     if (block.type === 'text') {
-      if (!block.text.trim()) {
-        const breaks = block.text.match(/\n/g)?.length ?? 0;
-        const blanks = Math.max(0, breaks - 1);
+      const next = blocks[index + 1];
+      const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+      if (!shown.trim()) {
+        const breaks = shown.match(/\n/g)?.length ?? 0;
         flush();
-        if (blanks > 0) pieces.push(<div key={`${domId}-vazio-${index}`} style={{ height: blanks * 22 }} />);
+        if (breaks > 0) pieces.push(<div key={`${domId}-vazio-${index}`} style={{ height: breaks * 22 }} />);
         return;
       }
       flush();
-      pieces.push(<ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={block.text} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />);
+      pieces.push(<ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={shown} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />);
       return;
     }
     if (block.type === 'image' && (block.display === 'sticker' || block.display === 'gif')) {
@@ -96,7 +98,7 @@ export const PostCard: FC<{
   onToggleSave?: () => void;
   onShare: () => void;
   onToggleComments: () => void;
-  onAddComment: (replyTo?: string, draft?: CommentDraft) => void;
+  onAddComment: (replyTo?: string, draft?: CommentDraft) => void | boolean | Promise<void | boolean>;
   onLikeComment: (commentId: string) => void;
   onVote: (optionId: string) => void;
   onDelete?: () => void;
