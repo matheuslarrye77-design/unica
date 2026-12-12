@@ -1,5 +1,6 @@
 export function openDocuments(dir: string): Promise<{ flush: () => Promise<void> }>;
 export function commitDocument(id: string, payload: unknown): Promise<boolean>;
+export function readDocument(id: string): Promise<{ ok: boolean; payload: unknown }>;
 export function readStickerLibrary(): Promise<{ mode: 'local' | 'blob'; ok: boolean; items: { id: string; userId: string; mime: string; createdAt: string }[] | null; gifs: { id: string; userId: string; title: string; url: string; createdAt: string }[] | null }>;
 export function writeStickerLibrary(items: { id: string; userId: string; mime: string; createdAt: string }[], gifs?: { id: string; userId: string; title: string; url: string; createdAt: string }[]): Promise<{ mode: 'local' | 'blob'; ok: boolean }>;
 export function readStickerFile(id: string): Promise<{ mode?: 'local' | 'blob'; ok: boolean; bytes: Buffer | null; type: string }>;

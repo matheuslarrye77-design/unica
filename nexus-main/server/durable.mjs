@@ -143,7 +143,7 @@ async function readSupabaseDocument(id) {
   }
 }
 
-async function readDocument(id) {
+export async function readDocument(id) {
   if (!blobToken()) return readSupabaseDocument(id);
   const blob = await readBlob(id);
   if (id !== 'feed') return blob;

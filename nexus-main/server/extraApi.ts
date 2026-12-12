@@ -17,7 +17,7 @@ import { handleCelebrations } from './celebrations/api.mjs';
 import { gifMediaUrl, searchGifs } from './giphy.mjs';
 import { handleStickerRequest, stickerMediaUrl } from './stickers.mjs';
 import { dataDir } from './dataDir.mjs';
-import { commitDocument } from './durable.mjs';
+import { commitDocument, readDocument } from './durable.mjs';
 import { handleUpload } from './uploads.js';
 import { handleGoals } from './goalsApi.mjs';
 import { canSeeMood, canSeePost, cleanAudience, cleanMood, cleanMoodAudience } from './postPrivacy.mjs';
@@ -1265,6 +1265,60 @@ export function extraApi(): Connect.NextHandleFunction {
     fs.writeFileSync(feedbackFile, JSON.stringify({ ...store, seeded: store.seeded === true, examples: store.examples === true }));
   }
 
+  const recognitionLikesFile = path.join(dir, 'recognition-likes.json');
+
+  function cleanRecognitionLikes(value: unknown) {
+    const source = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+    const likes: Record<string, string[]> = {};
+    for (const [key, names] of Object.entries(source)) {
+      const id = clip(key, 80).trim();
+      if (!id || !Array.isArray(names) || Object.keys(likes).length >= 400) continue;
+      const people = [...new Set(names.filter((item): item is string => typeof item === 'string').map((item) => clip(item, 80).trim()).filter(Boolean))].slice(0, 500);
+      if (people.length) likes[id] = people;
+    }
+    return likes;
+  }
+
+  function readLocalRecognitionLikes() {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(recognitionLikesFile, 'utf8')) as { likes?: unknown };
+      return cleanRecognitionLikes(parsed.likes);
+    } catch {
+      return {};
+    }
+  }
+
+  function mergeRecognitionLikes(local: Record<string, string[]>, remote: Record<string, string[]>) {
+    const likes = { ...remote };
+    for (const [id, people] of Object.entries(local)) {
+      likes[id] = [...new Set([...(likes[id] ?? []), ...people])].slice(0, 500);
+    }
+    return likes;
+  }
+
+  async function loadRecognitionLikes() {
+    const local = readLocalRecognitionLikes();
+    try {
+      const remote = await readDocument('recognition-likes');
+      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { likes?: unknown } }).payload : null;
+      if (payload && typeof payload === 'object') return mergeRecognitionLikes(local, cleanRecognitionLikes(payload.likes));
+    } catch {
+      /* o arquivo local segue valendo */
+    }
+    return local;
+  }
+
+  async function saveRecognitionLikes(likes: Record<string, string[]>) {
+    const payload = { likes };
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(recognitionLikesFile, JSON.stringify(payload));
+    try {
+      await commitDocument('recognition-likes', payload);
+    } catch {
+      console.error('[unica] recognition likes write', 'failed');
+    }
+  }
+
   async function keepFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean }) {
     saveFeedbackChat(store);
     try {
@@ -1296,8 +1350,9 @@ export function extraApi(): Connect.NextHandleFunction {
     const goalsRoute = url === '/api/goals' || url.startsWith('/api/goals/');
     const journalRoute = url === '/api/journal' || url === '/api/journal/saved';
     const feedbackChatRoute = url === '/api/feedbacks';
+    const recognitionLikeRoute = url === '/api/recognition/likes';
     const birthdayRoute = url === '/api/birthday-card' || url.startsWith('/api/birthday-card/');
-    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && !feedRoute && !uploadRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
+    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && !feedRoute && !uploadRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !recognitionLikeRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
       return next();
     }
     try {
@@ -1998,6 +2053,39 @@ export function extraApi(): Connect.NextHandleFunction {
         auth.passwords = { ...(auth.passwords ?? {}), [email]: { salt, hash: hashPassword(password, salt), mustChange: body.forceChange !== false } };
         saveAuth(auth);
         send(res, 200, { ok: true, method: 'temp', password });
+        return;
+      }
+
+      if (req.method === 'GET' && url === '/api/recognition/likes') {
+        send(res, 200, { likes: await loadRecognitionLikes() });
+        return;
+      }
+
+      if (req.method === 'POST' && url === '/api/recognition/likes') {
+        const user = muralUser(req);
+        if (!user) return send(res, 401, { error: 'auth' });
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { id?: string; on?: boolean; seed?: unknown };
+        const likes = await loadRecognitionLikes();
+        if (Array.isArray(body.seed)) {
+          for (const raw of body.seed.slice(0, 80)) {
+            const id = clip(raw, 80).trim();
+            if (!id) continue;
+            likes[id] = [...new Set([...(likes[id] ?? []), user.id])].slice(0, 500);
+          }
+          await saveRecognitionLikes(likes);
+          send(res, 200, { likes });
+          return;
+        }
+        const id = clip(body.id, 80).trim();
+        if (!id) return send(res, 400, { error: 'id' });
+        const people = new Set(likes[id] ?? []);
+        const on = typeof body.on === 'boolean' ? body.on : !people.has(user.id);
+        if (on) people.add(user.id);
+        else people.delete(user.id);
+        if (people.size) likes[id] = [...people];
+        else delete likes[id];
+        await saveRecognitionLikes(likes);
+        send(res, 200, { likes });
         return;
       }
 

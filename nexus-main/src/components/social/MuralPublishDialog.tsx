@@ -15,12 +15,11 @@ import { teamRoster } from '@/data/team';
 import { createFeedPost, uploadMedia } from '@/lib/feed';
 import { recognitionLine } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
-import { ChevronDown, Eye, FileText, ImagePlay, ListChecks, Loader2, Mic, Paperclip, Pencil, Send, Smile, Sparkles, Sticker, X } from 'lucide-react';
+import { ChevronDown, Eye, FileText, ImagePlay, ListChecks, Loader2, Mic, Paperclip, Send, Smile, Sparkles, Sticker, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 const MAX = 10000;
-const CAPTION_MAX = 300;
 const AUDIO_MAX = 80 * 1024 * 1024;
 const DOC_MAX = 40 * 1024 * 1024;
 const VIDEO_MAX = 200 * 1024 * 1024;
@@ -60,7 +59,6 @@ function kindOf(file: File) {
 export const MuralPublishDialog: FC<Props> = (props) => {
   const { open, onOpenChange } = props;
   const user = actor();
-  const field = useRef<HTMLTextAreaElement>(null);
   const flowCaret = useRef({ id: 'texto', start: 0, end: 0 });
   const fileRef = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -75,7 +73,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     }
     live.current?.getTracks().forEach((track) => track.stop());
   }, []);
-  const [text, setText] = useState('');
   const [flow, setFlow] = useState<FlowPiece[]>([{ id: 'texto', type: 'text', text: '' }]);
   const [personId, setPersonId] = useState('');
   const [photos, setPhotos] = useState<Piece[]>([]);
@@ -123,12 +120,19 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     setGifs([]);
     setProgress(null);
     if (props.source === 'recognition-existing') {
-      setText((props.item.caption || props.item.quote || '').slice(0, CAPTION_MAX));
-      setPhotos((props.item.photos ?? []).map((url) => ({ id: url, url })));
+      const seed = (props.item.caption || props.item.quote || '').slice(0, MAX);
+      const pieces: FlowPiece[] = [{ id: `texto-${Date.now()}`, type: 'text', text: seed }];
+      (props.item.photos ?? []).forEach((url, index) => {
+        pieces.push({ id: `foto-${index}-${Date.now()}`, type: 'image', url });
+        pieces.push({ id: `texto-depois-${index}-${Date.now()}`, type: 'text', text: '' });
+      });
+      const host = pieces[0];
+      flowCaret.current = host.type === 'text' ? { id: host.id, start: seed.length, end: seed.length } : { id: host.id, start: 0, end: 0 };
+      setFlow(pieces);
+      setPhotos([]);
       setPersonId('');
       return;
     }
-    setText('');
     setPhotos([]);
     setPersonId('');
     const fresh = { id: `texto-${Date.now()}`, type: 'text' as const, text: '' };
@@ -231,46 +235,23 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   }
 
   function insertEmoji(emoji: string) {
-    if (props.source === 'journal') {
-      setFlow((current) => {
-        const place = flowHost(current);
-        const row = current[place.index];
-        if (!row || row.type !== 'text') return current;
-        const next = (row.text.slice(0, place.start) + emoji + row.text.slice(place.end)).slice(0, MAX);
-        flowCaret.current = { id: row.id, start: Math.min(place.start + emoji.length, next.length), end: Math.min(place.start + emoji.length, next.length) };
-        return current.map((item, index) => (index === place.index && item.type === 'text' ? { ...item, text: next } : item));
-      });
-      return;
-    }
-    const node = field.current;
-    setText((current) => {
-      const start = node?.selectionStart ?? current.length;
-      const end = node?.selectionEnd ?? current.length;
-      const next = (current.slice(0, start) + emoji + current.slice(end)).slice(0, CAPTION_MAX);
-      const caret = start + emoji.length;
-      requestAnimationFrame(() => {
-        node?.focus();
-        node?.setSelectionRange(caret, caret);
-      });
-      return next;
+    setFlow((current) => {
+      const place = flowHost(current);
+      const row = current[place.index];
+      if (!row || row.type !== 'text') return current;
+      const next = (row.text.slice(0, place.start) + emoji + row.text.slice(place.end)).slice(0, MAX);
+      flowCaret.current = { id: row.id, start: Math.min(place.start + emoji.length, next.length), end: Math.min(place.start + emoji.length, next.length) };
+      return current.map((item, index) => (index === place.index && item.type === 'text' ? { ...item, text: next } : item));
     });
   }
 
   function addPiece(setter: (value: Piece[] | ((current: Piece[]) => Piece[])) => void, url: string, display?: 'sticker' | 'gif') {
-    if (props.source === 'journal') {
-      if (flow.filter((piece) => piece.type !== 'text').length >= 10) {
-        toast.error('É possível enviar até 10 arquivos.');
-        return;
-      }
-      placeFlow({ id: `${display ?? 'foto'}-${Date.now()}`, type: display === 'gif' ? 'gif' : display === 'sticker' ? 'sticker' : 'image', url });
+    if (flow.filter((piece) => piece.type !== 'text').length >= 10) {
+      toast.error('É possível enviar até 10 arquivos.');
       return;
     }
-    const count = photos.length + stickers.length + gifs.length;
-    if (count >= 10) {
-      toast.error('É possível enviar até 10 imagens.');
-      return;
-    }
-    setter((current) => [...current, { id: `${display ?? 'foto'}-${Date.now()}-${current.length}`, url, display }]);
+    void setter;
+    placeFlow({ id: `${display ?? 'foto'}-${Date.now()}`, type: display === 'gif' ? 'gif' : display === 'sticker' ? 'sticker' : 'image', url });
   }
 
   async function uploadAttachment(file: File, type: 'video' | 'document' | 'audio', clip?: { start: number; duration: number }) {
@@ -282,15 +263,11 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     try {
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
-      if (props.source === 'journal') {
-        if (flow.filter((piece) => piece.type !== 'text').length >= 10) {
-          toast.error('É possível enviar até 10 arquivos.');
-          return;
-        }
-        placeFlow({ id: `${type}-${Date.now()}`, type, url: uploaded.url, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), start: clip?.start, duration: clip?.duration });
+      if (flow.filter((piece) => piece.type !== 'text').length >= 10) {
+        toast.error('É possível enviar até 10 arquivos.');
         return;
       }
-      setAttachments((current) => [...current, { type, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), url: uploaded.url, start: clip?.start, duration: clip?.duration }]);
+      placeFlow({ id: `${type}-${Date.now()}`, type, url: uploaded.url, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), start: clip?.start, duration: clip?.duration });
     } catch {
       toast.error('Não foi possível enviar o arquivo.');
     } finally {
@@ -411,19 +388,17 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   }
 
   const isRecognition = props.source !== 'journal';
-  const textMax = isRecognition ? CAPTION_MAX : MAX;
   const headline = recognizedName ? recognitionLine(fromName, recognizedName) : '';
   const recognizedAvatar = recognizedName ? personAvatar(recognizedName) : '';
   const authorAvatar = teamRoster.find((item) => item.name === fromName)?.avatar || user.avatar;
 
   function previewPost(): SocialPost {
-    const ordered = journal ? journalBlocks() : undefined;
-    const built = journal ? ordered : blocks();
+    const ordered = journalBlocks();
     const flowImages = flow.flatMap((piece) => (piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? [piece.url] : []));
     const flowFiles = flow.flatMap((piece) => (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document' ? [{ type: piece.type, name: piece.name || 'Arquivo', url: piece.url, start: piece.start, duration: piece.duration }] : []));
     const flowMessage = flow.filter((piece): piece is Extract<FlowPiece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('\n').trim();
-    const images = built ? built.flatMap((block) => (block.type === 'image' ? [block.url] : [])) : (journal ? flowImages : photoUrls);
-    const body = (pollOpen && pollQuestion.trim() ? pollQuestion.trim() : (journal ? flowMessage : text.trim())) || (journal ? articleSummary(journal.content) : '');
+    const images = ordered ? ordered.flatMap((block) => (block.type === 'image' ? [block.url] : [])) : flowImages;
+    const body = (pollOpen && pollQuestion.trim() ? pollQuestion.trim() : flowMessage) || (journal ? articleSummary(journal.content) : '');
     return {
       id: 'previa-publicacao',
       kind: journal ? 'announcement' : 'recognition',
@@ -434,9 +409,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       time: 'agora',
       body,
       images,
-      blocks: built,
-      attachment: journal ? flowFiles[0] : attachments[0],
-      attachments: journal ? flowFiles : attachments,
+      blocks: ordered,
+      attachment: flowFiles[0],
+      attachments: flowFiles,
       poll,
       pollMultiple: pollOpen ? pollMultiple : undefined,
       pollShowVoters: pollOpen ? pollShowVoters : undefined,
@@ -455,7 +430,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       recognizedBy: journal ? undefined : fromName,
       receivedRecognition: journal ? undefined : received,
       tag: undefined,
-      caption: journal ? (ordered ? undefined : (flowMessage || undefined)) : (text.trim() || undefined),
+      caption: ordered ? undefined : (flowMessage || undefined),
       comment: existing?.comment || undefined,
     };
   }
@@ -527,13 +502,14 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       return;
     }
     const built = blocks();
-    const message = (pollOpen && pollQuestion.trim() ? pollQuestion.trim() : text.trim());
+    const flowMessage = flow.filter((piece): piece is Extract<FlowPiece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('\n').trim();
+    const message = pollOpen && pollQuestion.trim() ? pollQuestion.trim() : flowMessage;
+    const flowImages = flow.flatMap((piece) => (piece.type === 'image' ? [piece.url] : []));
     setSending(true);
     try {
       if (props.source === 'journal') {
         const article = props.article;
         const ordered = journalBlocks();
-        const flowMessage = flow.filter((piece): piece is Extract<FlowPiece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('\n').trim();
         const flowImages = flow.flatMap((piece) => (piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? [piece.url] : []));
         const flowFiles = flow.flatMap((piece) => (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document' ? [{ type: piece.type, name: piece.name || 'Arquivo', url: piece.url, start: piece.start, duration: piece.duration }] : []));
         await createFeedPost({
@@ -556,18 +532,20 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         props.onShared?.();
         return;
       }
+      const ordered = journalBlocks();
+      const flowFiles = flow.flatMap((piece) => (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document' ? [{ type: piece.type, name: piece.name || 'Arquivo', url: piece.url, start: piece.start, duration: piece.duration }] : []));
       await createFeedPost({
-        body: message,
+        body: flowMessage || message,
         kind: 'recognition',
         recognizedName,
         recognizedBy: fromName,
         receivedRecognition: received,
-        caption: message || undefined,
+        caption: ordered ? undefined : (flowMessage || undefined),
         comment: existing?.comment,
-        images: built ? undefined : photoUrls,
-        blocks: built,
-        attachment: attachments[0],
-        attachments,
+        images: ordered ? undefined : flowImages,
+        blocks: ordered ?? built,
+        attachment: flowFiles[0],
+        attachments: flowFiles,
         ...pollMeta,
         bannerTitle: recognizedName,
         nonce: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -577,12 +555,13 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         props.onCreated({
           name: recognizedName,
           fromName,
-          message,
+          message: flowMessage || message,
           tag: '',
-          caption: message,
+          caption: flowMessage || message,
           comment: existing?.comment || '',
-          photos: photos.map((item) => item.url),
+          photos: flowImages,
           received,
+          blocks: ordered,
         }, true);
       } else {
         props.onPublished();
@@ -685,8 +664,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               </ExpandProvider>
             ) : (
               <>
-                {journal ? (
-                  <div className="relative rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10">
+                {(
+                  <div className={isRecognition ? 'relative rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
                     {flow.map((piece) => {
                       if (piece.type === 'text') {
                         const first = flow.find((item) => item.type === 'text')?.id === piece.id;
@@ -706,7 +685,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                               event.target.style.height = `${Math.min(event.target.scrollHeight, 180)}px`;
                             }}
                             onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
-                            placeholder={first && blank ? 'Digite o conteúdo da sua publicação…' : ''}
+                            placeholder={first && blank ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : ''}
                             className="w-full resize-none bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
                           />
                         );
@@ -721,25 +700,18 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                         </div>
                       );
                     })}
-                    <div className="mt-2">
-                      <JournalNewsCard title={journal.title} category={categoryLabel(journal.category)} excerpt={articleSummary(journal.content)} href={`/announcements/${journal.id}`} />
-                    </div>
+                    {journal ? (
+                      <div className="mt-2">
+                        <JournalNewsCard title={journal.title} category={categoryLabel(journal.category)} excerpt={articleSummary(journal.content)} href={`/announcements/${journal.id}`} />
+                      </div>
+                    ) : null}
+                    {isRecognition && recognizedName ? (
+                      <div className="mt-3">
+                        <RecognitionArtCard name={recognizedName} avatar={recognizedAvatar} />
+                      </div>
+                    ) : null}
                     <span className="pointer-events-none absolute bottom-3 right-4 text-[12.5px] text-[#B7A8C4]">{flow.reduce((sum, piece) => sum + (piece.type === 'text' ? piece.text.length : 0), 0)}/{MAX}</span>
                   </div>
-                ) : (
-                <div className={isRecognition ? 'relative flex items-start gap-3 rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
-                  {isRecognition ? <Pencil className="mt-1 h-4 w-4 shrink-0 text-[#7c5cf5]" /> : null}
-                  <textarea
-                    ref={field}
-                    value={text}
-                    maxLength={textMax}
-                    onPaste={pasteMedia}
-                    onChange={(event) => setText(event.target.value.slice(0, textMax))}
-                    placeholder="Adicione uma legenda (opcional)..."
-                    className={`w-full bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400 ${isRecognition ? 'grow-note caption' : 'min-h-[190px] resize-none'}`}
-                  />
-                  <span className="pointer-events-none absolute bottom-3 right-4 text-[12.5px] text-[#B7A8C4]">{text.length}/{textMax}</span>
-                </div>
                 )}
 
                 {journal ? null : attachments.map((item, index) => item.type === 'audio' && item.url ? (

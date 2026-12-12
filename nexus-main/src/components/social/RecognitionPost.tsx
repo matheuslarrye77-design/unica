@@ -16,6 +16,8 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
     || (post.body && post.body !== post.bannerTitle && !post.body.includes('reconheceu o excelente trabalho') ? post.body.trim() : '');
   const caption = rawCaption.replace(/legenda da publicação \(opcional\)/gi, '').trim();
   const sameAsTitle = caption === line || caption === `${firstNameOf(from)} reconheceu o excelente trabalho de ${firstNameOf(name)}!`;
+  const sequence = (post.blocks ?? []).filter((block) => block.type !== 'poll');
+  const ordered = sequence.some((block) => block.type === 'text' || block.type === 'video' || block.type === 'audio' || block.type === 'document' || (block.type === 'image' && !block.display));
   const decorative = new Set((post.blocks ?? []).flatMap((block) => (block.type === 'image' && block.display ? [block.url] : [])));
   const listed = post.images?.length ? post.images : post.image ? [post.image] : [];
   const photos = listed.filter((url) => !decorative.has(url));
@@ -23,6 +25,29 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
   const files = post.attachments?.length ? post.attachments : post.attachment ? [post.attachment] : [];
   const audios = files.filter((item) => item.type === 'audio');
   const docs = files.filter((item) => item.type !== 'audio');
+  if (ordered) {
+    return (
+      <div className="mt-3.5">
+        {line ? (
+          <p className="unica-display text-[20px] leading-7 text-[#29213A]">
+            {firstNameOf(from)} reconheceu <span className="text-[#3C3952]">{name}</span>
+          </p>
+        ) : null}
+        {sequence.map((block, index) => {
+          if (block.type === 'text') return block.text.trim() ? <p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-[15px] leading-6 text-[#514663]">{block.text}</p> : null;
+          if (block.type === 'image' && block.display) return <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="mt-3 h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />;
+          if (block.type === 'image') return <ZoomImage key={`${block.url}-${index}`} src={block.url} className="mt-3 max-h-72 w-full rounded-2xl object-cover" />;
+          if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />;
+          if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;
+          if (block.type === 'document') return <a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{block.name}</a>;
+          return null;
+        })}
+        {post.poll && post.poll.length > 0 && onVote ? <div className="mt-3"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /></div> : null}
+        {name ? <div className="mt-3.5"><RecognitionArtCard name={name} avatar={personAvatar(name)} /></div> : null}
+      </div>
+    );
+  }
+
   return (
     <div className="mt-3.5">
       {line ? (

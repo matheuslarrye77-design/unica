@@ -143,9 +143,9 @@ export const PostActions: FC<{
               onClick={() => choose(selected === 'love' ? 'love' : 'like')}
             >
               {recognition ? (
-                <ThumbsUp className="ml-1 h-4 w-4" fill={selected === 'like' ? 'currentColor' : 'none'} />
+                selected === 'love' ? <Heart className="ml-1 h-4 w-4" fill="currentColor" /> : <ThumbsUp className="ml-1 h-4 w-4" fill={selected === 'like' ? 'currentColor' : 'none'} />
               ) : selected === 'love' ? <LoveMark /> : selected === 'like' ? <LikeMark selected /> : <ThumbsUp className="ml-1 h-4 w-4" />}
-              <span className="pr-1">{!recognition && selected === 'love' ? 'Amei' : 'Curtir'}</span>
+              <span className="pr-1">{selected === 'love' ? 'Amei' : 'Curtir'}</span>
             </button>
           </div>
           {picker ? (

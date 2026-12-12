@@ -3,13 +3,15 @@ import { ZoomImage } from '@/components/social/PhotoGallery';
 import { recognitionHeadline } from '@/lib/recognitionText';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { teamRoster } from '@/data/team';
-import { authHeaders, getDemoId } from '@/lib/session';
+import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { usePageSearch } from '@/lib/pageSearch';
 import { GoalsAssistant, GoalsCenter, GoalsProvider, type GoalsPayload } from '@/components/recognition/GoalsCenter';
 import { PodiumStage } from '@/components/recognition/PodiumStage';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { PageHero } from '@/components/social/LilacWash';
-import { Heart, Megaphone, Sparkles, Star, Target, Trophy } from 'lucide-react';
+import { WaveAudio } from '@/components/social/WaveAudio';
+import type { PostBlock } from '@/components/social/types';
+import { FileText, Heart, Megaphone, Sparkles, Star, Target, Trophy } from 'lucide-react';
 import { useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -28,6 +30,7 @@ type Recognition = {
   caption?: string;
   comment?: string;
   photos?: string[];
+  blocks?: PostBlock[];
 };
 
 
@@ -74,15 +77,75 @@ export const KudosFeedPage: FC = () => {
     try { return JSON.parse(sessionStorage.getItem('unica-recognition-mural') ?? '{}') as Record<string, boolean>; } catch { return {}; }
   });
   useEffect(() => { sessionStorage.setItem('unica-recognition-mural', JSON.stringify(posted)); }, [posted]);
-  const [liked, setLiked] = useState<Record<string, boolean>>(() => {
+  const me = actor().id;
+  const [hearts, setHearts] = useState<Record<string, string[]>>(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem(LIKE_KEY) ?? '{}') as Record<string, boolean>;
-      return parsed && typeof parsed === 'object' ? parsed : {};
+      const next: Record<string, string[]> = {};
+      for (const [id, on] of Object.entries(parsed ?? {})) if (on && id) next[id] = [me];
+      return next;
     } catch {
       return {};
     }
   });
-  useEffect(() => { localStorage.setItem(LIKE_KEY, JSON.stringify(liked)); }, [liked]);
+  const likeQueue = useRef(Promise.resolve());
+  const heartTouched = useRef(false);
+  function rememberHearts(likes: Record<string, string[]>) {
+    const cache: Record<string, boolean> = {};
+    for (const [id, people] of Object.entries(likes)) cache[id] = people.includes(me);
+    localStorage.setItem(LIKE_KEY, JSON.stringify(cache));
+  }
+  useEffect(() => {
+    let cancelled = false;
+    likeQueue.current = likeQueue.current.then(async () => {
+      try {
+        const stored = JSON.parse(localStorage.getItem(LIKE_KEY) ?? '{}') as Record<string, boolean>;
+        const seed = Object.entries(stored ?? {}).filter((entry) => entry[1]).map(([id]) => id);
+        const response = await fetch('/api/recognition/likes', {
+          method: 'POST',
+          credentials: 'include',
+          headers: goalsHeaders(),
+          body: JSON.stringify({ seed }),
+        });
+        const data = await response.json().catch(() => null) as { likes?: Record<string, string[]> } | null;
+        if (cancelled || heartTouched.current || !response.ok || !data?.likes) return;
+        setHearts(data.likes);
+        rememberHearts(data.likes);
+      } catch {
+        /* a curtida local continua visível até o servidor responder */
+      }
+    });
+    return () => { cancelled = true; };
+  }, [me]);
+  function toggleHeart(id: string) {
+    heartTouched.current = true;
+    const mine = (hearts[id] ?? []).includes(me);
+    setHearts((current) => {
+      const people = new Set(current[id] ?? []);
+      if (mine) people.delete(me);
+      else people.add(me);
+      const next = { ...current, [id]: [...people] };
+      if (!next[id].length) delete next[id];
+      rememberHearts(next);
+      return next;
+    });
+    likeQueue.current = likeQueue.current.then(async () => {
+      try {
+        const response = await fetch('/api/recognition/likes', {
+          method: 'POST',
+          credentials: 'include',
+          headers: goalsHeaders(),
+          body: JSON.stringify({ id, on: !mine }),
+        });
+        const data = await response.json().catch(() => null) as { likes?: Record<string, string[]> } | null;
+        if (!response.ok || !data?.likes) return;
+        setHearts(data.likes);
+        rememberHearts(data.likes);
+      } catch {
+        /* a curtida local segue até a próxima sincronização */
+      }
+    });
+  }
   const [goals, setGoals] = useState<GoalsPayload | null>(null);
   const [week, setWeek] = useState('');
   const [podiumMonth, setPodiumMonth] = useState('');
@@ -204,8 +267,8 @@ export const KudosFeedPage: FC = () => {
                             <p className="mt-0.5 text-sm text-gray-500">{item.when}</p>
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
-                            <button type="button" aria-pressed={Boolean(liked[item.id])} onClick={() => setLiked((current) => ({ ...current, [item.id]: !current[item.id] }))} className={`inline-flex h-11 items-center gap-1.5 rounded-2xl bg-white px-3 text-sm font-semibold shadow-[0_8px_24px_rgba(15,23,42,0.06)] ${liked[item.id] ? 'text-[#6D32F5]' : 'text-gray-600'}`}>
-                              <Heart className="h-4 w-4" fill={liked[item.id] ? 'currentColor' : 'none'} /> {item.likes + (liked[item.id] ? 1 : 0)}
+                            <button type="button" aria-pressed={(hearts[item.id] ?? []).includes(me)} onClick={() => void toggleHeart(item.id)} className={`inline-flex h-11 items-center gap-1.5 rounded-2xl bg-white px-3 text-sm font-semibold shadow-[0_8px_24px_rgba(15,23,42,0.06)] ${(hearts[item.id] ?? []).includes(me) ? 'text-[#6D32F5]' : 'text-gray-600'}`}>
+                              <Heart className="h-4 w-4" fill={(hearts[item.id] ?? []).includes(me) ? 'currentColor' : 'none'} /> {item.likes + (hearts[item.id]?.length ?? 0)}
                             </button>
                             <button
                               type="button"
@@ -218,12 +281,19 @@ export const KudosFeedPage: FC = () => {
                             </button>
                           </div>
                         </div>
-                        {item.quote.trim() && item.quote.trim() !== `${item.from.split(/\s+/)[0]} reconheceu ${item.to.split(/\s+/)[0]}` ? <p className="mt-2 text-base leading-7 text-gray-800">{item.quote}</p> : null}
-                        {item.photos?.length ? (
+                        {item.blocks?.some((block) => block.type !== 'text' && block.type !== 'poll') ? item.blocks.map((block, index) => {
+                          if (block.type === 'text') return block.text.trim() ? <p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-base leading-7 text-gray-800">{block.text}</p> : null;
+                          if (block.type === 'image') return <ZoomImage key={`${block.url}-${index}`} src={block.url} alt="" className={block.display ? 'mt-3 h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'mt-3 max-h-48 w-full rounded-xl object-cover'} />;
+                          if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-64 w-full rounded-xl bg-black object-contain" />;
+                          if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;
+                          if (block.type === 'document') return <a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm"><FileText className="h-4 w-4 text-blue-600" />{block.name}</a>;
+                          return null;
+                        }) : item.quote.trim() && item.quote.trim() !== `${item.from.split(/\s+/)[0]} reconheceu ${item.to.split(/\s+/)[0]}` ? <p className="mt-2 text-base leading-7 text-gray-800">{item.quote}</p> : null}
+                        {item.blocks?.some((block) => block.type !== 'text' && block.type !== 'poll') || !item.photos?.length ? null : (
                           <div className={`mt-3 grid gap-2 ${item.photos.length > 1 ? 'grid-cols-2' : ''}`}>
                             {item.photos.map((url) => <ZoomImage key={url} src={url} className="max-h-48 w-full rounded-xl object-cover" />)}
                           </div>
-                        ) : null}
+                        )}
                       </div>
                     </div>
                   </li>
@@ -251,6 +321,7 @@ export const KudosFeedPage: FC = () => {
             caption: created.caption || undefined,
             comment: created.comment || undefined,
             photos: created.photos,
+            blocks: created.blocks,
           }, ...current]);
           if (published) setPosted((current) => ({ ...current, [id]: true }));
           setComposer(false);

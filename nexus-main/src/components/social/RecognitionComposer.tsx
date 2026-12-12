@@ -2,6 +2,7 @@ import { AttachPhotos } from '@/components/social/AttachPhotos';
 import { Button } from '@/components/ui/button';
 import { teamRoster } from '@/data/team';
 import { createFeedPost } from '@/lib/feed';
+import type { PostBlock } from './types';
 import { recognitionHeadline } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
 import { Loader2 } from 'lucide-react';
@@ -17,6 +18,7 @@ export type RecognitionDraft = {
   comment: string;
   photos: string[];
   received: boolean;
+  blocks?: PostBlock[];
 };
 
 export const RecognitionComposer: FC<{
