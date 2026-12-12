@@ -84,6 +84,11 @@ export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; clas
           );
         }
         if (piece.kind !== 'text' || !piece.text) return null;
+        if (!piece.text.trim()) {
+          const breaks = piece.text.match(/\n/g)?.length ?? 0;
+          if (!breaks) return null;
+          return <div key={piece.id} style={{ height: breaks * 22 }} />;
+        }
         const next = pieces[index + 1];
         const shown = shownBesideMedia(piece.text, Boolean(next && next.kind !== 'text'));
         if (!shown) return null;

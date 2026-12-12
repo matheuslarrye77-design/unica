@@ -845,6 +845,7 @@ export function toggleJournalCommentLike(articleId: string, commentId: string, n
 let remoteReady = false;
 let dirty = false;
 let pushing = false;
+let pushTries = 0;
 
 function journalHeaders() {
   return { ...authHeaders(), ...(LOGIN_REQUIRED ? {} : { 'x-unica-demo': getDemoId() }) };
@@ -873,10 +874,22 @@ function pushJournal() {
     body: JSON.stringify({ articles: snapshot, deletedIds }),
   }).then((response) => {
     pushing = false;
-    if (!response.ok) return;
+    if (!response.ok) {
+      if (response.status >= 500) {
+        pushTries += 1;
+        dirty = true;
+        if (pushTries < 3) window.setTimeout(() => { if (dirty) pushJournal(); }, 2000);
+      }
+      return;
+    }
+    pushTries = 0;
     if (dirty || articles !== snapshot) pushJournal();
   }).catch(() => {
     pushing = false;
+    pushTries += 1;
+    dirty = true;
+    if (pushTries >= 3) return;
+    window.setTimeout(() => { if (dirty) pushJournal(); }, 2000);
   });
 }
 

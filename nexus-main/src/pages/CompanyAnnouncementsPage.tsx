@@ -8,6 +8,7 @@ import { currentUser } from '@/data/mockData';
 import { cn } from '@/lib/utils';
 import { PageHero } from '@/components/social/LilacWash';
 import { Bookmark, Calendar, ChevronDown, ChevronRight, Clock, Filter, Newspaper, Pin, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -25,7 +26,13 @@ function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-const FeaturedCard: FC<{ article: JournalArticle; saved: boolean; onRemove?: () => void }> = ({ article, saved, onRemove }) => {
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = parts.length > 1 ? `${parts[0][0]}${parts[parts.length - 1][0]}` : (parts[0]?.slice(0, 2) ?? '');
+  return letters.toUpperCase();
+}
+
+const FeaturedCard: FC<{ article: JournalArticle; saved: boolean; onRemove?: () => void; onPin?: () => void }> = ({ article, saved, onRemove, onPin }) => {
   const minutes = readingMinutes(article.content);
   return (
     <Link to={`/announcements/${article.id}`} className={cn('group flex h-full flex-col rounded-2xl border border-gray-100 border-l-4 bg-white p-5', cardMotion, journalBorder[article.category])}>
@@ -39,7 +46,7 @@ const FeaturedCard: FC<{ article: JournalArticle; saved: boolean; onRemove?: () 
         <span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />{minutes} min</span>
       </div>
       <div className="mt-auto flex items-center gap-2 pt-4">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--ds-lavender)] text-[10px] font-medium text-[var(--ds-purple)]">U1</span>
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--ds-lavender)] text-[10px] font-medium text-[var(--ds-purple)]">{initials(article.author)}</span>
         <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-[var(--ds-purple)]">{article.author}</span>
         <button
           type="button"
@@ -50,15 +57,17 @@ const FeaturedCard: FC<{ article: JournalArticle; saved: boolean; onRemove?: () 
         >
           <Bookmark className="h-4 w-4" fill={saved ? 'currentColor' : 'none'} />
         </button>
-        <button
-          type="button"
-          aria-label={article.pinned ? 'Desafixar' : 'Fixar'}
-          aria-pressed={article.pinned}
-          onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleJournalPin(article.id); }}
-          className={cn('grid h-9 w-9 place-items-center rounded-[14px] bg-white shadow-[0_4px_14px_rgba(60,40,140,0.12)]', article.pinned ? 'bg-[#6D32F5] text-white' : 'text-gray-500')}
-        >
-          <Pin className="h-4 w-4" fill={article.pinned ? 'currentColor' : 'none'} />
-        </button>
+        {onPin ? (
+          <button
+            type="button"
+            aria-label={article.pinned ? 'Desafixar' : 'Fixar'}
+            aria-pressed={article.pinned}
+            onClick={(event) => { event.preventDefault(); event.stopPropagation(); onPin(); }}
+            className={cn('grid h-9 w-9 place-items-center rounded-[14px] bg-white shadow-[0_4px_14px_rgba(60,40,140,0.12)]', article.pinned ? 'bg-[#6D32F5] text-white' : 'text-gray-500')}
+          >
+            <Pin className="h-4 w-4" fill={article.pinned ? 'currentColor' : 'none'} />
+          </button>
+        ) : null}
         {onRemove ? (
           <button
             type="button"
@@ -107,7 +116,10 @@ export const CompanyAnnouncementsPage: FC = () => {
   const recent = showingDefault ? published.filter((article) => !featuredIds.has(article.id)) : [];
   const drafts = articles.filter((article) => article.status === 'draft');
   const removed = articles.filter((article) => article.status === 'removed').sort((a, b) => b.date.localeCompare(a.date));
-  const savedArticles = savedIds.map((id) => published.find((article) => article.id === id)).filter((article): article is JournalArticle => Boolean(article));
+  const savedPublished = savedIds
+    .map((id) => published.find((article) => article.id === id))
+    .filter((article): article is JournalArticle => Boolean(article));
+  const savedArticles = savedPublished.filter((article) => (category === 'todos' || article.category === category) && `${article.title} ${journalPlainText(article.content)} ${article.author}`.toLowerCase().includes(query));
 
   useEffect(() => {
     if (!filterOpen) return;
@@ -149,7 +161,7 @@ export const CompanyAnnouncementsPage: FC = () => {
                 <div className="flex items-center gap-2">
                   <button type="button" aria-pressed={trashOpen} aria-label="Lixeira" onClick={() => { setTrashOpen((current) => !current); setSeenTrash(removed.length); }} className={cn('relative grid h-11 w-11 place-items-center rounded-2xl border bg-white text-gray-500 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600', trashOpen ? 'border-blue-600 bg-blue-600 text-white hover:text-white' : 'border-gray-100')}>
                     <Trash2 className="h-4 w-4" />
-                    {removed.length > seenTrash ? <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#DB2777] px-1 text-[10px] font-semibold text-white">{removed.length}</span> : null}
+                    {removed.length > seenTrash ? <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#DB2777] px-1 text-[10px] font-semibold text-white">{removed.length - seenTrash}</span> : null}
                   </button>
                   <button type="button" onClick={openCreate} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-[0_10px_15px_-3px_rgba(37,99,235,0.25),0_4px_6px_-4px_rgba(37,99,235,0.25)] hover:bg-blue-500">
                     <Plus className="h-4 w-4" />
@@ -224,7 +236,8 @@ export const CompanyAnnouncementsPage: FC = () => {
               {filterOpen ? (
                 <div className="absolute right-0 z-20 mt-2.5 flex w-[236px] flex-col gap-2 rounded-[22px] bg-white p-2.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
                   {JOURNAL_FILTERS.map((item) => {
-                    const count = item.id === 'todos' ? published.length : published.filter((article) => article.category === item.id).length;
+                    const pool = savedOnly ? savedPublished : published;
+                    const count = item.id === 'todos' ? pool.length : pool.filter((article) => article.category === item.id).length;
                     const on = category === item.id;
                     return (
                       <button key={item.id} type="button" onClick={() => { selectCategory(item.id); setFilterOpen(false); }} className={cn('flex h-10 items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', on && 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]')}>
@@ -246,10 +259,10 @@ export const CompanyAnnouncementsPage: FC = () => {
               <button type="button" aria-pressed={savedOnly} onClick={() => setSavedOnly((value) => !value)} className={cn('inline-flex h-11 items-center rounded-2xl px-4 text-base font-semibold', savedOnly ? 'bg-blue-600 text-white shadow-[0_10px_15px_-3px_rgba(37,99,235,0.25),0_4px_6px_-4px_rgba(37,99,235,0.25)]' : 'bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')}>Salvos</button>
             </div>
             {(savedOnly ? savedArticles : cards).length === 0 ? (
-              <p className="rounded-2xl border border-gray-100 bg-white px-4 py-10 text-center text-sm text-gray-500 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">{savedOnly ? 'Nenhuma publicação salva.' : 'Nenhuma publicação encontrada.'}</p>
+              <p className="rounded-2xl border border-gray-100 bg-white px-4 py-10 text-center text-sm text-gray-500 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">{savedOnly && !query && category === 'todos' ? 'Nenhuma publicação salva.' : 'Nenhuma publicação encontrada.'}</p>
             ) : (
               <div className="grid items-stretch gap-3 md:grid-cols-3">
-                {(savedOnly ? savedArticles : cards).map((article) => <FeaturedCard key={article.id} article={article} saved={savedIds.includes(article.id)} onRemove={canManage ? () => { if (window.confirm('Mover esta publicação para a lixeira?')) archiveJournalArticle(article.id); } : undefined} />)}
+                {(savedOnly ? savedArticles : cards).map((article) => <FeaturedCard key={article.id} article={article} saved={savedIds.includes(article.id)} onPin={canManage ? () => { const result = toggleJournalPin(article.id); if (result.replacedId) toast.success('A publicação mais antiga saiu do destaque.'); } : undefined} onRemove={canManage ? () => { if (window.confirm('Mover esta publicação para a lixeira?')) archiveJournalArticle(article.id); } : undefined} />)}
               </div>
             )}
           </section>
@@ -257,7 +270,7 @@ export const CompanyAnnouncementsPage: FC = () => {
             <section className="mt-8">
               <h2 className="mb-4 text-[18px] font-medium">Publicações recentes</h2>
               <div className="grid items-stretch gap-3 md:grid-cols-3">
-                {recent.map((article) => <FeaturedCard key={article.id} article={article} saved={savedIds.includes(article.id)} onRemove={canManage ? () => { if (window.confirm('Mover esta publicação para a lixeira?')) archiveJournalArticle(article.id); } : undefined} />)}
+                {recent.map((article) => <FeaturedCard key={article.id} article={article} saved={savedIds.includes(article.id)} onPin={canManage ? () => { const result = toggleJournalPin(article.id); if (result.replacedId) toast.success('A publicação mais antiga saiu do destaque.'); } : undefined} onRemove={canManage ? () => { if (window.confirm('Mover esta publicação para a lixeira?')) archiveJournalArticle(article.id); } : undefined} />)}
               </div>
             </section>
           ) : null}

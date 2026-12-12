@@ -1,4 +1,4 @@
-import { SpeedButton, useAudioRate } from '@/components/social/AudioSpeed';
+import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalEditor } from '@/components/journal/JournalEditor';
 import { JournalBadge, JournalRichText } from '@/components/journal/JournalVisual';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from '@/components/social/CommentThread';
@@ -27,38 +27,9 @@ import { currentUser } from '@/data/mockData';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Bookmark, FileText, Heart, Megaphone, MessageCircle, Pencil, Pin, RotateCcw, Trash2 } from 'lucide-react';
 import { JournalCommentBox } from '@/pages/JournalCommentBox';
-import { useEffect, useState, type FC } from 'react';
+import { useState, type FC } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-
-const JournalAudio: FC<{ url: string; start?: number; duration?: number }> = ({ url, start = 0, duration }) => {
-  const { ref, rate, cycle, apply } = useAudioRate();
-  useEffect(() => {
-    const audio = ref.current;
-    if (!audio) return;
-    const place = () => {
-      if (audio.currentTime < start || (duration && audio.currentTime >= start + duration)) audio.currentTime = start;
-    };
-    const tick = () => {
-      if (duration && audio.currentTime >= start + duration) {
-        audio.pause();
-        audio.currentTime = start;
-      }
-    };
-    audio.addEventListener('play', place);
-    audio.addEventListener('timeupdate', tick);
-    return () => {
-      audio.removeEventListener('play', place);
-      audio.removeEventListener('timeupdate', tick);
-    };
-  }, [start, duration, ref]);
-  return (
-    <div className="flex w-full items-center gap-2">
-      <audio ref={ref} controls src={url} preload="metadata" className="min-w-0 flex-1" onPlay={apply} />
-      <SpeedButton rate={rate} onCycle={cycle} />
-    </div>
-  );
-};
 
 function journalThreads(comments: JournalComment[], name: string, canManage: boolean): ThreadComment[] {
   const row = (item: JournalComment, replies: ThreadComment[]): ThreadComment => ({
@@ -167,7 +138,7 @@ export const JournalArticlePage: FC = () => {
                     <ZoomImage key={item.id} src={resolveJournalAsset(item.url)} alt={item.name} className="w-full rounded-2xl" />
                   ))}
                   {article.media.filter((item) => item.kind === 'audio' && !article.content.includes(`{{file:audio:${item.url}}}`)).map((item) => (
-                    <JournalAudio key={item.id} url={resolveJournalAsset(item.url)} start={item.start} duration={item.duration} />
+                    <div key={item.id}><WaveAudio url={resolveJournalAsset(item.url)} start={item.start} duration={item.duration} /></div>
                   ))}
                   {article.media.filter((item) => item.kind === 'video' && !article.content.includes(`{{file:video:${item.url}}}`)).map((item) => (
                     <video key={item.id} controls playsInline src={resolveJournalAsset(item.url)} className="block h-auto max-h-[420px] w-full rounded-2xl bg-black object-contain" />
