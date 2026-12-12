@@ -1,7 +1,7 @@
 import { MuralTop } from './MuralTop';
 import { type FC, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { commentFeedPost, createFeedPost, deleteFeedComment, deleteFeedPost, likeFeedComment, likeFeedPost, loadFeed, saveFeedPost, shareFeedPost, updateFeedPost, uploadMedia, voteFeedPost, type Repost } from '@/lib/feed';
+import { classifyFile, commentFeedPost, createFeedPost, deleteFeedComment, deleteFeedPost, likeFeedComment, likeFeedPost, loadFeed, saveFeedPost, shareFeedPost, updateFeedPost, uploadMedia, voteFeedPost, type Repost } from '@/lib/feed';
 import { actor, useDemoProfile } from '@/lib/session';
 import { isLeader, refreshMoods, useInstitution } from '@/lib/institution';
 import { usePageSearch } from '@/lib/pageSearch';
@@ -43,7 +43,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     : null;
 
   function stageCommentFile(postId: string, file: File, forced?: CommentMedia['kind']) {
-    const kind: CommentMedia['kind'] = forced ?? (file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : file.type.startsWith('image/') ? (file.type === 'image/gif' ? 'gif' : 'image') : 'document');
+    const kind: CommentMedia['kind'] = forced ?? classifyFile(file);
     if (kind === 'image') {
       setCommentCrop({ postId, file });
       return;

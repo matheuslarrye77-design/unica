@@ -358,9 +358,12 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   }
 
   function fileKind(file: File) {
-    if (file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(file.name)) return 'image';
-    if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(file.name)) return 'video';
-    if (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac)$/i.test(file.name)) return 'audio';
+    const type = file.type.split(';')[0].toLowerCase();
+    const name = file.name.toLowerCase();
+    if (name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.m4a') || name.endsWith('.aac') || type.startsWith('audio/')) return 'audio';
+    if (name.endsWith('.ogg') && type !== 'video/ogg') return 'audio';
+    if (type.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/.test(name)) return 'image';
+    if (type.startsWith('video/') || /\.(mp4|m4v|mov|mkv|3gp|avi|mpeg|mpg)$/.test(name) || (name.endsWith('.webm') && !type.startsWith('audio/'))) return 'video';
     return 'document';
   }
 
@@ -432,7 +435,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       setRecordedSeconds(0);
       stopClock();
       clock.current = window.setInterval(() => setRecordedSeconds((value) => value + 1), 1000);
-      media.start();
+      media.start(200);
       setRecording(true);
     } catch {
       stopClock();

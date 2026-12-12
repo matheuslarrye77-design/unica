@@ -24,9 +24,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export function classifyFile(file: File): 'image' | 'gif' | 'video' | 'audio' | 'document' {
+  const type = file.type.split(';')[0].trim().toLowerCase();
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.m4a') || name.endsWith('.aac') || type.startsWith('audio/')) return 'audio';
+  if (name.endsWith('.ogg') && type !== 'video/ogg') return 'audio';
+  if (type === 'image/gif' || name.endsWith('.gif')) return 'gif';
+  if (type.startsWith('image/') || /\.(png|jpe?g|webp)$/.test(name)) return 'image';
+  if (type.startsWith('video/') || /\.(mp4|m4v|mov|mkv|3gp|avi|mpeg|mpg)$/.test(name) || (name.endsWith('.webm') && !type.startsWith('audio/'))) return 'video';
+  return 'document';
+}
+
 function fileMime(file: File) {
   const type = file.type.split(';')[0].trim().toLowerCase();
   const name = file.name.toLowerCase();
+  if (name.endsWith('.mp3')) return 'audio/mpeg';
+  if (name.endsWith('.wav')) return 'audio/wav';
+  if (name.endsWith('.m4a') || name.endsWith('.aac')) return 'audio/mp4';
+  if (type.startsWith('audio/')) return type;
+  if (name.endsWith('.ogg') && type !== 'video/ogg') return 'audio/ogg';
   if (type && type !== 'application/octet-stream') return type;
   if (name.endsWith('.mp4') || name.endsWith('.m4v')) return 'video/mp4';
   if (name.endsWith('.mov')) return 'video/quicktime';
@@ -36,8 +52,6 @@ function fileMime(file: File) {
   if (name.endsWith('.avi')) return 'video/x-msvideo';
   if (name.endsWith('.mpeg') || name.endsWith('.mpg')) return 'video/mpeg';
   if (name.endsWith('.ogg')) return 'video/ogg';
-  if (name.endsWith('.wav')) return 'audio/wav';
-  if (name.endsWith('.mp3')) return 'audio/mpeg';
   return 'application/octet-stream';
 }
 

@@ -1,4 +1,4 @@
-import { type FC } from 'react';
+import { type FC, type ReactNode } from 'react';
 import { WaveAudio } from './WaveAudio';
 import { FileText } from 'lucide-react';
 import { ZoomImage } from './PhotoGallery';
@@ -7,6 +7,39 @@ import { ReadMore } from './ReadMore';
 import { personAvatar, RecognitionArtCard } from './RecognitionArtCard';
 import { firstNameOf, recognitionLine } from '@/lib/recognitionText';
 import type { SocialPost } from './types';
+
+function groupedRecognition(sequence: SocialPost['blocks']) {
+  const rows: ReactNode[] = [];
+  const blocks = sequence ?? [];
+  let pack: typeof blocks = [];
+  const flush = () => {
+    if (!pack.length) return;
+    const items = pack;
+    pack = [];
+    rows.push(
+      <div key={`figuras-${rows.length}`} className="mt-3 flex w-full flex-wrap gap-2">
+        {items.map((block, index) => block.type === 'image' ? <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null)}
+      </div>,
+    );
+  };
+  blocks.forEach((block, index) => {
+    if (block.type === 'image' && block.display) {
+      pack.push(block);
+      return;
+    }
+    flush();
+    if (block.type === 'text') {
+      if (block.text.trim()) rows.push(<p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-[15px] leading-6 text-[#514663]">{block.text}</p>);
+      return;
+    }
+    if (block.type === 'image') rows.push(<ZoomImage key={`${block.url}-${index}`} src={block.url} className="mt-3 block h-auto w-full rounded-2xl" />);
+    if (block.type === 'video') rows.push(<video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
+    if (block.type === 'audio') rows.push(<div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>);
+    if (block.type === 'document') rows.push(<a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{block.name}</a>);
+  });
+  flush();
+  return rows;
+}
 
 export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?: (optionId: string) => void }> = ({ post, expandId, onVote }) => {
   const name = post.recognizedName?.trim() || '';
@@ -33,15 +66,7 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
             {firstNameOf(from)} reconheceu <span className="text-[#3C3952]">{name}</span>
           </p>
         ) : null}
-        {sequence.map((block, index) => {
-          if (block.type === 'text') return block.text.trim() ? <p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-[15px] leading-6 text-[#514663]">{block.text}</p> : null;
-          if (block.type === 'image' && block.display) return <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="mt-3 h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />;
-          if (block.type === 'image') return <ZoomImage key={`${block.url}-${index}`} src={block.url} className="mt-3 max-h-72 w-full rounded-2xl object-cover" />;
-          if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />;
-          if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;
-          if (block.type === 'document') return <a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{block.name}</a>;
-          return null;
-        })}
+        {groupedRecognition(sequence)}
         {post.poll && post.poll.length > 0 && onVote ? <div className="mt-3"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /></div> : null}
         {name ? <div className="mt-3.5"><RecognitionArtCard name={name} avatar={personAvatar(name)} /></div> : null}
       </div>

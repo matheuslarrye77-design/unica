@@ -1,6 +1,6 @@
 import { EmojiText } from '@/components/Emoji';
 import { FileText, Heart, MoreHorizontal, Reply, Star, Trash2 } from 'lucide-react';
-import { useEffect, useState, type FC } from 'react';
+import { useEffect, useState, type FC, type ReactNode } from 'react';
 import { forgetSticker, keepSticker, stickerIsSaved } from '@/lib/stickers';
 import { WaveAudio } from './WaveAudio';
 import { ZoomImage } from './PhotoGallery';
@@ -159,15 +159,39 @@ function Avatar({ name, src, small }: { name: string; src?: string; small?: bool
 
 function CommentContent({ comment }: { comment: ThreadComment }) {
   if (comment.blocks?.length) {
-    return (
-      <div className="flex w-full flex-col gap-1.5">
-        {comment.blocks.map((block, index) => (block.type === 'text' ? (
-          <CommentBody key={`texto-${index}`} text={block.text} />
-        ) : (
-          <CommentMediaBlock key={`${block.type}-${index}`} media={[{ kind: block.type, url: block.url, name: block.name }]} saveStickers={comment.saveStickers} />
-        )))}
-      </div>
-    );
+    const rows: ReactNode[] = [];
+    let pack: CommentBlock[] = [];
+    const flush = () => {
+      if (!pack.length) return;
+      const items = pack;
+      pack = [];
+      rows.push(
+        <div key={`figuras-${rows.length}`} className="flex w-full flex-wrap gap-2">
+          {items.map((block, index) => block.type === 'text' ? null : (
+            <div key={`${block.url}-${index}`} className="relative">
+              <span className="inline-block h-24 w-24 overflow-hidden rounded-xl bg-[#ece6ff]">
+                <ZoomImage src={block.url} alt={block.type === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" />
+              </span>
+              {block.type === 'sticker' && comment.saveStickers ? <SaveSticker url={block.url} /> : null}
+            </div>
+          ))}
+        </div>,
+      );
+    };
+    comment.blocks.forEach((block, index) => {
+      if (block.type === 'sticker' || block.type === 'gif') {
+        pack.push(block);
+        return;
+      }
+      flush();
+      if (block.type === 'text') {
+        if (block.text.length) rows.push(<CommentBody key={`texto-${index}`} text={block.text} />);
+        return;
+      }
+      rows.push(<CommentMediaBlock key={`${block.type}-${index}`} media={[{ kind: block.type, url: block.url, name: block.name }]} saveStickers={comment.saveStickers} />);
+    });
+    flush();
+    return <div className="flex w-full flex-col gap-1.5">{rows}</div>;
   }
   return (
     <>

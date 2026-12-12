@@ -1,6 +1,8 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { AudioTrim } from '@/components/social/AudioTrim';
+import { EdgeCarets } from '@/components/social/EdgeCarets';
+import { RecordingBar } from '@/components/social/RecordingBar';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalNewsCard } from '@/components/social/JournalNewsCard';
 import { PollDraftDialog, type PollDraft } from '@/components/social/PollDraftDialog';
@@ -12,11 +14,11 @@ import type { Attachment, PollOption, PostBlock, SocialPost } from '@/components
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { articleSummary, categoryLabel, type JournalArticle } from '@/data/journal';
 import { teamRoster } from '@/data/team';
-import { createFeedPost, uploadMedia } from '@/lib/feed';
+import { classifyFile, createFeedPost, uploadMedia } from '@/lib/feed';
 import { recognitionLine } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
 import { ChevronDown, Eye, FileText, ImagePlay, ListChecks, Loader2, Mic, Paperclip, Send, Smile, Sparkles, Sticker, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FC, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 const MAX = 10000;
@@ -49,21 +51,22 @@ type Props = {
   | { source: 'journal'; article: JournalArticle; onShared?: () => void }
 );
 
-function kindOf(file: File) {
-  if (file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(file.name)) return 'image';
-  if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(file.name)) return 'video';
-  if (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac|webm)$/i.test(file.name)) return 'audio';
-  return 'document';
+function kindOf(file: File): 'image' | 'video' | 'audio' | 'document' {
+  const kind = classifyFile(file);
+  return kind === 'gif' ? 'image' : kind;
 }
 
 export const MuralPublishDialog: FC<Props> = (props) => {
   const { open, onOpenChange } = props;
   const user = actor();
   const flowCaret = useRef({ id: 'texto', start: 0, end: 0 });
+  const flowFields = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const fileRef = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
+  const dropped = useRef(false);
+  const publishing = useRef(false);
   useEffect(() => () => {
     const media = recorder.current;
     if (media && media.state !== 'inactive') {
@@ -291,8 +294,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   async function takeFiles(list: File[]) {
     for (const file of list) {
       const kind = kindOf(file);
-      if (kind === 'image') {
-        if (file.type === 'image/gif') void uploadImage(file);
+        if (kind === 'image') {
+        if (classifyFile(file) === 'gif') void uploadImage(file);
         else setImageQueue((current) => [...current, file]);
         continue;
       }
@@ -354,12 +357,15 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         live.current = null;
         setRecording(false);
         recorder.current = null;
+        const cancel = dropped.current;
+        dropped.current = false;
         const blob = new Blob(chunks.current, { type: media.mimeType || 'audio/webm' });
-        if (blob.size < 1) return;
+        if (cancel || blob.size < 1) return;
         setAudioFile(new File([blob], 'gravacao.webm', { type: blob.type || 'audio/webm' }));
       };
       recorder.current = media;
-      media.start();
+      dropped.current = false;
+      media.start(200);
       setRecording(true);
     } catch {
       stream?.getTracks().forEach((track) => track.stop());
@@ -495,12 +501,19 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     return true;
   })();
 
+  function discardRecording() {
+    dropped.current = true;
+    if (recorder.current && recorder.current.state === 'recording') recorder.current.stop();
+    else setRecording(false);
+  }
+
   async function publish() {
-    if (!ready || sending) return;
+    if (!ready || sending || publishing.current) return;
     if (pollOpen && new Set(labels.map((item) => item.toLowerCase())).size !== labels.length) {
       toast.error('As opções da enquete não podem se repetir.');
       return;
     }
+    publishing.current = true;
     const built = blocks();
     const flowMessage = flow.filter((piece): piece is Extract<FlowPiece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('\n').trim();
     const message = pollOpen && pollQuestion.trim() ? pollQuestion.trim() : flowMessage;
@@ -571,6 +584,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       const denied = error instanceof Error && (error.message === '403' || /permissão/i.test(error.message));
       toast.error(denied ? 'Você não tem permissão para publicar no mural.' : 'Não foi possível publicar no mural.');
     } finally {
+      publishing.current = false;
       setSending(false);
     }
   }
@@ -591,6 +605,132 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const face = isRecognition
     ? 'inline-flex h-[42px] shrink-0 items-center justify-center gap-1 rounded-full bg-white px-3 text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:text-[#6644e0]'
     : 'inline-flex h-11 shrink-0 items-center justify-center gap-1 rounded-2xl border border-gray-100 bg-white px-3 text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] transition-colors hover:text-blue-600 focus-visible:outline-none';
+
+  function focusFlow(id: string, offset: number) {
+    requestAnimationFrame(() => {
+      const node = flowFields.current[id];
+      if (!node) return;
+      node.focus();
+      const end = Math.min(offset, node.value.length);
+      node.setSelectionRange(end, end);
+      node.style.height = 'auto';
+      node.style.height = `${Math.min(node.scrollHeight, 180)}px`;
+    });
+  }
+
+  function shiftFlow(id: string, before: boolean, extra: string) {
+    setFlow((current) => {
+      const next = current.map((item) => ({ ...item }));
+      const index = next.findIndex((item) => item.id === id);
+      if (index < 0) return current;
+      const created = { id: `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`, type: 'text' as const, text: extra };
+      let focus = created.id;
+      let offset = extra.length;
+      if (before) {
+        const previous = next[index - 1];
+        if (previous?.type === 'text') {
+          previous.text += extra;
+          focus = previous.id;
+          offset = previous.text.length;
+        } else next.splice(index, 0, created);
+      } else {
+        const following = next[index + 1];
+        if (following?.type === 'text') {
+          following.text = extra + following.text;
+          focus = following.id;
+          offset = extra.length;
+        } else next.splice(index + 1, 0, created);
+      }
+      flowCaret.current = { id: focus, start: offset, end: offset };
+      focusFlow(focus, offset);
+      return next;
+    });
+  }
+
+  function onFlowRim(event: KeyboardEvent<HTMLTextAreaElement>, id: string, before: boolean) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      shiftFlow(id, before, '\n');
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      shiftFlow(id, before, event.key);
+    }
+  }
+
+  function flowChip(piece: Exclude<FlowPiece, { type: 'text' }>) {
+    const sticker = piece.type === 'gif' || piece.type === 'sticker';
+    return (
+      <div key={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
+        <EdgeCarets onKey={(event, before) => onFlowRim(event, piece.id, before)} onPaste={(event, before) => {
+          const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
+          if (!text) return;
+          event.preventDefault();
+          shiftFlow(piece.id, before, text);
+        }} />
+        {piece.type === 'audio' ? <WaveAudio url={piece.url} start={piece.start} duration={piece.duration} onRemove={() => removeFlow(piece.id)} /> : null}
+        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
+        {piece.type === 'image' ? <img src={piece.url} alt="" className="block h-auto w-full rounded-xl" /> : null}
+        {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
+        {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-2 rounded-xl border border-border px-3 py-2 pr-8 text-sm"><FileText className="h-4 w-4 text-primary" />{piece.name || 'Arquivo'}</span> : null}
+        {piece.type === 'audio' ? null : <button type="button" aria-label="Remover" onClick={() => removeFlow(piece.id)} className="absolute right-2 top-2 z-20 grid h-6 w-6 place-items-center rounded-full bg-white"><X className="h-3.5 w-3.5" /></button>}
+      </div>
+    );
+  }
+
+  function flowNodes() {
+    const nodes: ReactNode[] = [];
+    let pack: Array<Exclude<FlowPiece, { type: 'text' }>> = [];
+    const hasMedia = flow.some((piece) => piece.type !== 'text');
+    const hasText = flow.some((piece) => piece.type === 'text' && piece.text.trim());
+    const flush = () => {
+      if (!pack.length) return;
+      const items = pack;
+      pack = [];
+      nodes.push(
+        <div key={items.map((item) => item.id).join('-')} className="flex w-full flex-wrap items-end gap-2">
+          {items.map((piece) => flowChip(piece))}
+        </div>,
+      );
+    };
+    flow.forEach((piece, index) => {
+      if (piece.type === 'text') {
+        const keep = piece.text.length > 0 || piece.text.includes('\n') || index === flow.length - 1;
+        if (!keep) return;
+        flush();
+        nodes.push(
+          <textarea
+            key={piece.id}
+            ref={(node) => { flowFields.current[piece.id] = node; }}
+            value={piece.text}
+            maxLength={MAX}
+            rows={1}
+            onPaste={pasteMedia}
+            onChange={(event) => {
+              const value = event.target.value.slice(0, MAX);
+              flowCaret.current = { id: piece.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
+              setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
+              event.target.style.height = 'auto';
+              event.target.style.height = `${Math.min(event.target.scrollHeight, 180)}px`;
+            }}
+            onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+            placeholder={!hasText && !hasMedia && index === flow.findIndex((item) => item.type === 'text') ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : ''}
+            className="w-full resize-none bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
+          />,
+        );
+        return;
+      }
+      if (piece.type === 'gif' || piece.type === 'sticker') {
+        pack.push(piece);
+        return;
+      }
+      flush();
+      nodes.push(flowChip(piece));
+    });
+    flush();
+    return nodes;
+  }
 
   return (
     <>
@@ -664,42 +804,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               </ExpandProvider>
             ) : (
               <>
-                {(
+                {recording ? <RecordingBar onDiscard={discardRecording} /> : (
                   <div className={isRecognition ? 'relative rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
-                    {flow.map((piece) => {
-                      if (piece.type === 'text') {
-                        const first = flow.find((item) => item.type === 'text')?.id === piece.id;
-                        const blank = !flow.some((item) => item.type === 'text' && item.text.trim());
-                        return (
-                          <textarea
-                            key={piece.id}
-                            value={piece.text}
-                            maxLength={MAX}
-                            rows={1}
-                            onPaste={pasteMedia}
-                            onChange={(event) => {
-                              const value = event.target.value.slice(0, MAX);
-                              flowCaret.current = { id: piece.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
-                              setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
-                              event.target.style.height = 'auto';
-                              event.target.style.height = `${Math.min(event.target.scrollHeight, 180)}px`;
-                            }}
-                            onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
-                            placeholder={first && blank ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : ''}
-                            className="w-full resize-none bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
-                          />
-                        );
-                      }
-                      return (
-                        <div key={piece.id} className="relative my-2">
-                          {piece.type === 'audio' ? <WaveAudio url={piece.url} start={piece.start} duration={piece.duration} onRemove={() => removeFlow(piece.id)} /> : null}
-                          {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block max-h-[280px] w-full rounded-xl bg-black object-contain" /> : null}
-                          {piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? <img src={piece.url} alt="" className={piece.type === 'image' ? 'block max-h-56 w-full rounded-xl object-cover' : 'h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain'} /> : null}
-                          {piece.type === 'document' ? <span className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 pr-8 text-sm"><FileText className="h-4 w-4 text-primary" />{piece.name || 'Arquivo'}</span> : null}
-                          {piece.type === 'audio' ? null : <button type="button" aria-label="Remover" onClick={() => removeFlow(piece.id)} className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-white"><X className="h-3.5 w-3.5" /></button>}
-                        </div>
-                      );
-                    })}
+                    {flowNodes()}
                     {journal ? (
                       <div className="mt-2">
                         <JournalNewsCard title={journal.title} category={categoryLabel(journal.category)} excerpt={articleSummary(journal.content)} href={`/announcements/${journal.id}`} />
@@ -779,12 +886,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                       </button>
                       <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
                     </span>
-                  </div>
-                ) : null}
-
-                {isRecognition && recognizedName ? (
-                  <div className="mt-3">
-                    <RecognitionArtCard name={recognizedName} avatar={recognizedAvatar} />
                   </div>
                 ) : null}
 

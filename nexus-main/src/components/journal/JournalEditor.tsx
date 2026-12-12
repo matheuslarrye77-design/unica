@@ -126,23 +126,52 @@ function isJournalBlock(node: Node | null): node is HTMLElement {
 
 function ensureTextGaps(root: HTMLElement) {
   const blocks = [...root.querySelectorAll<HTMLElement>('[data-journal-image], [data-journal-file]')];
-  const hold = (node: Node | null, where: 'before' | 'after', span: HTMLElement) => {
-    if (!node || isJournalBlock(node)) {
-      const gap = document.createTextNode('\u200B');
-      if (where === 'before') span.before(gap);
-      else span.after(gap);
-      return;
-    }
-    if (node.nodeType === Node.TEXT_NODE && !(node.textContent ?? '').includes('\u200B') && !(node.textContent ?? '').replace(/\u200B/g, '').length) {
-      node.textContent = '\u200B';
-    }
-  };
-  if (!root.firstChild || isJournalBlock(root.firstChild)) {
-    root.prepend(document.createTextNode('\u200B'));
-  }
   blocks.forEach((span) => {
-    hold(span.previousSibling, 'before', span);
-    hold(span.nextSibling, 'after', span);
+    if (!span.nextSibling) span.after(document.createTextNode('\u200B'));
+  });
+}
+
+function settleBreaks(span: HTMLElement) {
+  let node = span.previousSibling;
+  while (node && (node.nodeName === 'BR' || (node.nodeType === Node.TEXT_NODE && !(node.textContent ?? '').replace(/\u200B/g, '').length))) {
+    const older = node.previousSibling;
+    node.remove();
+    node = older;
+  }
+  const raw = node?.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').replace(/\u200B/g, '') : '';
+  const hasText = Boolean(raw.length || (node instanceof HTMLElement && !isJournalBlock(node)));
+  if (hasText && !raw.endsWith('\n')) span.before(document.createElement('br'));
+  let next = span.nextSibling;
+  while (next?.nodeName === 'BR') {
+    const newer = next.nextSibling;
+    next.remove();
+    next = newer;
+  }
+}
+
+function focusBeside(span: HTMLElement, side: 'before' | 'after') {
+  const sibling = side === 'before' ? span.previousSibling : span.nextSibling;
+  if (sibling?.nodeType === Node.TEXT_NODE) {
+    const text = sibling.textContent ?? '';
+    placeCaret(sibling, side === 'before' ? text.length : 0);
+    return;
+  }
+  const created = document.createTextNode(side === 'before' ? '\n' : '\u200B');
+  if (side === 'before') span.before(created);
+  else span.after(created);
+  placeCaret(created, side === 'before' ? 1 : 0);
+}
+
+function armEdges(span: HTMLElement) {
+  span.addEventListener('mousedown', (event) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest('button, video, audio, a')) return;
+    const rect = span.getBoundingClientRect();
+    const before = event.clientY - rect.top < 16;
+    const after = rect.bottom - event.clientY < 16;
+    if (!before && !after) return;
+    event.preventDefault();
+    focusBeside(span, before ? 'before' : 'after');
   });
 }
 
@@ -398,16 +427,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       ensureTextGaps(root);
       syncRef.current();
     });
-    span.addEventListener('mousedown', (event) => {
-      if (event.target === remove) return;
-      event.preventDefault();
-      const next = document.createRange();
-      next.selectNode(span);
-      const current = window.getSelection();
-      current?.removeAllRanges();
-      current?.addRange(next);
-      savedRange.current = next.cloneRange();
-    });
+    armEdges(span);
     return remove;
   }
 
@@ -420,7 +440,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     if (typeof piece.start === 'number') span.dataset.fileStart = String(piece.start);
     if (typeof piece.duration === 'number') span.dataset.fileDuration = String(piece.duration);
     span.contentEditable = 'false';
-    span.className = 'group relative my-2 block';
+    span.className = 'group relative block w-full';
     span.draggable = false;
     return span;
   }
@@ -443,7 +463,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         video.src = piece.url;
         video.controls = true;
         video.playsInline = true;
-        video.className = 'block h-auto max-h-72 w-full rounded-xl bg-black object-contain';
+        video.className = 'block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain';
         span.append(video, remove);
       } else if (piece.kind === 'audio') {
         const audio = document.createElement('audio');
@@ -462,6 +482,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         span.append(link, remove);
       }
       range.insertNode(span);
+      settleBreaks(span);
       placeAfter(root, span);
     },
     insertImage(imageRef: string) {
@@ -478,13 +499,13 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       span.dataset.journalImage = imageRef;
       span.dataset.pieceId = generateId();
       span.contentEditable = 'false';
-      span.className = 'group relative my-2 block';
+      span.className = 'group relative block w-full';
       span.draggable = false;
       const image = document.createElement('img');
       image.src = resolveJournalAsset(imageRef);
       image.alt = '';
       image.draggable = false;
-      image.className = 'max-h-72 w-full rounded-xl bg-[#F8F4FB] object-contain';
+      image.className = 'block h-auto w-full rounded-xl';
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.tabIndex = -1;
@@ -499,18 +520,10 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         ensureTextGaps(root);
         syncRef.current();
       });
-      span.addEventListener('mousedown', (event) => {
-        if (event.target === remove) return;
-        event.preventDefault();
-        const next = document.createRange();
-        next.selectNode(span);
-        const current = window.getSelection();
-        current?.removeAllRanges();
-        current?.addRange(next);
-        savedRange.current = next.cloneRange();
-      });
+      armEdges(span);
       span.append(image, remove);
       range.insertNode(span);
+      settleBreaks(span);
       const after = span.nextSibling && span.nextSibling.nodeType === Node.TEXT_NODE ? span.nextSibling : document.createTextNode('\u200B');
       if (after.parentNode !== root) span.after(after);
       ensureTextGaps(root);
@@ -529,9 +542,12 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     if (localSerial.current === signature && root.childNodes.length > 0) return;
     root.replaceChildren();
     if (!pieces.length) root.append(document.createTextNode('\u200B'));
-    pieces.forEach((piece) => {
+    pieces.forEach((piece, index) => {
       if (piece.kind === 'text') {
-        root.append(document.createTextNode(piece.text.length ? piece.text : '\u200B'));
+        const visible = piece.text.replace(/\u200B/g, '');
+        const next = pieces[index + 1];
+        if (!visible && index === 0 && next && next.kind !== 'text') return;
+        root.append(document.createTextNode(visible.length ? piece.text : '\u200B'));
         return;
       }
       if (piece.kind === 'video' || piece.kind === 'audio' || piece.kind === 'document') {
@@ -542,7 +558,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
           video.src = piece.url;
           video.controls = true;
           video.playsInline = true;
-          video.className = 'block h-auto max-h-72 w-full rounded-xl bg-black object-contain';
+          video.className = 'block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain';
           span.append(video, remove);
         } else if (piece.kind === 'audio') {
           const audio = document.createElement('audio');
@@ -568,13 +584,13 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       span.dataset.journalImage = piece.ref;
       span.dataset.pieceId = piece.id;
       span.contentEditable = 'false';
-      span.className = 'group relative my-2 block';
+      span.className = 'group relative block w-full';
       span.draggable = false;
       const image = document.createElement('img');
       image.src = resolveJournalAsset(piece.ref);
       image.alt = '';
       image.draggable = false;
-      image.className = 'max-h-72 w-full rounded-xl bg-[#F8F4FB] object-contain';
+      image.className = 'block h-auto w-full rounded-xl';
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.tabIndex = -1;
@@ -589,15 +605,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         ensureTextGaps(root);
         syncRef.current();
       });
-      span.addEventListener('mousedown', (event) => {
-        if (event.target === remove) return;
-        event.preventDefault();
-        const next = document.createRange();
-        next.selectNode(span);
-        const current = window.getSelection();
-        current?.removeAllRanges();
-        current?.addRange(next);
-      });
+      armEdges(span);
       span.append(image, remove);
       root.append(span);
     });
@@ -812,11 +820,15 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   }
 
   function attachDescriptionFile(file: File) {
-    if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(file.name)) {
+    const type = file.type.split(';')[0].toLowerCase();
+    const name = file.name.toLowerCase();
+    const audio = name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.m4a') || name.endsWith('.aac') || type.startsWith('audio/') || (name.endsWith('.ogg') && type !== 'video/ogg');
+    const video = !audio && (type.startsWith('video/') || /\.(mp4|m4v|mov|mkv|3gp|avi|mpeg|mpg)$/.test(name) || (name.endsWith('.webm') && !type.startsWith('audio/')));
+    if (video) {
       void addUpload(file, 'video');
       return;
     }
-    if (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac)$/i.test(file.name)) {
+    if (audio) {
       if (file.size > AUDIO_MAX) {
         toast.error('O áudio passa de 80 MB.');
         return;

@@ -1,8 +1,10 @@
 import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
-import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { WaveAudio } from './WaveAudio';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './CommentThread';
 import { ComposerExtras } from './ComposerExtras';
+import { EdgeCarets } from './EdgeCarets';
+import { RecordingBar } from './RecordingBar';
 import { actor } from '@/lib/session';
 import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
 
@@ -96,6 +98,7 @@ export const Comments: FC<{
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
+  const dropped = useRef(false);
   const onSlotRef = useRef(onSlot);
   onSlotRef.current = onSlot;
   const [blocks, setBlocks] = useState<Piece[]>(blocksRef.current);
@@ -243,6 +246,33 @@ export const Comments: FC<{
     if (host) focusText(host.id, host.type === 'text' ? host.text.length : 0);
   }
 
+  function shiftText(id: string, before: boolean, extra: string) {
+    const next = blocksRef.current.map((item) => ({ ...item }));
+    const index = next.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    const textId = pieceId('texto');
+    let focus = textId;
+    let offset = extra.length;
+    if (before) {
+      const previous = next[index - 1];
+      if (previous?.type === 'text') {
+        previous.text += extra;
+        focus = previous.id;
+        offset = previous.text.length;
+      } else next.splice(index, 0, textPiece(textId, extra));
+    } else {
+      const following = next[index + 1];
+      if (following?.type === 'text') {
+        following.text = extra + following.text;
+        focus = following.id;
+        offset = extra.length;
+      } else next.splice(index + 1, 0, textPiece(textId, extra));
+    }
+    place.current = { id: focus, offset };
+    commit(next);
+    focusText(focus, offset);
+  }
+
   async function toggleRecord() {
     if (recorder.current && recorder.current.state === 'recording') {
       recorder.current.stop();
@@ -262,12 +292,15 @@ export const Comments: FC<{
         live.current = null;
         setRecording(false);
         recorder.current = null;
+        const cancel = dropped.current;
+        dropped.current = false;
         const blob = new Blob(chunks.current, { type: media.mimeType || 'audio/webm' });
-        if (blob.size < 1) return;
+        if (cancel || blob.size < 1) return;
         onAudioFile?.(new File([blob], 'gravacao.webm', { type: blob.type || 'audio/webm' }));
       };
       recorder.current = media;
-      media.start();
+      dropped.current = false;
+      media.start(200);
       setRecording(true);
     } catch {
       stream?.getTracks().forEach((track) => track.stop());
@@ -277,13 +310,23 @@ export const Comments: FC<{
   }
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>, index: number) {
-    mark(event.currentTarget);
-    if (event.key === 'Enter' && !event.shiftKey) {
+    const field = event.currentTarget;
+    mark(field);
+    if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
-      send();
+      const start = field.selectionStart ?? field.value.length;
+      const end = field.selectionEnd ?? start;
+      const value = `${field.value.slice(0, start)}\n${field.value.slice(end)}`;
+      write(field.dataset.block ?? '', value);
+      const caret = start + 1;
+      place.current = { id: field.dataset.block ?? place.current.id, offset: caret };
+      requestAnimationFrame(() => {
+        field.style.height = 'auto';
+        field.style.height = `${field.scrollHeight}px`;
+        field.setSelectionRange(caret, caret);
+      });
       return;
     }
-    const field = event.currentTarget;
     const atStart = field.selectionStart === 0 && field.selectionEnd === 0;
     const atEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
     if ((event.key === 'Backspace' || event.key === 'Delete') && atStart) {
@@ -333,7 +376,7 @@ export const Comments: FC<{
         onKeyUp={(event) => mark(event.currentTarget)}
         onPaste={onPaste}
         onKeyDown={(event) => onKey(event, index)}
-        placeholder={empty && index === blocks.findIndex((item) => item.type === 'text') ? 'Escreva um comentário…' : ''}
+        placeholder={empty && !blocks.some((item) => item.type !== 'text') && index === blocks.findIndex((item) => item.type === 'text') ? 'Escreva um comentário…' : ''}
         className={alone
           ? 'max-h-28 min-h-[38px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'
           : 'max-h-28 min-h-[32px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'}
@@ -341,20 +384,80 @@ export const Comments: FC<{
     );
   }
 
+  function onRimKey(event: KeyboardEvent<HTMLTextAreaElement>, id: string, before: boolean) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      shiftText(id, before, '\n');
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      shiftText(id, before, event.key);
+    }
+  }
+
   function mediaPiece(piece: Exclude<Piece, { type: 'text' }>) {
+    const sticker = piece.type === 'gif' || piece.type === 'sticker';
     const wide = piece.type === 'image' || piece.type === 'video' || piece.type === 'audio';
     return (
-      <div key={piece.id} className={wide ? 'relative w-full' : 'relative w-fit max-w-full'}>
+      <div key={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : wide ? 'relative w-full' : 'relative w-full max-w-full'}>
+        <EdgeCarets onKey={(event, before) => onRimKey(event, piece.id, before)} onPaste={(event, before) => {
+          const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
+          if (!text) return;
+          event.preventDefault();
+          shiftText(piece.id, before, text);
+        }} />
         {piece.type === 'audio' ? <WaveAudio url={piece.url} onRemove={() => remove(piece.id)} /> : null}
-        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block max-h-[280px] min-h-[140px] w-full rounded-xl bg-black object-contain" /> : null}
-        {piece.type === 'image' ? <img src={piece.url} alt="" className="block h-auto max-h-[280px] w-full rounded-xl object-contain" /> : null}
-        {piece.type === 'gif' || piece.type === 'sticker' ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
+        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
+        {piece.type === 'image' ? <img src={piece.url} alt="" className="block h-auto w-full rounded-xl" /> : null}
+        {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
         {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs text-[#4a4560]"><FileText className="h-3.5 w-3.5" />{piece.name || 'Arquivo'}</span> : null}
         {piece.type === 'audio' ? null : (
-          <button type="button" aria-label="Remover anexo" className="absolute right-2 top-2 rounded-full bg-card p-0.5" onClick={() => remove(piece.id)}><X className="h-3 w-3" /></button>
+          <button type="button" aria-label="Remover anexo" className="absolute right-2 top-2 z-20 rounded-full bg-card p-0.5" onClick={() => remove(piece.id)}><X className="h-3 w-3" /></button>
         )}
       </div>
     );
+  }
+
+  function discardRecording() {
+    dropped.current = true;
+    if (recorder.current && recorder.current.state === 'recording') recorder.current.stop();
+    else setRecording(false);
+  }
+
+  function showText(piece: Extract<Piece, { type: 'text' }>, index: number) {
+    return piece.text.length > 0 || piece.text.includes('\n') || index === blocks.length - 1;
+  }
+
+  function composerNodes() {
+    const nodes: ReactNode[] = [];
+    let pack: Array<Exclude<Piece, { type: 'text' }>> = [];
+    const flush = () => {
+      if (!pack.length) return;
+      const items = pack;
+      pack = [];
+      nodes.push(
+        <div key={items.map((item) => item.id).join('-')} className="flex w-full flex-wrap items-end gap-2">
+          {items.map((item) => mediaPiece(item))}
+        </div>,
+      );
+    };
+    blocks.forEach((piece, index) => {
+      if (piece.type === 'text') {
+        if (!showText(piece, index)) return;
+        flush();
+        nodes.push(textField(piece, index, false));
+        return;
+      }
+      if (piece.type === 'gif' || piece.type === 'sticker') {
+        pack.push(piece);
+        return;
+      }
+      flush();
+      nodes.push(mediaPiece(piece));
+    });
+    flush();
+    return nodes;
   }
 
   const tools = (
@@ -384,6 +487,12 @@ export const Comments: FC<{
         {reply ? <ReplyChip name={reply.name} onCancel={cancelReply} /> : null}
         <label className="sr-only" htmlFor={inputId}>Comentário</label>
         <input type="file" multiple className="hidden" id={`${inputId}-arquivo`} accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.slice(0, 8).forEach((file) => onFile?.(file)); }} />
+        {recording ? (
+          <div className="flex flex-col gap-2">
+            <RecordingBar onDiscard={discardRecording} />
+            <div className="flex items-center justify-end gap-1">{sendButtons}</div>
+          </div>
+        ) : (
         <div className={`bg-[#f6f5fa] transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)] ${simple ? 'flex items-center gap-1 rounded-full border-[1.5px] border-transparent py-[5px] pr-1.5 pl-1.5' : 'rounded-[22px] border-[1.5px] border-transparent px-2 py-2'}`}>
           {simple ? (
             <>
@@ -395,7 +504,7 @@ export const Comments: FC<{
           ) : (
             <>
               <div className="flex flex-col gap-1.5 px-1">
-                {blocks.map((piece, index) => (piece.type === 'text' ? textField(piece, index, false) : mediaPiece(piece)))}
+                {composerNodes()}
               </div>
               <div className="mt-1 flex items-center gap-1">
                 {tools}
@@ -405,6 +514,7 @@ export const Comments: FC<{
             </>
           )}
         </div>
+        )}
         <ComposerExtras hideTrigger panel={panel} onPanel={setPanel} onEmoji={insertEmoji} onSticker={(url) => addMedia({ kind: 'sticker', url })} onGif={(url) => addMedia({ kind: 'gif', url })} />
       </form>
     </div>

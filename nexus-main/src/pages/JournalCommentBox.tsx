@@ -3,10 +3,12 @@ import { AudioTrim } from '@/components/social/AudioTrim';
 import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { type JournalCommentBlock, type JournalCommentMedia } from '@/data/journal';
-import { uploadMedia } from '@/lib/feed';
+import { EdgeCarets } from '@/components/social/EdgeCarets';
+import { RecordingBar } from '@/components/social/RecordingBar';
+import { classifyFile, uploadMedia } from '@/lib/feed';
 import { generateId } from '@/lib/utils';
 import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useRef, useState, type FC, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 type Piece =
@@ -50,6 +52,8 @@ export const JournalCommentBox: FC<{
   const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const caret = useRef({ id: '', start: 0, end: 0 });
+  const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const dropped = useRef(false);
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -148,16 +152,61 @@ export const JournalCommentBox: FC<{
     }
   }
 
+  function focusPiece(id: string, offset: number) {
+    requestAnimationFrame(() => {
+      const node = fields.current[id];
+      if (!node) return;
+      node.focus();
+      const end = Math.min(offset, node.value.length);
+      node.setSelectionRange(end, end);
+      node.style.height = 'auto';
+      node.style.height = `${Math.min(node.scrollHeight, 160)}px`;
+    });
+  }
+
+  function shiftText(id: string, before: boolean, extra: string) {
+    setPieces((current) => {
+      const next = current.map((item) => ({ ...item }));
+      const index = next.findIndex((item) => item.id === id);
+      if (index < 0) return current;
+      const created = textPiece(extra);
+      let focus = created.id;
+      let offset = extra.length;
+      if (before) {
+        const previous = next[index - 1];
+        if (previous?.type === 'text') {
+          previous.text += extra;
+          focus = previous.id;
+          offset = previous.text.length;
+        } else next.splice(index, 0, created);
+      } else {
+        const following = next[index + 1];
+        if (following?.type === 'text') {
+          following.text = extra + following.text;
+          focus = following.id;
+          offset = extra.length;
+        } else next.splice(index + 1, 0, created);
+      }
+      caret.current = { id: focus, start: offset, end: offset };
+      focusPiece(focus, offset);
+      return next;
+    });
+  }
+
+  function onRimKey(event: KeyboardEvent<HTMLTextAreaElement>, id: string, before: boolean) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      shiftText(id, before, '\n');
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      shiftText(id, before, event.key);
+    }
+  }
+
   async function addFile(file: File) {
-    const kind: JournalCommentMedia['kind'] = file.type === 'image/gif' || /\.gif$/i.test(file.name)
-      ? 'gif'
-      : file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)
-        ? 'image'
-        : file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac)$/i.test(file.name)
-          ? 'audio'
-          : file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(file.name)
-            ? 'video'
-            : 'document';
+    const kind = classifyFile(file);
     if (kind === 'audio') {
       if (file.size > 80 * 1024 * 1024) {
         toast.error('O áudio passa de 80 MB.');
@@ -192,12 +241,15 @@ export const JournalCommentBox: FC<{
         live.current = null;
         setRecording(false);
         recorder.current = null;
+        const cancel = dropped.current;
+        dropped.current = false;
         const blob = new Blob(chunks.current, { type: rec.mimeType || 'audio/webm' });
-        if (blob.size < 1) return;
+        if (cancel || blob.size < 1) return;
         void addFile(new File([blob], 'gravacao.webm', { type: blob.type || 'audio/webm' }));
       };
       recorder.current = rec;
-      rec.start();
+      dropped.current = false;
+      rec.start(200);
       setRecording(true);
     } catch {
       stream?.getTracks().forEach((track) => track.stop());
@@ -230,6 +282,7 @@ export const JournalCommentBox: FC<{
     return (
       <textarea
         key={piece.id}
+        ref={(node) => { fields.current[piece.id] = node; }}
         value={piece.text}
         rows={1}
         placeholder={showPlaceholder ? placeholder : ''}
@@ -246,6 +299,54 @@ export const JournalCommentBox: FC<{
     );
   }
 
+  function chip(piece: Exclude<Piece, { type: 'text' }>) {
+    const sticker = piece.type === 'gif' || piece.type === 'sticker';
+    return (
+      <div key={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
+        <EdgeCarets onKey={(event, before) => onRimKey(event, piece.id, before)} onPaste={(event, before) => {
+          const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
+          if (!text) return;
+          event.preventDefault();
+          shiftText(piece.id, before, text);
+        }} />
+        {piece.type === 'audio' ? <WaveAudio url={piece.url} onRemove={() => drop(piece.id)} /> : null}
+        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
+        {piece.type === 'image' ? <img src={piece.url} alt="" className="block h-auto w-full rounded-xl" /> : null}
+        {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
+        {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs"><FileText className="h-3.5 w-3.5" />{piece.name || 'Arquivo'}</span> : null}
+        {piece.type === 'audio' ? null : <button type="button" aria-label="Remover arquivo" className="absolute right-1 top-1 z-20 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e]" onClick={() => drop(piece.id)}><X className="h-3 w-3" /></button>}
+      </div>
+    );
+  }
+
+  function composerNodes() {
+    const nodes: ReactNode[] = [];
+    let pack: Array<Exclude<Piece, { type: 'text' }>> = [];
+    const flush = () => {
+      if (!pack.length) return;
+      const items = pack;
+      pack = [];
+      nodes.push(<div key={items.map((item) => item.id).join('-')} className="flex w-full flex-wrap items-end gap-2">{items.map((item) => chip(item))}</div>);
+    };
+    pieces.forEach((piece, index) => {
+      if (piece.type === 'text') {
+        const keep = piece.text.length > 0 || piece.text.includes('\n') || index === pieces.length - 1;
+        if (!keep) return;
+        flush();
+        nodes.push(field(piece, true));
+        return;
+      }
+      if (piece.type === 'gif' || piece.type === 'sticker') {
+        pack.push(piece);
+        return;
+      }
+      flush();
+      nodes.push(chip(piece));
+    });
+    flush();
+    return nodes;
+  }
+
   return (
     <div ref={boxRef} className="mt-2" data-reply-box>
       <input ref={fileRef} type="file" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => {
@@ -255,21 +356,16 @@ export const JournalCommentBox: FC<{
         picked.filter((file) => !photos.includes(file)).forEach((file) => void addFile(file));
         if (photos.length) setCrops((current) => [...current, ...photos]);
       }} />
-      <div className={`border-[1.5px] border-transparent bg-[#f6f5fa] py-[5px] pr-1.5 pl-1.5 transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)] ${stacked ? 'flex flex-col gap-2 rounded-[22px]' : 'flex items-center gap-1 rounded-full'}`}>
-        {stacked ? pieces.map((piece) => {
-          if (piece.type === 'text') return field(piece, true);
-          return (
-            <div key={piece.id} className="relative">
-              {piece.type === 'audio' ? <WaveAudio url={piece.url} onRemove={() => drop(piece.id)} /> : null}
-              {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block max-h-[280px] min-h-[140px] w-full rounded-xl bg-black object-contain" /> : null}
-              {piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? (
-                <img src={piece.url} alt="" className={piece.type === 'image' ? 'block h-auto max-h-[280px] w-full rounded-xl object-contain' : 'h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain'} />
-              ) : null}
-              {piece.type === 'document' ? <span className="inline-flex items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs"><FileText className="h-3.5 w-3.5" />{piece.name || 'Arquivo'}</span> : null}
-              {piece.type === 'audio' ? null : <button type="button" aria-label="Remover arquivo" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e]" onClick={() => drop(piece.id)}><X className="h-3 w-3" /></button>}
-            </div>
-          );
-        }) : null}
+      {recording ? (
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <RecordingBar onDiscard={() => { dropped.current = true; if (recorder.current && recorder.current.state === 'recording') recorder.current.stop(); else setRecording(false); }} />
+          </div>
+          <button type="button" aria-label="Parar gravação" aria-pressed onClick={() => void toggleRecord()} className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#e5484d] text-white"><Mic className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+        </div>
+      ) : null}
+      <div className={`${recording ? 'hidden' : ''} border-[1.5px] border-transparent bg-[#f6f5fa] py-[5px] pr-1.5 pl-1.5 transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)] ${stacked ? 'flex flex-col gap-2 rounded-[22px]' : 'flex items-center gap-1 rounded-full'}`}>
+        {stacked ? composerNodes() : null}
         <div className={`flex items-center gap-1 ${stacked ? '' : 'min-w-0 flex-1'}`}>
           <div className="flex shrink-0 items-center gap-0.5">{tools}</div>
           {stacked ? null : <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />}
