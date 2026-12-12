@@ -43,6 +43,8 @@ function fileMime(file: File) {
   if (name.endsWith('.m4a') || name.endsWith('.aac')) return 'audio/mp4';
   if (type.startsWith('audio/')) return type;
   if (name.endsWith('.ogg') && type !== 'video/ogg') return 'audio/ogg';
+  if (name.endsWith('.wmv') || name.endsWith('.asf') || type === 'video/x-ms-wmv' || type === 'video/x-ms-asf') return 'video/x-ms-wmv';
+  if (type === 'application/mp4') return 'video/mp4';
   if (type && type !== 'application/octet-stream') return type;
   if (name.endsWith('.mp4') || name.endsWith('.m4v')) return 'video/mp4';
   if (name.endsWith('.mov')) return 'video/quicktime';

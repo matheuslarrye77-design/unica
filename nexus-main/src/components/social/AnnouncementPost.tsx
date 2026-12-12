@@ -7,6 +7,7 @@ import { ZoomImage } from './PhotoGallery';
 import { ReadMore } from './ReadMore';
 import { articleSummary, getJournalArticles, type JournalCategory } from '@/data/journal';
 import type { SocialPost } from './types';
+import { shownBesideMedia } from './composerBreak';
 
 function asCategory(value?: string | null): JournalCategory | undefined {
   if (value === 'processos' || value === 'urgente' || value === 'social' || value === 'treinamentos') return value;
@@ -50,7 +51,16 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
     return (
       <div className="mt-3">
         {sequence.map((block, index) => {
-          if (block.type === 'text') return block.text.trim() ? <p key={`texto-${index}`} className="mb-3 whitespace-pre-wrap text-[15px] leading-6 text-[#3C3148]">{block.text}</p> : null;
+          if (block.type === 'text') {
+            const next = sequence[index + 1];
+            const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+            if (!shown.trim()) {
+              const blanks = shown.match(/\n/g)?.length ?? 0;
+              if (!block.text.includes('\n')) return null;
+              return <span key={`quebra-${index}`} className="block w-full" style={{ height: blanks * 22 }} />;
+            }
+            return <p key={`texto-${index}`} className="mb-3 whitespace-pre-wrap text-[15px] leading-6 text-[#3C3148]">{shown}</p>;
+          }
           if (block.type === 'image' && block.display) {
             return (
               <span key={`${block.url}-${index}`} className="mb-3 inline-grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F5F1FF]">

@@ -3,6 +3,7 @@ import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { AudioTrim } from '@/components/social/AudioTrim';
 import { EdgeCarets } from '@/components/social/EdgeCarets';
 import { RecordingBar } from '@/components/social/RecordingBar';
+import { breakHeight, fitComposerField, onlyNewlines, revealPiece } from '@/components/social/composerBreak';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalNewsCard } from '@/components/social/JournalNewsCard';
 import { PollDraftDialog, type PollDraft } from '@/components/social/PollDraftDialog';
@@ -82,7 +83,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const [stickers, setStickers] = useState<Piece[]>([]);
   const [gifs, setGifs] = useState<Piece[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [audioQueue, setAudioQueue] = useState<File[]>([]);
+  const audioFile = audioQueue[0] ?? null;
   const [pollOpen, setPollOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollMultiple, setPollMultiple] = useState(false);
@@ -118,7 +120,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     setPollTried(false);
     setOptions(['', '']);
     setAttachments([]);
-    setAudioFile(null);
+    setAudioQueue([]);
     setStickers([]);
     setGifs([]);
     setProgress(null);
@@ -204,6 +206,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       copy.splice(place.index, 1, { ...row, text: before }, piece, next);
       return copy;
     });
+    if (piece.type !== 'text') revealPiece(piece.id);
   }
 
   function removeFlow(id: string) {
@@ -254,7 +257,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       return;
     }
     void setter;
-    placeFlow({ id: `${display ?? 'foto'}-${Date.now()}`, type: display === 'gif' ? 'gif' : display === 'sticker' ? 'sticker' : 'image', url });
+    placeFlow({ id: `${display ?? 'foto'}-${Date.now()}-${Math.random().toString(16).slice(2)}`, type: display === 'gif' ? 'gif' : display === 'sticker' ? 'sticker' : 'image', url });
   }
 
   async function uploadAttachment(file: File, type: 'video' | 'document' | 'audio', clip?: { start: number; duration: number }) {
@@ -270,7 +273,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         toast.error('É possível enviar até 10 arquivos.');
         return;
       }
-      placeFlow({ id: `${type}-${Date.now()}`, type, url: uploaded.url, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), start: clip?.start, duration: clip?.duration });
+      placeFlow({ id: `${type}-${Date.now()}-${Math.random().toString(16).slice(2)}`, type, url: uploaded.url, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), start: clip?.start, duration: clip?.duration });
     } catch {
       toast.error('Não foi possível enviar o arquivo.');
     } finally {
@@ -304,7 +307,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           toast.error('O áudio passa de 80 MB.');
           continue;
         }
-        setAudioFile(file);
+        setAudioQueue((current) => [...current, file].slice(0, 8));
         continue;
       }
       await uploadAttachment(file, kind === 'video' ? 'video' : 'document');
@@ -361,7 +364,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         dropped.current = false;
         const blob = new Blob(chunks.current, { type: media.mimeType || 'audio/webm' });
         if (cancel || blob.size < 1) return;
-        setAudioFile(new File([blob], 'gravacao.webm', { type: blob.type || 'audio/webm' }));
+        setAudioQueue((current) => [...current, new File([blob], 'gravacao.webm', { type: blob.type || 'audio/webm' })]);
       };
       recorder.current = media;
       dropped.current = false;
@@ -662,7 +665,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   function flowChip(piece: Exclude<FlowPiece, { type: 'text' }>) {
     const sticker = piece.type === 'gif' || piece.type === 'sticker';
     return (
-      <div key={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
+      <div key={piece.id} data-piece={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
         <EdgeCarets onKey={(event, before) => onFlowRim(event, piece.id, before)} onPaste={(event, before) => {
           const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
           if (!text) return;
@@ -696,13 +699,38 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     };
     flow.forEach((piece, index) => {
       if (piece.type === 'text') {
-        const keep = piece.text.length > 0 || piece.text.includes('\n') || index === flow.length - 1;
+        if (onlyNewlines(piece.text)) {
+          flush();
+          const last = index === flow.length - 1;
+          nodes.push(
+            <div key={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
+              <textarea
+                ref={(node) => { flowFields.current[piece.id] = node; }}
+                value={piece.text}
+                maxLength={MAX}
+                rows={1}
+                onPaste={pasteMedia}
+                onChange={(event) => {
+                  const value = event.target.value.slice(0, MAX);
+                  flowCaret.current = { id: piece.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
+                  setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
+                }}
+                onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+                className="absolute inset-0 h-full w-full resize-none bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
+              />
+            </div>,
+          );
+          return;
+        }
+        const keep = piece.text.length > 0 || index === flow.length - 1;
         if (!keep) return;
         flush();
+        const next = flow[index + 1];
+        const beforeMedia = Boolean(next && next.type !== 'text');
         nodes.push(
           <textarea
             key={piece.id}
-            ref={(node) => { flowFields.current[piece.id] = node; }}
+            ref={(node) => { flowFields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 180); }}
             value={piece.text}
             maxLength={MAX}
             rows={1}
@@ -711,8 +739,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               const value = event.target.value.slice(0, MAX);
               flowCaret.current = { id: piece.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
               setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
-              event.target.style.height = 'auto';
-              event.target.style.height = `${Math.min(event.target.scrollHeight, 180)}px`;
+              fitComposerField(event.target, beforeMedia, 180);
             }}
             onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
             placeholder={!hasText && !hasMedia && index === flow.findIndex((item) => item.type === 'text') ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : ''}
@@ -804,7 +831,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               </ExpandProvider>
             ) : (
               <>
-                {recording ? <RecordingBar onDiscard={discardRecording} /> : (
+                {recording ? <RecordingBar onDiscard={discardRecording} onStop={() => void toggleRecord()} /> : (
                   <div className={isRecognition ? 'relative rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
                     {flowNodes()}
                     {journal ? (
@@ -940,7 +967,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       </DialogContent>
     </Dialog>
     <PollDraftDialog draft={pollDraft} tried={pollTried} onChange={setPollDraft} onClose={() => setPollDraft(null)} onSubmit={savePoll} />
-    {audioFile ? <AudioTrim file={audioFile} onCancel={() => setAudioFile(null)} onConfirm={(clipFile, clip) => { setAudioFile(null); void uploadAttachment(clipFile, 'audio', clip); }} /> : null}
+    {audioFile ? <AudioTrim file={audioFile} onCancel={() => setAudioQueue((current) => current.slice(1))} onConfirm={(clipFile, clip) => { setAudioQueue((current) => current.slice(1)); void uploadAttachment(clipFile, 'audio', clip); }} /> : null}
     {imageQueue[0] ? (
       <ImageCrop
         file={imageQueue[0]}

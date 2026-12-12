@@ -325,8 +325,8 @@ function cleanCommentBlocks(value: unknown) {
     const type = String(row.type ?? '');
     if (type === 'text') {
       const text = String(row.text ?? '').slice(0, 2000);
-      if (!text.trim()) continue;
-      blocks.push({ type: 'text', text });
+      if (text.trim()) blocks.push({ type: 'text', text });
+      else if (text.includes('\n')) blocks.push({ type: 'text', text: '\n'.repeat(Math.min(text.split('\n').length - 1, 8)) });
       continue;
     }
     const media = cleanMedia({ kind: type, url: row.url, name: row.name });

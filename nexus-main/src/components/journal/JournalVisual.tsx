@@ -1,3 +1,4 @@
+import { shownBesideMedia } from '@/components/social/composerBreak';
 import { ZoomImage } from '@/components/social/PhotoGallery';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { articleCover, categoryLabel, parseJournalPieces, resolveJournalAsset, type JournalArticle, type JournalCategory, type JournalMedia } from '@/data/journal';
@@ -62,7 +63,7 @@ export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; clas
   const pieces = parseJournalPieces(content);
   return (
     <div className={className}>
-      {pieces.map((piece) => {
+      {pieces.map((piece, index) => {
         if (piece.kind === 'image') {
           return <ZoomImage key={piece.id} src={resolveJournalAsset(piece.ref)} className="my-3 w-full rounded-2xl object-cover" />;
         }
@@ -83,7 +84,10 @@ export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; clas
           );
         }
         if (piece.kind !== 'text' || !piece.text) return null;
-        return <p key={piece.id} className="whitespace-pre-wrap">{piece.text}</p>;
+        const next = pieces[index + 1];
+        const shown = shownBesideMedia(piece.text, Boolean(next && next.kind !== 'text'));
+        if (!shown) return null;
+        return <p key={piece.id} className="whitespace-pre-wrap">{shown}</p>;
       })}
     </div>
   );

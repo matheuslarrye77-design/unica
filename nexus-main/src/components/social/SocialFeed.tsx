@@ -32,8 +32,8 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const [feedError, setFeedError] = useState(false);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [sharePost, setSharePost] = useState<SocialPost | null>(null);
-  const [commentCrop, setCommentCrop] = useState<{ postId: string; file: File } | null>(null);
-  const [commentAudio, setCommentAudio] = useState<{ postId: string; file: File } | null>(null);
+  const [commentCrops, setCommentCrops] = useState<{ id: string; postId: string; file: File }[]>([]);
+  const [commentAudios, setCommentAudios] = useState<{ id: string; postId: string; file: File }[]>([]);
   const feedTicket = useRef(0);
   const feedWarned = useRef(false);
   const newsId = mode === 'mural' ? params.get('noticia') : null;
@@ -44,8 +44,9 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
 
   function stageCommentFile(postId: string, file: File, forced?: CommentMedia['kind']) {
     const kind: CommentMedia['kind'] = forced ?? classifyFile(file);
+    const queued = { id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, postId, file };
     if (kind === 'image') {
-      setCommentCrop({ postId, file });
+      setCommentCrops((current) => [...current, queued].slice(0, 8));
       return;
     }
     if (kind === 'audio') {
@@ -53,7 +54,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
         toast.error('O áudio passa de 80 MB.');
         return;
       }
-      setCommentAudio({ postId, file });
+      setCommentAudios((current) => [...current, queued].slice(0, 8));
       return;
     }
     attachCommentFile(postId, file, kind);
@@ -68,7 +69,14 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   function retargetCommentFile(postId: string, from: string, to: string) {
     const slot = slots.current[postId];
     if (slot) slot.swap(from, to);
-    else waiting.current[postId] = (waiting.current[postId] ?? []).map((item) => (item.url === from ? { ...item, url: to } : item));
+    else {
+      let swapped = false;
+      waiting.current[postId] = (waiting.current[postId] ?? []).map((item) => {
+        if (swapped || item.url !== from) return item;
+        swapped = true;
+        return { ...item, url: to };
+      });
+    }
   }
 
   function forgetCommentFile(postId: string, url: string) {
@@ -314,25 +322,29 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
         onClose={() => setSharePost(null)}
         onShared={(id) => { void shareFeedPost(id).then((result) => replace(result.post)).catch(() => undefined); }}
       />
-      {commentCrop ? (
+      {commentCrops[0] ? (
         <ImageCrop
-          file={commentCrop.file}
+          key={commentCrops[0].id}
+          file={commentCrops[0].file}
           holdCrop
-          onCancel={() => setCommentCrop(null)}
+          onCancel={() => setCommentCrops((current) => current.slice(1))}
           onConfirm={(ready) => {
-            const current = commentCrop;
-            setCommentCrop(null);
+            const current = commentCrops[0];
+            if (!current) return;
+            setCommentCrops((list) => list.filter((item) => item.id !== current.id));
             attachCommentFile(current.postId, ready, 'image');
           }}
         />
       ) : null}
-      {commentAudio ? (
+      {commentAudios[0] ? (
         <AudioTrim
-          file={commentAudio.file}
-          onCancel={() => setCommentAudio(null)}
+          key={commentAudios[0].id}
+          file={commentAudios[0].file}
+          onCancel={() => setCommentAudios((current) => current.slice(1))}
           onConfirm={(ready) => {
-            const current = commentAudio;
-            setCommentAudio(null);
+            const current = commentAudios[0];
+            if (!current) return;
+            setCommentAudios((list) => list.filter((item) => item.id !== current.id));
             attachCommentFile(current.postId, ready, 'audio');
           }}
         />

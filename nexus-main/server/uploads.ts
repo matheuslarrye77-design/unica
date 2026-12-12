@@ -32,6 +32,8 @@ const LIMITS: Record<string, number> = {
   'video/avi': 200 * 1024 * 1024,
   'video/mpeg': 200 * 1024 * 1024,
   'video/ogg': 200 * 1024 * 1024,
+  'video/x-ms-wmv': 200 * 1024 * 1024,
+  'video/x-ms-asf': 200 * 1024 * 1024,
   'application/pdf': 40 * 1024 * 1024,
   'text/plain': 8 * 1024 * 1024,
   'application/msword': 40 * 1024 * 1024,
@@ -70,8 +72,14 @@ function readMeta(file: string): Meta | null {
   }
 }
 
+const ISO_BOX = new Set(['ftyp', 'moov', 'mdat', 'free', 'wide', 'skip', 'uuid', 'styp', 'sidx', 'pdin']);
+
 function looksLikeIso(buf: Buffer) {
-  return buf.subarray(0, Math.min(buf.length, 4096)).toString('latin1').includes('ftyp');
+  if (buf.length < 8) return false;
+  const head = buf.toString('ascii', 4, 8);
+  if (ISO_BOX.has(head)) return true;
+  const sample = buf.subarray(0, Math.min(buf.length, 256 * 1024)).toString('latin1');
+  return sample.includes('ftyp') || sample.includes('moov') || sample.includes('mdat');
 }
 
 function sniff(buf: Buffer, mime: string) {
@@ -86,6 +94,7 @@ function sniff(buf: Buffer, mime: string) {
   if (mime === 'video/x-msvideo' || mime === 'video/avi') return buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'AVI ';
   if (mime === 'video/ogg') return buf.toString('ascii', 0, 4) === 'OggS';
   if (mime === 'video/mpeg') return buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0x01;
+  if (mime === 'video/x-ms-wmv' || mime === 'video/x-ms-asf') return buf[0] === 0x30 && buf[1] === 0x26 && buf[2] === 0xb2 && buf[3] === 0x75;
   if (mime === 'audio/mpeg' || mime === 'audio/aac') return (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) || buf[0] === 0xff;
   if (mime === 'audio/wav' || mime === 'audio/wave' || mime === 'audio/x-wav') return buf.toString('ascii', 0, 4) === 'RIFF';
   if (mime === 'audio/ogg') return buf.toString('ascii', 0, 4) === 'OggS';
@@ -115,9 +124,9 @@ function readBody(req: IncomingMessage, max: number) {
 const DIRECT_CAP = 4 * 1024 * 1024;
 
 async function finishUpload(meta: Meta, dataFile: string, metaFile: string) {
-  const sample = Buffer.alloc(4096);
+  const sample = Buffer.alloc(256 * 1024);
   const fd = fs.openSync(dataFile, 'r');
-  const read = fs.readSync(fd, sample, 0, 4096, 0);
+  const read = fs.readSync(fd, sample, 0, sample.length, 0);
   fs.closeSync(fd);
   if (!sniff(sample.subarray(0, read), meta.mime)) {
     fs.rmSync(dataFile, { force: true });
@@ -184,11 +193,13 @@ function sendMedia(req: IncomingMessage, res: ServerResponse, mime: string, name
 
 function writeChunk(req: IncomingMessage, file: string, offset: number, max: number) {
   return new Promise<number>((resolve, reject) => {
+    const chunks: Buffer[] = [];
     let received = 0;
-    const out = fs.createWriteStream(file, { flags: offset === 0 ? 'w' : 'r+', start: offset });
+    let failed = false;
     const fail = (error: Error) => {
+      if (failed) return;
+      failed = true;
       req.destroy();
-      out.destroy();
       reject(error);
     };
     req.on('data', (chunk: Buffer) => {
@@ -197,12 +208,23 @@ function writeChunk(req: IncomingMessage, file: string, offset: number, max: num
         fail(new Error('size'));
         return;
       }
-      if (!out.write(chunk)) req.pause();
+      chunks.push(chunk);
     });
-    out.on('drain', () => req.resume());
-    req.on('end', () => out.end(() => resolve(received)));
+    req.on('end', () => {
+      if (failed) return;
+      const body = Buffer.concat(chunks);
+      let fd = 0;
+      try {
+        fd = fs.openSync(file, 'r+');
+        fs.writeSync(fd, body, 0, body.length, offset);
+        resolve(body.length);
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error('chunk'));
+      } finally {
+        if (fd) fs.closeSync(fd);
+      }
+    });
     req.on('error', fail);
-    out.on('error', fail);
   });
 }
 
@@ -231,7 +253,7 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
       send(res, 400, { error: 'file' });
       return;
     }
-    if (!bytes.length || bytes.length > DIRECT_CAP || !sniff(bytes.subarray(0, Math.min(bytes.length, 4096)), mime)) {
+    if (!bytes.length || bytes.length > DIRECT_CAP || !sniff(bytes, mime)) {
       send(res, 400, { error: 'file' });
       return;
     }

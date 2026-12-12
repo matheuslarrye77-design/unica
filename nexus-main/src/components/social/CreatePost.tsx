@@ -165,7 +165,6 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const audioRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const menuBtn = useRef<HTMLElement | null>(null);
-  const videoTickets = useRef(new Set<string>());
 
   function markSpot() {
     const rim = caretFocus.current;
@@ -316,11 +315,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       toast.error('O vídeo passa de 200 MB.');
       return;
     }
-    const ticket = `${file.name}:${file.size}:${file.lastModified}`;
-    if (videoTickets.current.has(ticket)) return;
-    videoTickets.current.add(ticket);
     const local = URL.createObjectURL(file);
-    const videoId = `video-${Date.now()}`;
+    const videoId = `video-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     insertPiece({ id: videoId, type: 'video', name: file.name, url: local });
     try {
       setProgress(0);
@@ -332,7 +328,6 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       setBlocks((current) => withoutPiece(current, videoId));
       toast.error('Não foi possível enviar o arquivo. Tente novamente.');
     } finally {
-      videoTickets.current.delete(ticket);
       setProgress(null);
     }
   }

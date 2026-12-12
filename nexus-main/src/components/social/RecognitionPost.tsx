@@ -7,6 +7,7 @@ import { ReadMore } from './ReadMore';
 import { personAvatar, RecognitionArtCard } from './RecognitionArtCard';
 import { firstNameOf, recognitionLine } from '@/lib/recognitionText';
 import type { SocialPost } from './types';
+import { shownBesideMedia } from './composerBreak';
 
 function groupedRecognition(sequence: SocialPost['blocks']) {
   const rows: ReactNode[] = [];
@@ -29,7 +30,14 @@ function groupedRecognition(sequence: SocialPost['blocks']) {
     }
     flush();
     if (block.type === 'text') {
-      if (block.text.trim()) rows.push(<p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-[15px] leading-6 text-[#514663]">{block.text}</p>);
+      const next = blocks[index + 1];
+      const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+      if (!shown.trim()) {
+        const blanks = shown.match(/\n/g)?.length ?? 0;
+        if (blanks) rows.push(<div key={`quebra-${index}`} style={{ height: blanks * 22 }} />);
+        return;
+      }
+      rows.push(<p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-[15px] leading-6 text-[#514663]">{shown}</p>);
       return;
     }
     if (block.type === 'image') rows.push(<ZoomImage key={`${block.url}-${index}`} src={block.url} className="mt-3 block h-auto w-full rounded-2xl" />);

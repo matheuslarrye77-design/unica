@@ -10,6 +10,7 @@ import { PodiumStage } from '@/components/recognition/PodiumStage';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { PageHero } from '@/components/social/LilacWash';
 import { WaveAudio } from '@/components/social/WaveAudio';
+import { shownBesideMedia } from '@/components/social/composerBreak';
 import type { PostBlock } from '@/components/social/types';
 import { FileText, Heart, Megaphone, Sparkles, Star, Target, Trophy } from 'lucide-react';
 import { useEffect, useRef, useState, type FC } from 'react';
@@ -282,7 +283,11 @@ export const KudosFeedPage: FC = () => {
                           </div>
                         </div>
                         {item.blocks?.some((block) => block.type !== 'text' && block.type !== 'poll') ? item.blocks.map((block, index) => {
-                          if (block.type === 'text') return block.text.trim() ? <p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-base leading-7 text-gray-800">{block.text}</p> : null;
+                          if (block.type === 'text') {
+                            const next = item.blocks?.[index + 1];
+                            const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+                            return shown.trim() ? <p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-base leading-7 text-gray-800">{shown}</p> : null;
+                          }
                           if (block.type === 'image') return <ZoomImage key={`${block.url}-${index}`} src={block.url} alt="" className={block.display ? 'mt-3 h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'mt-3 max-h-48 w-full rounded-xl object-cover'} />;
                           if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-64 w-full rounded-xl bg-black object-contain" />;
                           if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;

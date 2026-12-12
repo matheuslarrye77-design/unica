@@ -801,7 +801,8 @@ export function addJournalComment(id: string, author: string, text: string, repl
   (blocks ?? []).forEach((block) => {
     if (saved.length >= 24) return;
     if (block.type === 'text') {
-      if (block.text.trim()) saved.push(block);
+      const text = block.text.slice(0, 2000);
+      if (text.trim() || text.includes('\n')) saved.push({ type: 'text', text });
       return;
     }
     if (block.url && !block.url.startsWith('blob:')) saved.push(block);

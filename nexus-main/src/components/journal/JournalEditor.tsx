@@ -131,20 +131,39 @@ function ensureTextGaps(root: HTMLElement) {
   });
 }
 
+function blankNode(node: Node | null): boolean {
+  if (!node) return false;
+  if (node.nodeName === 'BR') return true;
+  if (node.nodeType === Node.TEXT_NODE) return !(node.textContent ?? '').replace(/\u200B/g, '').length;
+  if (node instanceof HTMLElement && (node.tagName === 'DIV' || node.tagName === 'P') && !node.dataset.journalImage && !node.dataset.journalFile) {
+    return [...node.childNodes].every((child) => blankNode(child));
+  }
+  return false;
+}
+
+function trimEdge(node: Node | null) {
+  if (!(node instanceof HTMLElement) || node.dataset.journalImage || node.dataset.journalFile || (node.tagName !== 'DIV' && node.tagName !== 'P')) return;
+  let last = node.lastChild;
+  while (blankNode(last)) {
+    const older = last?.previousSibling ?? null;
+    last?.remove();
+    last = older;
+  }
+}
+
 function settleBreaks(span: HTMLElement) {
+  trimEdge(span.previousSibling);
   let node = span.previousSibling;
-  while (node && (node.nodeName === 'BR' || (node.nodeType === Node.TEXT_NODE && !(node.textContent ?? '').replace(/\u200B/g, '').length))) {
-    const older = node.previousSibling;
-    node.remove();
+  while (blankNode(node)) {
+    const older = node?.previousSibling ?? null;
+    node?.remove();
     node = older;
   }
-  const raw = node?.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').replace(/\u200B/g, '') : '';
-  const hasText = Boolean(raw.length || (node instanceof HTMLElement && !isJournalBlock(node)));
-  if (hasText && !raw.endsWith('\n')) span.before(document.createElement('br'));
+  trimEdge(span.nextSibling);
   let next = span.nextSibling;
-  while (next?.nodeName === 'BR') {
-    const newer = next.nextSibling;
-    next.remove();
+  while (blankNode(next)) {
+    const newer = next?.nextSibling ?? null;
+    next?.remove();
     next = newer;
   }
 }
@@ -156,10 +175,10 @@ function focusBeside(span: HTMLElement, side: 'before' | 'after') {
     placeCaret(sibling, side === 'before' ? text.length : 0);
     return;
   }
-  const created = document.createTextNode(side === 'before' ? '\n' : '\u200B');
+  const created = document.createTextNode('\u200B');
   if (side === 'before') span.before(created);
   else span.after(created);
-  placeCaret(created, side === 'before' ? 1 : 0);
+  placeCaret(created, 1);
 }
 
 function armEdges(span: HTMLElement) {
@@ -190,6 +209,9 @@ function readEditor(root: HTMLElement): JournalPiece[] {
         return;
       }
       if (child instanceof HTMLBRElement) {
+        let following: Node | null = child.nextSibling;
+        while (following && following.nodeType === Node.TEXT_NODE && !(following.textContent ?? '').replace(/\u200B/g, '').length) following = following.nextSibling;
+        if (isJournalBlock(following)) return;
         addText('\n');
         return;
       }
@@ -484,6 +506,12 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       range.insertNode(span);
       settleBreaks(span);
       placeAfter(root, span);
+      const inserted = piece.id;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          editorRef.current?.querySelector(`[data-piece-id="${inserted}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        });
+      });
     },
     insertImage(imageRef: string) {
       const root = editorRef.current;
@@ -497,7 +525,8 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       range.deleteContents();
       const span = document.createElement('span');
       span.dataset.journalImage = imageRef;
-      span.dataset.pieceId = generateId();
+      const imageId = generateId();
+      span.dataset.pieceId = imageId;
       span.contentEditable = 'false';
       span.className = 'group relative block w-full';
       span.draggable = false;
@@ -532,6 +561,11 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       else placeCaretAtEnd(root);
       rememberCaret();
       syncFromDom();
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          editorRef.current?.querySelector(`[data-piece-id="${imageId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        });
+      });
     },
   }));
 
@@ -661,12 +695,14 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   }
 
   function onPaste(event: ClipboardEvent<HTMLDivElement>) {
-    const file = event.clipboardData.files[0];
+    const files = [...event.clipboardData.files];
     event.preventDefault();
     rememberCaret();
-    if (file) {
-      if (imageFile(file)) onImageFile(file);
-      else onAttachment?.(file);
+    if (files.length) {
+      files.forEach((file) => {
+        if (imageFile(file)) onImageFile(file);
+        else onAttachment?.(file);
+      });
       return;
     }
     const room = CONTENT_LIMIT - plainLength;
@@ -697,13 +733,15 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault();
-          const file = event.dataTransfer.files[0];
-          if (!file) return;
+          const files = [...event.dataTransfer.files];
+          if (!files.length) return;
           const point = document.caretRangeFromPoint(event.clientX, event.clientY);
           if (point && editorRef.current?.contains(point.startContainer)) savedRange.current = point;
           else rememberCaret();
-          if (imageFile(file)) onImageFile(file);
-          else onAttachment?.(file);
+          files.forEach((file) => {
+            if (imageFile(file)) onImageFile(file);
+            else onAttachment?.(file);
+          });
         }}
       />
       <p className="pointer-events-none absolute right-3.5 bottom-2 text-[11.5px] text-[#8a85a0]">{plainLength}/{CONTENT_LIMIT}</p>
@@ -736,10 +774,14 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   const [grown, setGrown] = useState<'title' | 'body' | null>(null);
   const allowGrow = useRef(false);
   const [preview, setPreview] = useState(false);
-  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [audioQueue, setAudioQueue] = useState<File[]>([]);
+  const audioFile = audioQueue[0] ?? null;
   const [coverFile, setCoverFile] = useState<File | null>(null);
-  const [inlineFile, setInlineFile] = useState<File | null>(null);
-  const [attachFile, setAttachFile] = useState<File | null>(null);
+  const [inlineQueue, setInlineQueue] = useState<File[]>([]);
+  const inlineFile = inlineQueue[0] ?? null;
+  const [attachQueue, setAttachQueue] = useState<File[]>([]);
+  const attachFile = attachQueue[0] ?? null;
+  const uploadChain = useRef(Promise.resolve());
   const [sending, setSending] = useState('');
   const dateLocked = categoryLocksDate(category);
   const coverUrl = resolveJournalAsset(cover);
@@ -772,9 +814,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     setLibrary(false);
     setLibraryQuery('');
     setLibraryPick(null);
-    setAudioFile(null);
+    setAudioQueue([]);
     setCoverFile(null);
-    setInlineFile(null);
+    setInlineQueue([]);
+    setAttachQueue([]);
     setCategoryOpen(false);
   }, [open, article, author]);
 
@@ -816,16 +859,20 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       toast.error('A imagem passa de 5 MB.');
       return;
     }
-    setInlineFile(file);
+    setInlineQueue((current) => [...current, file].slice(0, 8));
   }
 
   function attachDescriptionFile(file: File) {
+    uploadChain.current = uploadChain.current.then(() => runAttachment(file)).catch(() => undefined);
+  }
+
+  async function runAttachment(file: File) {
     const type = file.type.split(';')[0].toLowerCase();
     const name = file.name.toLowerCase();
     const audio = name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.m4a') || name.endsWith('.aac') || type.startsWith('audio/') || (name.endsWith('.ogg') && type !== 'video/ogg');
     const video = !audio && (type.startsWith('video/') || /\.(mp4|m4v|mov|mkv|3gp|avi|mpeg|mpg)$/.test(name) || (name.endsWith('.webm') && !type.startsWith('audio/')));
     if (video) {
-      void addUpload(file, 'video');
+      await addUpload(file, 'video');
       return;
     }
     if (audio) {
@@ -833,10 +880,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
         toast.error('O áudio passa de 80 MB.');
         return;
       }
-      setAudioFile(file);
+      setAudioQueue((current) => [...current, file].slice(0, 8));
       return;
     }
-    void addUpload(file, 'document');
+    await addUpload(file, 'document');
   }
 
   function onCoverFile(file?: File) {
@@ -862,7 +909,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   }
 
   async function confirmInline(file: File) {
-    setInlineFile(null);
+    setInlineQueue((current) => current.slice(1));
     const stored = await storedImage(file, saveJournalInline);
     if (!stored) return;
     fieldEditor.current?.insertImage(stored);
@@ -907,11 +954,11 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       toast.error('Use uma imagem JPG, PNG ou WEBP.');
       return;
     }
-    setAttachFile(file);
+    setAttachQueue((current) => [...current, file].slice(0, 8));
   }
 
   async function confirmAttach(file: File) {
-    setAttachFile(null);
+    setAttachQueue((current) => current.slice(1));
     const stored = await storedImage(file, saveJournalInline);
     if (!stored) return;
     fieldEditor.current?.insertImage(stored);
@@ -1152,10 +1199,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                 <Send className="h-[17px] w-[17px]" /> Publicar
               </button>
             </div>
-            <input ref={audioInput} type="file" accept="audio/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; if (file.size > AUDIO_MAX) { toast.error('O áudio passa de 80 MB.'); return; } setAudioFile(file); }} />
-            <input ref={videoInput} type="file" accept="video/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addUpload(file, 'video'); }} />
-            <input ref={imageInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void addImageAttachment(file); }} />
-            <input ref={documentInput} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addUpload(file, 'document'); }} />
+            <input ref={audioInput} type="file" multiple accept="audio/*" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => { if (file.size > AUDIO_MAX) { toast.error('O áudio passa de 80 MB.'); return; } setAudioQueue((current) => [...current, file].slice(0, 8)); }); }} />
+            <input ref={videoInput} type="file" multiple accept="video/*" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => attachDescriptionFile(file)); }} />
+            <input ref={imageInput} type="file" multiple accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => addImageAttachment(file)); }} />
+            <input ref={documentInput} type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => attachDescriptionFile(file)); }} />
           </>
         )}
         <div aria-hidden={!library} className={cn('absolute inset-0 z-10 flex flex-col bg-white transition duration-300', library ? 'visible translate-y-0 opacity-100' : 'pointer-events-none invisible translate-y-4 opacity-0')}>
@@ -1193,9 +1240,9 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
         {audioFile ? createPortal(
           <AudioTrim
             file={audioFile}
-            onCancel={() => setAudioFile(null)}
+            onCancel={() => setAudioQueue((current) => current.slice(1))}
             onConfirm={(file, clip) => {
-              setAudioFile(null);
+              setAudioQueue((current) => current.slice(1));
               setSending('audio');
               void uploadMedia(file).then((uploaded) => {
                 const item: JournalMedia = { id: generateId(), name: file.name || 'audio', kind: 'audio', url: uploaded.url, start: clip.start, duration: clip.duration };
@@ -1213,11 +1260,11 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           document.body,
         ) : null}
         {inlineFile ? createPortal(
-          <ImageCrop file={inlineFile} onCancel={() => setInlineFile(null)} onConfirm={(file) => void confirmInline(file)} />,
+          <ImageCrop key={`${inlineFile.name}-${inlineFile.size}-${inlineFile.lastModified}-${inlineQueue.length}`} file={inlineFile} onCancel={() => setInlineQueue((current) => current.slice(1))} onConfirm={(file) => void confirmInline(file)} />,
           document.body,
         ) : null}
         {attachFile ? createPortal(
-          <ImageCrop file={attachFile} onCancel={() => setAttachFile(null)} onConfirm={(file) => void confirmAttach(file)} />,
+          <ImageCrop key={`${attachFile.name}-${attachFile.size}-${attachFile.lastModified}-${attachQueue.length}`} file={attachFile} onCancel={() => setAttachQueue((current) => current.slice(1))} onConfirm={(file) => void confirmAttach(file)} />,
           document.body,
         ) : null}
         {writing ? (

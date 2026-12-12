@@ -5,6 +5,7 @@ import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './Co
 import { ComposerExtras } from './ComposerExtras';
 import { EdgeCarets } from './EdgeCarets';
 import { RecordingBar } from './RecordingBar';
+import { breakHeight, fitComposerField, onlyNewlines, revealPiece } from './composerBreak';
 import { actor } from '@/lib/session';
 import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
 
@@ -63,9 +64,10 @@ function withoutPiece(current: Piece[], id: string) {
 
 function draftFrom(pieces: Piece[], mention: string): CommentDraft | null {
   const blocks: CommentBlock[] = [];
+  const hasFile = pieces.some((piece) => piece.type !== 'text');
   for (const piece of pieces) {
     if (piece.type === 'text') {
-      if (piece.text.trim()) blocks.push({ type: 'text', text: piece.text });
+      if (piece.text.trim() || (hasFile && onlyNewlines(piece.text))) blocks.push({ type: 'text', text: piece.text });
       continue;
     }
     blocks.push({ type: piece.type, url: piece.url, ...(piece.name ? { name: piece.name } : {}) });
@@ -127,14 +129,21 @@ export const Comments: FC<{
   function addMedia(media: CommentMedia) {
     if (blocksRef.current.filter((item) => item.type !== 'text').length >= 8) return;
     const textId = pieceId('texto');
-    const next = insertPiece(blocksRef.current, { id: pieceId('peca'), type: media.kind, url: media.url, name: media.name }, place.current, textId);
+    const mediaId = pieceId('peca');
+    const next = insertPiece(blocksRef.current, { id: mediaId, type: media.kind, url: media.url, name: media.name }, place.current, textId);
     place.current = { id: textId, offset: 0 };
     commit(next);
     focusText(textId, 0);
+    revealPiece(mediaId);
   }
 
   function swapMedia(from: string, to: string) {
-    commit(blocksRef.current.map((item) => (item.type !== 'text' && item.url === from ? { ...item, url: to } : item)));
+    let swapped = false;
+    commit(blocksRef.current.map((item) => {
+      if (swapped || item.type === 'text' || item.url !== from) return item;
+      swapped = true;
+      return { ...item, url: to };
+    }));
   }
 
   function dropMedia(url: string) {
@@ -349,27 +358,25 @@ export const Comments: FC<{
   const me = actor().id;
   const threads = nestComments(comments, me, canDelete);
 
-  function bindField(id: string, node: HTMLTextAreaElement | null) {
+  function bindField(id: string, node: HTMLTextAreaElement | null, beforeMedia = false) {
     fields.current[id] = node;
     if (!node) return;
-    node.style.height = 'auto';
-    node.style.height = `${node.scrollHeight}px`;
+    fitComposerField(node, beforeMedia, 112);
   }
 
-  function textField(piece: Piece & { type: 'text' }, index: number, alone: boolean) {
+  function textField(piece: Piece & { type: 'text' }, index: number, alone: boolean, beforeMedia = false) {
     const empty = blocks.every((item) => item.type !== 'text' || item.text === '');
     return (
       <textarea
         key={piece.id}
-        ref={(node) => bindField(piece.id, node)}
+        ref={(node) => bindField(piece.id, node, beforeMedia)}
         id={index === blocks.findIndex((item) => item.type === 'text') ? inputId : undefined}
         data-block={piece.id}
         value={piece.text}
         rows={1}
         onChange={(event) => {
           write(piece.id, event.target.value);
-          event.target.style.height = 'auto';
-          event.target.style.height = `${event.target.scrollHeight}px`;
+          fitComposerField(event.target, beforeMedia, 112);
           mark(event.target);
         }}
         onSelect={(event) => mark(event.currentTarget)}
@@ -400,7 +407,7 @@ export const Comments: FC<{
     const sticker = piece.type === 'gif' || piece.type === 'sticker';
     const wide = piece.type === 'image' || piece.type === 'video' || piece.type === 'audio';
     return (
-      <div key={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : wide ? 'relative w-full' : 'relative w-full max-w-full'}>
+      <div key={piece.id} data-piece={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : wide ? 'relative w-full' : 'relative w-full max-w-full'}>
         <EdgeCarets onKey={(event, before) => onRimKey(event, piece.id, before)} onPaste={(event, before) => {
           const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
           if (!text) return;
@@ -425,8 +432,24 @@ export const Comments: FC<{
     else setRecording(false);
   }
 
-  function showText(piece: Extract<Piece, { type: 'text' }>, index: number) {
-    return piece.text.length > 0 || piece.text.includes('\n') || index === blocks.length - 1;
+  function gapField(piece: Extract<Piece, { type: 'text' }>, index: number) {
+    const last = index === blocks.length - 1;
+    return (
+      <div key={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
+        <textarea
+          ref={(node) => { fields.current[piece.id] = node; }}
+          data-block={piece.id}
+          value={piece.text}
+          rows={1}
+          onChange={(event) => { write(piece.id, event.target.value); mark(event.target); }}
+          onSelect={(event) => mark(event.currentTarget)}
+          onKeyUp={(event) => mark(event.currentTarget)}
+          onPaste={onPaste}
+          onKeyDown={(event) => onKey(event, index)}
+          className="absolute inset-0 h-full w-full resize-none border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
+        />
+      </div>
+    );
   }
 
   function composerNodes() {
@@ -444,9 +467,16 @@ export const Comments: FC<{
     };
     blocks.forEach((piece, index) => {
       if (piece.type === 'text') {
-        if (!showText(piece, index)) return;
+        if (onlyNewlines(piece.text)) {
+          flush();
+          nodes.push(gapField(piece, index));
+          return;
+        }
+        const keep = piece.text.length > 0 || index === blocks.length - 1;
+        if (!keep) return;
         flush();
-        nodes.push(textField(piece, index, false));
+        const next = blocks[index + 1];
+        nodes.push(textField(piece, index, false, Boolean(next && next.type !== 'text')));
         return;
       }
       if (piece.type === 'gif' || piece.type === 'sticker') {
@@ -489,7 +519,7 @@ export const Comments: FC<{
         <input type="file" multiple className="hidden" id={`${inputId}-arquivo`} accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.slice(0, 8).forEach((file) => onFile?.(file)); }} />
         {recording ? (
           <div className="flex flex-col gap-2">
-            <RecordingBar onDiscard={discardRecording} />
+            <RecordingBar onDiscard={discardRecording} onStop={() => void toggleRecord()} />
             <div className="flex items-center justify-end gap-1">{sendButtons}</div>
           </div>
         ) : (

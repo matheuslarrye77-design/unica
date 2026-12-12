@@ -5,6 +5,7 @@ import { WaveAudio } from '@/components/social/WaveAudio';
 import { type JournalCommentBlock, type JournalCommentMedia } from '@/data/journal';
 import { EdgeCarets } from '@/components/social/EdgeCarets';
 import { RecordingBar } from '@/components/social/RecordingBar';
+import { breakHeight, fitComposerField, onlyNewlines, revealPiece } from '@/components/social/composerBreak';
 import { classifyFile, uploadMedia } from '@/lib/feed';
 import { generateId } from '@/lib/utils';
 import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
@@ -25,9 +26,10 @@ function commentTool(on: boolean) {
 
 function blocksOf(pieces: Piece[]): JournalCommentBlock[] {
   const blocks: JournalCommentBlock[] = [];
+  const hasFile = pieces.some((piece) => piece.type !== 'text' && Boolean(piece.url) && !piece.url.startsWith('blob:'));
   pieces.forEach((piece) => {
     if (piece.type === 'text') {
-      if (piece.text.trim()) blocks.push({ type: 'text', text: piece.text });
+      if (piece.text.trim() || (hasFile && onlyNewlines(piece.text))) blocks.push({ type: 'text', text: piece.text });
       return;
     }
     if (!piece.url || piece.url.startsWith('blob:')) return;
@@ -47,7 +49,8 @@ export const JournalCommentBox: FC<{
   const [pieces, setPieces] = useState<Piece[]>([textPiece(seed)]);
   const [recording, setRecording] = useState(false);
   const [crops, setCrops] = useState<File[]>([]);
-  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [audioQueue, setAudioQueue] = useState<File[]>([]);
+  const audioFile = audioQueue[0] ?? null;
   const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -116,6 +119,7 @@ export const JournalCommentBox: FC<{
       copy.splice(place.index, 1, { ...row, text: before }, piece, next);
       return copy;
     });
+    if (piece.type !== 'text') revealPiece(piece.id);
   }
 
   function updateText(id: string, text: string) {
@@ -212,7 +216,7 @@ export const JournalCommentBox: FC<{
         toast.error('O áudio passa de 80 MB.');
         return;
       }
-      setAudioFile(file);
+      setAudioQueue((current) => [...current, file].slice(0, 8));
       return;
     }
     if (kind === 'video' && file.size > 200 * 1024 * 1024) {
@@ -277,20 +281,19 @@ export const JournalCommentBox: FC<{
     </>
   );
 
-  function field(piece: Extract<Piece, { type: 'text' }>, roomy: boolean) {
+  function field(piece: Extract<Piece, { type: 'text' }>, roomy: boolean, beforeMedia = false) {
     const showPlaceholder = !written.trim() && files.length === 0;
     return (
       <textarea
         key={piece.id}
-        ref={(node) => { fields.current[piece.id] = node; }}
+        ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 160); }}
         value={piece.text}
         rows={1}
         placeholder={showPlaceholder ? placeholder : ''}
         onChange={(event) => {
           updateText(piece.id, event.target.value);
           remember(piece.id, event.target);
-          event.target.style.height = 'auto';
-          event.target.style.height = `${Math.min(event.target.scrollHeight, 160)}px`;
+          fitComposerField(event.target, beforeMedia, 160);
         }}
         onFocus={(event) => remember(piece.id, event.currentTarget)}
         onSelect={(event) => remember(piece.id, event.currentTarget)}
@@ -302,7 +305,7 @@ export const JournalCommentBox: FC<{
   function chip(piece: Exclude<Piece, { type: 'text' }>) {
     const sticker = piece.type === 'gif' || piece.type === 'sticker';
     return (
-      <div key={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
+      <div key={piece.id} data-piece={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
         <EdgeCarets onKey={(event, before) => onRimKey(event, piece.id, before)} onPaste={(event, before) => {
           const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
           if (!text) return;
@@ -330,10 +333,29 @@ export const JournalCommentBox: FC<{
     };
     pieces.forEach((piece, index) => {
       if (piece.type === 'text') {
-        const keep = piece.text.length > 0 || piece.text.includes('\n') || index === pieces.length - 1;
+        if (onlyNewlines(piece.text)) {
+          flush();
+          const last = index === pieces.length - 1;
+          nodes.push(
+            <div key={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
+              <textarea
+                ref={(node) => { fields.current[piece.id] = node; }}
+                value={piece.text}
+                rows={1}
+                onChange={(event) => { updateText(piece.id, event.target.value); remember(piece.id, event.target); }}
+                onFocus={(event) => remember(piece.id, event.currentTarget)}
+                onSelect={(event) => remember(piece.id, event.currentTarget)}
+                className="absolute inset-0 h-full w-full resize-none border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
+              />
+            </div>,
+          );
+          return;
+        }
+        const keep = piece.text.length > 0 || index === pieces.length - 1;
         if (!keep) return;
         flush();
-        nodes.push(field(piece, true));
+        const next = pieces[index + 1];
+        nodes.push(field(piece, true, Boolean(next && next.type !== 'text')));
         return;
       }
       if (piece.type === 'gif' || piece.type === 'sticker') {
@@ -359,7 +381,7 @@ export const JournalCommentBox: FC<{
       {recording ? (
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
-            <RecordingBar onDiscard={() => { dropped.current = true; if (recorder.current && recorder.current.state === 'recording') recorder.current.stop(); else setRecording(false); }} />
+            <RecordingBar onDiscard={() => { dropped.current = true; if (recorder.current && recorder.current.state === 'recording') recorder.current.stop(); else setRecording(false); }} onStop={() => void toggleRecord()} />
           </div>
           <button type="button" aria-label="Parar gravação" aria-pressed onClick={() => void toggleRecord()} className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#e5484d] text-white"><Mic className="h-[19px] w-[19px]" strokeWidth={2} /></button>
         </div>
@@ -392,8 +414,8 @@ export const JournalCommentBox: FC<{
       {audioFile ? (
         <AudioTrim
           file={audioFile}
-          onCancel={() => setAudioFile(null)}
-          onConfirm={(ready) => { setAudioFile(null); void placeFile(ready, 'audio', 'Áudio'); }}
+          onCancel={() => setAudioQueue((current) => current.slice(1))}
+          onConfirm={(ready) => { setAudioQueue((current) => current.slice(1)); void placeFile(ready, 'audio', 'Áudio'); }}
         />
       ) : null}
       {crops[0] ? (
