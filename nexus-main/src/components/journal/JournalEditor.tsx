@@ -192,7 +192,18 @@ function armEdges(span: HTMLElement) {
     if (!before && !after) return;
     event.preventDefault();
     focusBeside(span, before ? 'before' : 'after');
+    const root = span.parentElement;
+    if (root) root.dataset.edgeEnter = '1';
   });
+}
+
+function freshLineAfterBlock(root: HTMLElement) {
+  const block = imageBeside(root, 'before');
+  if (!block) return false;
+  if (getComputedStyle(block).display.startsWith('inline')) return false;
+  const caret = caretPoint(root);
+  if (!caret || caret.node.nodeType !== Node.TEXT_NODE) return false;
+  return !(caret.node.textContent ?? '').replace(/\u200B/g, '').length;
 }
 
 function readEditor(root: HTMLElement): JournalPiece[] {
@@ -239,6 +250,11 @@ function readEditor(root: HTMLElement): JournalPiece[] {
       }
       if (child instanceof HTMLElement) {
         const block = child.tagName === 'DIV' || child.tagName === 'P';
+        const bareBreak = block && [...child.childNodes].every((node) => node.nodeName === 'BR' || (node.nodeType === Node.TEXT_NODE && !(node.textContent ?? '').replace(/[\u200B\n]/g, '').length));
+        if (bareBreak) {
+          if (index > 0 || pieces.length > 0) addText('\n');
+          return;
+        }
         if (block && index > 0) addText('\n');
         walk(child);
       }
@@ -460,17 +476,19 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       video.src = piece.url;
       video.controls = true;
       video.playsInline = true;
+      video.preload = 'auto';
       video.className = 'block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain';
       span.append(video, remove);
       return;
     }
-    const link = document.createElement('a');
-    link.href = piece.url;
-    link.target = '_blank';
-    link.rel = 'noreferrer';
-    link.textContent = piece.name || 'Arquivo';
-    link.className = 'block truncate rounded-xl bg-[#F5F7FC] px-3 py-2 pr-10 text-sm font-medium text-[#3600C2] underline';
-    span.append(link, remove);
+    span.className = 'group relative my-1 inline-flex max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs text-[#4a4560]';
+    const icon = document.createElement('span');
+    icon.className = 'grid h-3.5 w-3.5 shrink-0 text-[#4a4560]';
+    icon.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>';
+    const name = document.createElement('span');
+    name.className = 'min-w-0 truncate';
+    name.textContent = piece.name || 'Arquivo';
+    span.append(icon, name, remove);
   }
 
   function fileSpan(piece: Extract<JournalPiece, { kind: 'video' | 'audio' | 'document' }>) {
@@ -644,15 +662,15 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const root = editorRef.current;
     if (!root) return;
-    const emptyGap = () => {
-      const caret = caretPoint(root);
-      return Boolean(caret && caret.node.nodeType === Node.TEXT_NODE && !(caret.node.textContent ?? '').replace(/\u200B/g, '').length);
-    };
-    if (event.key === 'Enter' || (event.key === ' ' && emptyGap())) {
+    if (event.key === 'Enter') {
       event.preventDefault();
+      const fromEdge = root.dataset.edgeEnter === '1';
+      delete root.dataset.edgeEnter;
+      if (fromEdge && freshLineAfterBlock(root)) return;
       insertText('\n');
       return;
     }
+    delete root.dataset.edgeEnter;
     if (event.key !== 'Backspace' && event.key !== 'Delete') return;
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) {
@@ -1169,7 +1187,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             {looseMedia.length > 0 ? <div className="mt-3"><AttachedMedia items={looseMedia} onRemove={(id) => setMedia((current) => current.filter((file) => file.id !== id))} /></div> : null}
           </div>
         )}
-        {upload ? (
+        {upload && !writing ? (
           <div className="shrink-0 px-[26px] pt-2">
             <p className="mb-1 text-xs text-[#8A7C98]">Enviando {upload.label} {Math.round(upload.ratio * 100)}%</p>
             <div className="h-1 overflow-hidden rounded-full bg-[#EDE7FE]"><div className="h-full bg-[#4600F3]" style={{ width: `${Math.max(4, Math.round(upload.ratio * 100))}%` }} /></div>
@@ -1285,6 +1303,12 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             <div className="flex min-h-0 flex-1 flex-col">
               <DescriptionBalloon ref={fieldEditor} expanded pieces={pieces} plainLength={plainLength} onPieces={acceptPieces} onImageFile={queueInline} onAttachment={attachDescriptionFile} />
             </div>
+            {upload ? (
+              <div className="shrink-0 pt-3">
+                <p className="mb-1 text-xs text-[#8A7C98]">Enviando {upload.label} {Math.round(upload.ratio * 100)}%</p>
+                <div className="h-1 overflow-hidden rounded-full bg-[#EDE7FE]"><div className="h-full bg-[#4600F3]" style={{ width: `${Math.max(4, Math.round(upload.ratio * 100))}%` }} /></div>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </DialogContent>

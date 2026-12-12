@@ -26,6 +26,20 @@ export function fitComposerField(node: HTMLTextAreaElement, beforeMedia: boolean
   node.style.height = `${height}px`;
 }
 
+/** Enter beside a file lands on the next line. An empty visible row is already that line. */
+export function enterBeside(current: string, visible: boolean, side: 'before' | 'after') {
+  if (visible && current === '') return { text: '', offset: 0 };
+  if (side === 'before') {
+    const text = `${current}\n`;
+    return { text, offset: text.length };
+  }
+  return { text: `\n${current}`, offset: 1 };
+}
+
+export function textRowVisible(text: string, index: number, lastIndex: number) {
+  return text.length > 0 || index === lastIndex;
+}
+
 export function revealPiece(id: string) {
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {

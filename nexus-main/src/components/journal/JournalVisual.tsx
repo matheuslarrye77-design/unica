@@ -74,11 +74,11 @@ export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; clas
             return <div key={piece.id} className="my-3"><WaveAudio url={resolveJournalAsset(piece.url)} start={piece.start ?? known?.start} duration={piece.duration ?? known?.duration} /></div>;
           }
           if (piece.kind === 'video') {
-            return <video key={piece.id} controls playsInline src={resolveJournalAsset(piece.url)} className="my-3 block h-auto max-h-[420px] w-full rounded-2xl bg-black object-contain" />;
+            return <video key={piece.id} controls playsInline preload="auto" src={resolveJournalAsset(piece.url)} className="my-3 block h-auto max-h-[420px] w-full rounded-2xl bg-black object-contain" />;
           }
           return (
-            <a key={piece.id} href={resolveJournalAsset(piece.url)} download={name} className="my-3 flex items-center gap-2 rounded-xl bg-[#F5F7FC] px-3 py-2 text-sm font-medium text-[#3600C2]">
-              <FileText className="h-4 w-4 shrink-0" />
+            <a key={piece.id} href={resolveJournalAsset(piece.url)} download={name} className="my-3 inline-flex w-fit max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 text-xs text-[#4a4560]">
+              <FileText className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{name}</span>
             </a>
           );

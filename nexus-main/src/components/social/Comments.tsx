@@ -5,7 +5,7 @@ import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './Co
 import { ComposerExtras } from './ComposerExtras';
 import { EdgeCarets } from './EdgeCarets';
 import { RecordingBar } from './RecordingBar';
-import { breakHeight, fitComposerField, onlyNewlines, revealPiece } from './composerBreak';
+import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, textRowVisible } from './composerBreak';
 import { actor } from '@/lib/session';
 import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
 
@@ -115,14 +115,18 @@ export const Comments: FC<{
   }
 
   function focusText(id: string, offset: number) {
-    requestAnimationFrame(() => {
+    const place = () => {
       const field = fields.current[id];
-      if (!field) return;
+      if (!field?.isConnected) return false;
       field.focus();
-      const end = Math.min(offset, field.value.length);
+      const end = Math.min(Math.max(0, offset), field.value.length);
       field.setSelectionRange(end, end);
       field.style.height = 'auto';
       field.style.height = `${field.scrollHeight}px`;
+      return true;
+    };
+    requestAnimationFrame(() => {
+      if (!place()) requestAnimationFrame(place);
     });
   }
 
@@ -265,16 +269,28 @@ export const Comments: FC<{
     if (before) {
       const previous = next[index - 1];
       if (previous?.type === 'text') {
-        previous.text += extra;
+        if (extra === '\n') {
+          const placed = enterBeside(previous.text, textRowVisible(previous.text, index - 1, next.length - 1), 'before');
+          previous.text = placed.text;
+          offset = placed.offset;
+        } else {
+          previous.text += extra;
+          offset = previous.text.length;
+        }
         focus = previous.id;
-        offset = previous.text.length;
       } else next.splice(index, 0, textPiece(textId, extra));
     } else {
       const following = next[index + 1];
       if (following?.type === 'text') {
-        following.text = extra + following.text;
+        if (extra === '\n') {
+          const placed = enterBeside(following.text, textRowVisible(following.text, index + 1, next.length - 1), 'after');
+          following.text = placed.text;
+          offset = placed.offset;
+        } else {
+          following.text = extra + following.text;
+          offset = extra.length;
+        }
         focus = following.id;
-        offset = extra.length;
       } else next.splice(index + 1, 0, textPiece(textId, extra));
     }
     place.current = { id: focus, offset };
@@ -321,19 +337,18 @@ export const Comments: FC<{
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>, index: number) {
     const field = event.currentTarget;
     mark(field);
-    if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
+    const id = field.dataset.block ?? '';
+    const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+    if ((event.key === 'Enter' && !event.ctrlKey && !event.metaKey) || (onlyNewlines(field.value) && typing)) {
       event.preventDefault();
       const start = field.selectionStart ?? field.value.length;
       const end = field.selectionEnd ?? start;
-      const value = `${field.value.slice(0, start)}\n${field.value.slice(end)}`;
-      write(field.dataset.block ?? '', value);
-      const caret = start + 1;
-      place.current = { id: field.dataset.block ?? place.current.id, offset: caret };
-      requestAnimationFrame(() => {
-        field.style.height = 'auto';
-        field.style.height = `${field.scrollHeight}px`;
-        field.setSelectionRange(caret, caret);
-      });
+      const inserted = event.key === 'Enter' ? '\n' : event.key;
+      const value = `${field.value.slice(0, start)}${inserted}${field.value.slice(end)}`;
+      write(id, value);
+      const caret = start + inserted.length;
+      place.current = { id: id || place.current.id, offset: caret };
+      focusText(id, caret);
       return;
     }
     const atStart = field.selectionStart === 0 && field.selectionEnd === 0;

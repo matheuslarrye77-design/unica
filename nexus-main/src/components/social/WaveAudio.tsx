@@ -52,6 +52,7 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
       if (full) setKnown(duration && duration > 0 ? duration : Math.max(0.1, full - start));
     };
     const tick = () => {
+      if (!Number.isFinite(audio.currentTime) || audio.currentTime > 1e6) return;
       if (duration && audio.currentTime >= start + duration) {
         audio.pause();
         audio.currentTime = start;
@@ -73,7 +74,7 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
       if (duration && duration > 0) return;
       const unlock = () => {
         audio.removeEventListener('durationchange', unlock);
-        if (finite(audio.duration) && audio.paused) audio.currentTime = start;
+        if (audio.paused && (!Number.isFinite(audio.currentTime) || audio.currentTime > 1e6)) audio.currentTime = start;
         remember();
       };
       audio.addEventListener('durationchange', unlock);
@@ -140,9 +141,22 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
     }
     playing.forEach((other) => { if (other !== audio && !other.paused) other.pause(); });
     const span = length();
-    if (audio.currentTime < start || (span && audio.currentTime >= start + span - 0.05)) audio.currentTime = start;
-    audio.playbackRate = rateRef.current;
-    void audio.play().then(() => setActive(true)).catch(() => setActive(false));
+    const lost = !Number.isFinite(audio.currentTime) || audio.currentTime > 1e6;
+    const needsRewind = lost || audio.currentTime < start || (span > 0 && audio.currentTime >= start + span - 0.05);
+    const begin = () => {
+      audio.playbackRate = rateRef.current;
+      void audio.play().then(() => setActive(true)).catch(() => setActive(false));
+    };
+    if (needsRewind && Math.abs(audio.currentTime - start) > 0.05) {
+      const go = () => {
+        audio.removeEventListener('seeked', go);
+        begin();
+      };
+      audio.addEventListener('seeked', go);
+      try { audio.currentTime = start; } catch { begin(); }
+      return;
+    }
+    begin();
   };
 
   const cycle = () => {
@@ -163,8 +177,8 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
   };
 
   return (
-    <div className="flex w-full min-w-0 items-center gap-3 rounded-full bg-[#f5f4fa] py-[7px] pr-3.5 pl-[7px]">
-      <audio ref={audioRef} src={url} preload="metadata" className="hidden" />
+    <div className="relative flex w-full min-w-0 items-center gap-3 rounded-full bg-[#f5f4fa] py-[7px] pr-3.5 pl-[7px]">
+      <audio ref={audioRef} src={url} preload="metadata" className="pointer-events-none absolute h-px w-px opacity-0" />
       <button type="button" aria-label={active ? 'Pausar' : 'Reproduzir'} onClick={toggle} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)] transition hover:scale-[1.06] hover:bg-[#4f33b8]">
         {active ? (
           <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" /><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" /></svg>

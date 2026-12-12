@@ -5,7 +5,7 @@ import { WaveAudio } from '@/components/social/WaveAudio';
 import { type JournalCommentBlock, type JournalCommentMedia } from '@/data/journal';
 import { EdgeCarets } from '@/components/social/EdgeCarets';
 import { RecordingBar } from '@/components/social/RecordingBar';
-import { breakHeight, fitComposerField, onlyNewlines, revealPiece } from '@/components/social/composerBreak';
+import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, textRowVisible } from '@/components/social/composerBreak';
 import { classifyFile, uploadMedia } from '@/lib/feed';
 import { generateId } from '@/lib/utils';
 import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
@@ -157,14 +157,18 @@ export const JournalCommentBox: FC<{
   }
 
   function focusPiece(id: string, offset: number) {
-    requestAnimationFrame(() => {
+    const place = () => {
       const node = fields.current[id];
-      if (!node) return;
+      if (!node?.isConnected) return false;
       node.focus();
-      const end = Math.min(offset, node.value.length);
+      const end = Math.min(Math.max(0, offset), node.value.length);
       node.setSelectionRange(end, end);
       node.style.height = 'auto';
       node.style.height = `${node.scrollHeight}px`;
+      return true;
+    };
+    requestAnimationFrame(() => {
+      if (!place()) requestAnimationFrame(place);
     });
   }
 
@@ -179,16 +183,28 @@ export const JournalCommentBox: FC<{
       if (before) {
         const previous = next[index - 1];
         if (previous?.type === 'text') {
-          previous.text += extra;
+          if (extra === '\n') {
+            const placed = enterBeside(previous.text, textRowVisible(previous.text, index - 1, next.length - 1), 'before');
+            previous.text = placed.text;
+            offset = placed.offset;
+          } else {
+            previous.text += extra;
+            offset = previous.text.length;
+          }
           focus = previous.id;
-          offset = previous.text.length;
         } else next.splice(index, 0, created);
       } else {
         const following = next[index + 1];
         if (following?.type === 'text') {
-          following.text = extra + following.text;
+          if (extra === '\n') {
+            const placed = enterBeside(following.text, textRowVisible(following.text, index + 1, next.length - 1), 'after');
+            following.text = placed.text;
+            offset = placed.offset;
+          } else {
+            following.text = extra + following.text;
+            offset = extra.length;
+          }
           focus = following.id;
-          offset = extra.length;
         } else next.splice(index + 1, 0, created);
       }
       caret.current = { id: focus, start: offset, end: offset };
@@ -306,6 +322,18 @@ export const JournalCommentBox: FC<{
         }}
         onFocus={(event) => remember(piece.id, event.currentTarget)}
         onSelect={(event) => remember(piece.id, event.currentTarget)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.ctrlKey || event.metaKey) return;
+          const node = event.currentTarget;
+          const start = node.selectionStart ?? node.value.length;
+          const end = node.selectionEnd ?? start;
+          const next = `${node.value.slice(0, start)}\n${node.value.slice(end)}`;
+          if (!onlyNewlines(next)) return;
+          event.preventDefault();
+          updateText(piece.id, next);
+          caret.current = { id: piece.id, start: start + 1, end: start + 1 };
+          focusPiece(piece.id, start + 1);
+        }}
         className={`min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd] ${roomy ? 'min-h-[28px] w-full' : 'min-h-[38px]'}`}
       />
     );
@@ -354,6 +382,21 @@ export const JournalCommentBox: FC<{
                 onChange={(event) => { updateText(piece.id, event.target.value); remember(piece.id, event.target); }}
                 onFocus={(event) => remember(piece.id, event.currentTarget)}
                 onSelect={(event) => remember(piece.id, event.currentTarget)}
+                onKeyDown={(event) => {
+                  const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+                  const enter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey;
+                  if (!typing && !enter) return;
+                  event.preventDefault();
+                  const node = event.currentTarget;
+                  const start = node.selectionStart ?? piece.text.length;
+                  const end = node.selectionEnd ?? start;
+                  const inserted = enter ? '\n' : event.key;
+                  const value = `${piece.text.slice(0, start)}${inserted}${piece.text.slice(end)}`;
+                  const offset = start + inserted.length;
+                  updateText(piece.id, value);
+                  caret.current = { id: piece.id, start: offset, end: offset };
+                  focusPiece(piece.id, offset);
+                }}
                 className="absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
               />
             </div>,
@@ -399,7 +442,7 @@ export const JournalCommentBox: FC<{
         {stacked ? composerNodes() : null}
         <div className={`flex items-center gap-1 ${stacked ? '' : 'min-w-0 flex-1'}`}>
           <div className="flex shrink-0 items-center gap-0.5">{tools}</div>
-          {stacked ? null : <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />}
+          {stacked ? <span className="flex-1" /> : <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />}
           {stacked ? null : pieces.filter((piece): piece is Extract<Piece, { type: 'text' }> => piece.type === 'text').slice(0, 1).map((piece) => field(piece, false))}
           <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}><Mic className="h-[19px] w-[19px]" strokeWidth={2} /></button>
           <button type="button" aria-label={label} disabled={busy || held || blocksOf(pieces).length === 0} onClick={send} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>

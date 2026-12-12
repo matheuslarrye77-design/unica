@@ -3,7 +3,7 @@ import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { AudioTrim } from '@/components/social/AudioTrim';
 import { EdgeCarets } from '@/components/social/EdgeCarets';
 import { RecordingBar } from '@/components/social/RecordingBar';
-import { breakHeight, fitComposerField, onlyNewlines, revealPiece } from '@/components/social/composerBreak';
+import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, textRowVisible } from '@/components/social/composerBreak';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalNewsCard } from '@/components/social/JournalNewsCard';
 import { PollDraftDialog, type PollDraft } from '@/components/social/PollDraftDialog';
@@ -610,15 +610,27 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     : 'inline-flex h-11 shrink-0 items-center justify-center gap-1 rounded-2xl border border-gray-100 bg-white px-3 text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] transition-colors hover:text-blue-600 focus-visible:outline-none';
 
   function focusFlow(id: string, offset: number) {
-    requestAnimationFrame(() => {
+    const place = () => {
       const node = flowFields.current[id];
-      if (!node) return;
+      if (!node?.isConnected) return false;
       node.focus();
-      const end = Math.min(offset, node.value.length);
+      const end = Math.min(Math.max(0, offset), node.value.length);
       node.setSelectionRange(end, end);
       node.style.height = 'auto';
       node.style.height = `${node.scrollHeight}px`;
+      return true;
+    };
+    requestAnimationFrame(() => {
+      if (!place()) requestAnimationFrame(place);
     });
+  }
+
+  function typeFlow(id: string, value: string, offset: number) {
+    const next = value.slice(0, MAX);
+    const caret = Math.min(offset, next.length);
+    flowCaret.current = { id, start: caret, end: caret };
+    setFlow((current) => current.map((item) => (item.id === id && item.type === 'text' ? { ...item, text: next } : item)));
+    focusFlow(id, caret);
   }
 
   function shiftFlow(id: string, before: boolean, extra: string) {
@@ -632,16 +644,28 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       if (before) {
         const previous = next[index - 1];
         if (previous?.type === 'text') {
-          previous.text += extra;
+          if (extra === '\n') {
+            const placed = enterBeside(previous.text, textRowVisible(previous.text, index - 1, next.length - 1), 'before');
+            previous.text = placed.text;
+            offset = placed.offset;
+          } else {
+            previous.text += extra;
+            offset = previous.text.length;
+          }
           focus = previous.id;
-          offset = previous.text.length;
         } else next.splice(index, 0, created);
       } else {
         const following = next[index + 1];
         if (following?.type === 'text') {
-          following.text = extra + following.text;
+          if (extra === '\n') {
+            const placed = enterBeside(following.text, textRowVisible(following.text, index + 1, next.length - 1), 'after');
+            following.text = placed.text;
+            offset = placed.offset;
+          } else {
+            following.text = extra + following.text;
+            offset = extra.length;
+          }
           focus = following.id;
-          offset = extra.length;
         } else next.splice(index + 1, 0, created);
       }
       flowCaret.current = { id: focus, start: offset, end: offset };
@@ -716,6 +740,17 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
                 }}
                 onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+                onKeyDown={(event) => {
+                  const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+                  const enter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey;
+                  if (!typing && !enter) return;
+                  event.preventDefault();
+                  const node = event.currentTarget;
+                  const start = node.selectionStart ?? piece.text.length;
+                  const end = node.selectionEnd ?? start;
+                  const inserted = enter ? '\n' : event.key;
+                  typeFlow(piece.id, `${piece.text.slice(0, start)}${inserted}${piece.text.slice(end)}`, start + inserted.length);
+                }}
                 className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
               />
             </div>,
@@ -742,6 +777,16 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               fitComposerField(event.target, beforeMedia, 4000);
             }}
             onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.ctrlKey || event.metaKey) return;
+              const node = event.currentTarget;
+              const start = node.selectionStart ?? node.value.length;
+              const end = node.selectionEnd ?? start;
+              const next = `${node.value.slice(0, start)}\n${node.value.slice(end)}`;
+              if (!onlyNewlines(next)) return;
+              event.preventDefault();
+              typeFlow(piece.id, next, start + 1);
+            }}
             placeholder={!hasText && !hasMedia && index === flow.findIndex((item) => item.type === 'text') ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : ''}
             className="w-full resize-none overflow-hidden bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
           />,
