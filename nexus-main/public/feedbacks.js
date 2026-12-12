@@ -517,7 +517,7 @@ function flowHTML(item, path){
   const flush=()=>{if(!row.length)return; html+=`<div class="srow">${row.map(piece=>`<span class="stile"><img src="${esc(piece.url)}" alt="${piece.display==='gif'?'GIF':'Figurinha'}"></span>`).join('')}</div>`; row=[]};
   blocks.forEach(block=>{
     if(block.type==='text'){
-      if(!String(block.text||'').trim()){const breaks=(String(block.text||'').match(/\n/g)||[]).length; flush(); const blanks=Math.max(0,breaks-1); if(blanks) html+=`<div style="height:${blanks*22}px"></div>`; return}
+      if(!String(block.text||'').trim()){const breaks=(String(block.text||'').match(/\n/g)||[]).length; flush(); if(breaks) html+=`<div class="flowgap" style="height:${breaks*22}px"></div>`; return}
       flush(); html+=`<p class="tx">${FMT(block.text)}</p>`; return;
     }
     if(block.type==='image'&&(block.display==='sticker'||block.display==='gif')){row.push(block); return}
@@ -1063,16 +1063,10 @@ function drawPieces(keep){
     if(piece.type==='image'&&piece.display){row.push(piece); return}
     if(piece.type==='text'){
       const bare=!piece.text.replace(/\n/g,'');
-      if(bare&&!piece.text.includes('\n')&&row.length&&next&&next.type==='image'&&next.display) return;
-      if(bare&&piece.text.includes('\n')&&piece!==lastText){
-        flush();
-        const blanks=Math.max(0, piece.text.length-1);
-        html+=`<div class="brk" style="height:${blanks*22+14}px"></div>`;
-        return;
-      }
+      const gap=piece.text.includes('\n')||piece.id===focusId;
+      if(bare&&!gap&&row.length&&next&&next.type==='image'&&next.display) return;
+      if(bare&&!gap&&piece!==lastText) return;
       flush();
-      if(bare&&!piece.text) {html+=textPiece(piece, piece===lastText?hint:''); return}
-      if(bare&&piece!==lastText) return;
       html+=textPiece(piece, piece===lastText&&!piece.text?hint:'');
       return;
     }
@@ -1105,8 +1099,8 @@ function breakBefore(id){
   const index=pieces.findIndex(piece=>piece.id===id);
   if(index<0) return;
   const previous=pieces[index-1];
-  if(previous?.type==='text'){previous.text+='\n'; focusId=previous.id}
-  else{const text={id:pieceId(), type:'text', text:'\n'}; pieces.splice(index, 0, text); focusId=text.id}
+  if(previous?.type==='text'){if(previous.text) previous.text+='\n'; focusId=previous.id}
+  else{const text={id:pieceId(), type:'text', text:''}; pieces.splice(index, 0, text); focusId=text.id}
   caret=null;
   tidyPieces();
   drawPieces();
@@ -1116,8 +1110,8 @@ function breakAfter(id){
   const index=pieces.findIndex(piece=>piece.id===id);
   if(index<0) return;
   const following=pieces[index+1];
-  if(following?.type==='text'){following.text='\n'+following.text; focusId=following.id}
-  else{const text={id:pieceId(), type:'text', text:'\n'}; pieces.splice(index+1, 0, text); focusId=text.id}
+  if(following?.type==='text'){if(following.text) following.text='\n'+following.text; focusId=following.id}
+  else{const text={id:pieceId(), type:'text', text:''}; pieces.splice(index+1, 0, text); focusId=text.id}
   caret=null;
   tidyPieces();
   drawPieces();
@@ -1845,36 +1839,39 @@ const DIAS=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 let bb={on:true,days:[new Date().getDay()],dates:[],msg:'Quem enviar um feedback hoje ganha um bombom.'};
 let bbMinMem=false;
 const saveBb=()=>{try{localStorage.setItem('unica-feedbacks-anuncio', JSON.stringify(bb))}catch(_){} announceHold=Date.now()+20000; announceTries=0; schedulePush()};
-const bbActive=()=>!!bb.on&&((bb.days||[]).some(day=>Number(day)===new Date().getDay())||(bb.dates||[]).includes(dkey()));
+const bbActive=()=>{
+  if(!bb.on) return false;
+  const dates=(bb.dates||[]).filter(Boolean);
+  if(dates.length) return dates.includes(dkey());
+  return (bb.days||[]).some(day=>Number(day)===new Date().getDay());
+};
 const bbMin=()=>{try{return localStorage.getItem('unica-feedbacks-anmin_'+dkey())==='1'}catch(_){return bbMinMem}};
 const setBbMin=v=>{bbMinMem=v;try{localStorage.setItem('unica-feedbacks-anmin_'+dkey(),v?'1':'0')}catch(_){}};
 let bannerSig='';
 function drawBanner(){
-  const act=bbActive();
-  const mn=act&&bbMin();
-  const sig=act?`${mn?'1':'0'}|${bb.msg||''}|${(bb.days||[]).join(',')}|${(bb.dates||[]).join(',')}`:'off';
+  const act=bbActive()&&!bbMin();
+  const sig=act?`1|${bb.msg||''}|${(bb.days||[]).join(',')}|${(bb.dates||[]).join(',')}`:'off';
   if(sig===bannerSig) return;
   bannerSig=sig;
   document.querySelector('.top').classList.toggle('empty',!act);
   if(!act){$('bb').innerHTML='';return}
-  $('bb').innerHTML=`<div class="an${mn?' min':''}" role="status"><p class="t">${esc(bb.msg||'')}</p><button type="button" class="anb" data-antog aria-expanded="${!mn}" aria-label="${mn?'Expandir anúncio':'Minimizar anúncio'}">${I('<path d="m6 9 6 6 6-6"/>',16)}</button></div>`;
+  $('bb').innerHTML=`<div class="an" role="status"><p class="t">${esc(bb.msg||'')}</p><button type="button" class="anb" data-anclose aria-label="Fechar anúncio">×</button></div>`;
 }
 $('bb').onclick=e=>{
-  const an=e.target.closest('.an');if(!an)return;
-  if(!an.classList.contains('min')&&!e.target.closest('[data-antog]'))return;
-  const mn=!an.classList.contains('min');
-  an.classList.toggle('min',mn);setBbMin(mn);
-  bannerSig=`${mn?'1':'0'}|${bb.msg||''}|${(bb.days||[]).join(',')}|${(bb.dates||[]).join(',')}`;
-  const b=an.querySelector('[data-antog]');b.setAttribute('aria-expanded',!mn);b.setAttribute('aria-label',mn?'Expandir anúncio':'Minimizar anúncio');
+  if(!e.target.closest('[data-anclose]')) return;
+  setBbMin(true);
+  bannerSig='off';
+  drawBanner();
 };
 let cfg=null;
 function drawCfg(){
   $('bbOn').checked=cfg.on;
   $('bbDays').innerHTML=DIAS.map((d,i)=>`<button type="button" class="dc ${cfg.days.includes(i)?'on':''}" data-d="${i}" aria-pressed="${cfg.days.includes(i)}">${d}</button>`).join('');
   $('bbDates').innerHTML=cfg.dates.slice().sort().map(d=>`<span class="dt">${d.split('-').reverse().join('/')}<button type="button" data-rd="${d}" aria-label="Remover data">×</button></span>`).join('');
-  const act=cfg.on&&(cfg.days.includes(new Date().getDay())||cfg.dates.includes(dkey()));
+  const dates=cfg.dates||[];
+  const act=cfg.on&&(dates.length?dates.includes(dkey()):cfg.days.includes(new Date().getDay()));
   $('bbSt').className='bbst'+(act?' ok':'');
-  $('bbSt').textContent=!cfg.on?'O anúncio está desligado.':act?'Hoje o anúncio aparece no topo do chat.':'Hoje o anúncio não aparece. Ele aparece só nos dias escolhidos.';
+  $('bbSt').textContent=!cfg.on?'O anúncio está desligado.':dates.length?(act?'Hoje o anúncio aparece no topo do chat.':'O anúncio aparece só nas datas escolhidas.'):(act?'Hoje o anúncio aparece no topo do chat.':'O anúncio aparece só nos dias da semana escolhidos.');
 }
 function openBb(){
   cfg=JSON.parse(JSON.stringify(bb));drawCfg();
@@ -1892,6 +1889,7 @@ $('bbMsg').oninput=()=>{cfg.msg=$('bbMsg').value};
 $('bbf').onsubmit=e=>{
   e.preventDefault();
   cfg.msg=$('bbMsg').value.trim();
+  if((cfg.dates||[]).length) cfg.days=[];
   bb=cfg;saveBb();setBbMin(false);closeBb();drawBanner();toast('Anúncio salvo');
 };
 

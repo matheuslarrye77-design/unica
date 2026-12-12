@@ -1093,7 +1093,7 @@ export function extraApi(): Connect.NextHandleFunction {
   }
 
   function emptyAnnouncement(): ChatAnnouncement {
-    return { on: true, days: [new Date().getDay()], dates: [], msg: 'Quem enviar um feedback hoje ganha um bombom.' };
+    return { on: true, days: [], dates: [], msg: 'Quem enviar um feedback hoje ganha um bombom.' };
   }
 
   function cleanAnnouncement(value: unknown, fallback: ChatAnnouncement): ChatAnnouncement {
@@ -1110,7 +1110,7 @@ export function extraApi(): Connect.NextHandleFunction {
       : fallback.dates;
     return {
       on: typeof row.on === 'boolean' ? row.on : fallback.on,
-      days,
+      days: dates.length ? [] : days,
       dates,
       msg: clip(row.msg, 200).trim() || fallback.msg,
     };
@@ -1246,7 +1246,7 @@ export function extraApi(): Connect.NextHandleFunction {
     return [...messages, ...added];
   }
 
-  function loadFeedbackChat() {
+  function readLocalFeedbackChat() {
     try {
       const parsed = JSON.parse(fs.readFileSync(feedbackFile, 'utf8')) as { messages?: unknown; announcement?: unknown; seeded?: unknown; examples?: unknown };
       return {
@@ -1258,6 +1258,46 @@ export function extraApi(): Connect.NextHandleFunction {
     } catch {
       return { messages: [] as ChatMessage[], announcement: null as unknown, seeded: false, examples: false };
     }
+  }
+
+  function feedbackRichness(message: ChatMessage) {
+    const replies = message.rep?.length ?? 0;
+    const blocks = message.blocks?.length ?? 0;
+    return replies * 10 + blocks + (message.text?.length ?? 0);
+  }
+
+  async function loadFeedbackChat() {
+    const local = readLocalFeedbackChat();
+    let remoteMessages: ChatMessage[] = [];
+    let remoteAnnouncement: unknown = null;
+    let remoteExamples = false;
+    let remoteSeeded = false;
+    try {
+      const remote = await readDocument('feedbacks');
+      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { messages?: unknown; announcement?: unknown; examples?: unknown; seeded?: unknown } }).payload : null;
+      if (payload && typeof payload === 'object') {
+        remoteMessages = Array.isArray(payload.messages) ? payload.messages as ChatMessage[] : [];
+        remoteAnnouncement = payload.announcement ?? null;
+        remoteExamples = payload.examples === true;
+        remoteSeeded = payload.seeded === true;
+      }
+    } catch {
+      /* o arquivo local segue valendo */
+    }
+    const byId = new Map<number, ChatMessage>();
+    for (const message of remoteMessages) if (message && typeof message.id === 'number') byId.set(message.id, message);
+    for (const message of local.messages) {
+      if (!message || typeof message.id !== 'number') continue;
+      const current = byId.get(message.id);
+      if (!current || feedbackRichness(message) > feedbackRichness(current)) byId.set(message.id, message);
+    }
+    const messages = [...byId.values()].sort((left, right) => left.id - right.id);
+    return {
+      messages,
+      announcement: remoteAnnouncement ?? local.announcement,
+      seeded: remoteSeeded || local.seeded || messages.length > 0,
+      examples: remoteExamples || local.examples,
+    };
   }
 
   function saveFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean }) {
@@ -1319,6 +1359,104 @@ export function extraApi(): Connect.NextHandleFunction {
     }
   }
 
+  type LibraryDocument = {
+    id: string;
+    title: string;
+    subtitle: string;
+    description: string;
+    category: string;
+    system: string;
+    author: string;
+    publishedAt: string;
+    updatedAt: string;
+    published: boolean;
+    featured: boolean;
+    fileName: string;
+    fileType: string;
+    fileUrl: string;
+    fileSize: number;
+    thumbnail: string;
+    downloads: number;
+    favorites: string[];
+  };
+
+  function cleanLibraryDocument(value: unknown): LibraryDocument | null {
+    if (!value || typeof value !== 'object') return null;
+    const row = value as Record<string, unknown>;
+    const id = clip(row.id, 80).trim();
+    const title = clip(row.title, 180).trim();
+    const fileUrl = clip(row.fileUrl, 240).trim();
+    const category = row.category === 'requerimentos' || row.category === 'navegacao' ? row.category : 'procedimentos';
+    const system = row.system === 'prominas' ? 'prominas' : 'pincel';
+    if (!id || !title || !/^\/api\/uploads\/up-[a-f0-9]{16}$/.test(fileUrl)) return null;
+    const favorites = Array.isArray(row.favorites) ? row.favorites.filter((item): item is string => typeof item === 'string' && item.length > 0 && item.length <= 80).slice(0, 200) : [];
+    const size = Number(row.fileSize);
+    const downloads = Number(row.downloads);
+    return {
+      id,
+      title,
+      subtitle: clip(row.subtitle, 180).trim(),
+      description: clip(row.description, 4000).trim(),
+      category,
+      system,
+      author: clip(row.author, 80).trim() || 'Equipe',
+      publishedAt: clip(row.publishedAt, 40).trim() || new Date().toISOString(),
+      updatedAt: clip(row.updatedAt, 40).trim() || new Date().toISOString(),
+      published: row.published !== false,
+      featured: row.featured === true,
+      fileName: clip(row.fileName, 180).trim() || 'arquivo',
+      fileType: clip(row.fileType, 120).trim() || 'application/octet-stream',
+      fileUrl,
+      fileSize: Number.isFinite(size) && size > 0 ? Math.round(size) : 0,
+      thumbnail: clip(row.thumbnail, 240).trim(),
+      downloads: Number.isFinite(downloads) && downloads > 0 ? Math.round(downloads) : 0,
+      favorites,
+    };
+  }
+
+  async function loadLibrary(): Promise<LibraryDocument[]> {
+    const file = path.join(dir, 'library.json');
+    let local: LibraryDocument[] = [];
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { documents?: unknown };
+      local = Array.isArray(parsed.documents) ? parsed.documents.flatMap((item) => {
+        const clean = cleanLibraryDocument(item);
+        return clean ? [clean] : [];
+      }) : [];
+    } catch {
+      local = [];
+    }
+    let remote: LibraryDocument[] = [];
+    try {
+      const stored = await readDocument('library');
+      const payload = stored && typeof stored === 'object' && 'payload' in stored ? (stored as { payload?: { documents?: unknown } }).payload : null;
+      if (payload && Array.isArray(payload.documents)) {
+        remote = payload.documents.flatMap((item) => {
+          const clean = cleanLibraryDocument(item);
+          return clean ? [clean] : [];
+        });
+      }
+    } catch {
+      remote = [];
+    }
+    const byId = new Map<string, LibraryDocument>();
+    for (const item of remote) byId.set(item.id, item);
+    for (const item of local) if (!byId.has(item.id)) byId.set(item.id, item);
+    return [...byId.values()].slice(0, 200);
+  }
+
+  async function saveLibrary(documents: LibraryDocument[]) {
+    const payload = { documents };
+    const file = path.join(dir, 'library.json');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(payload));
+    try {
+      await commitDocument('library', payload);
+    } catch {
+      console.error('[unica] library write', 'failed');
+    }
+  }
+
   async function keepFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean }) {
     saveFeedbackChat(store);
     try {
@@ -1350,9 +1488,10 @@ export function extraApi(): Connect.NextHandleFunction {
     const goalsRoute = url === '/api/goals' || url.startsWith('/api/goals/');
     const journalRoute = url === '/api/journal' || url === '/api/journal/saved';
     const feedbackChatRoute = url === '/api/feedbacks';
+    const libraryRoute = url === '/api/library' || url.startsWith('/api/library/');
     const recognitionLikeRoute = url === '/api/recognition/likes';
     const birthdayRoute = url === '/api/birthday-card' || url.startsWith('/api/birthday-card/');
-    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && !feedRoute && !uploadRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !recognitionLikeRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
+    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && !feedRoute && !uploadRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
       return next();
     }
     try {
@@ -1396,7 +1535,7 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
-      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute) ? muralUser(req) : accountFrom(req);
+      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute) ? muralUser(req) : accountFrom(req);
       if (goalsRoute) {
         if (!user) return send(res, 401, { error: 'unauthorized' });
         await handleGoals(req, res, user, dir, loadAuth().colleagues, teamRoster, send, readBody);
@@ -2089,8 +2228,37 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
+      if (req.method === 'GET' && url === '/api/library') {
+        send(res, 200, { documents: await loadLibrary() });
+        return;
+      }
+
+      if (req.method === 'PUT' && url === '/api/library') {
+        if (!user) return send(res, 401, { error: 'auth' });
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { document?: unknown };
+        const item = cleanLibraryDocument(body.document);
+        if (!item) return send(res, 400, { error: 'document' });
+        const documents = await loadLibrary();
+        const index = documents.findIndex((entry) => entry.id === item.id);
+        if (index >= 0) documents[index] = item;
+        else documents.unshift(item);
+        await saveLibrary(documents.slice(0, 200));
+        send(res, 200, { document: item });
+        return;
+      }
+
+      const libraryItem = /^\/api\/library\/([^/]+)$/.exec(url);
+      if (libraryItem && req.method === 'DELETE') {
+        if (!user) return send(res, 401, { error: 'auth' });
+        const id = decodeURIComponent(libraryItem[1]);
+        const documents = (await loadLibrary()).filter((entry) => entry.id !== id);
+        await saveLibrary(documents);
+        send(res, 200, { ok: true });
+        return;
+      }
+
       if (req.method === 'GET' && url === '/api/feedbacks') {
-        const current = loadFeedbackChat();
+        const current = await loadFeedbackChat();
         const announcement = cleanAnnouncement(current.announcement, emptyAnnouncement());
         let messages = current.messages;
         let examples = current.examples;
@@ -2105,7 +2273,7 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'PUT' && url === '/api/feedbacks') {
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { messages?: unknown; announcement?: unknown; removed?: unknown };
-        const current = loadFeedbackChat();
+        const current = await loadFeedbackChat();
         const removed = new Set((Array.isArray(body.removed) ? body.removed : []).flatMap((id) => {
           const key = String(id ?? '').trim();
           return key.length > 0 && key.length <= 40 ? [key] : [];

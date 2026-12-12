@@ -75,6 +75,15 @@ export const ResourcesPage: FC = () => {
 
   useEffect(() => {
     if (!selected) return;
+    if (selected.fileUrl) {
+      setPreviewUrl(selected.fileUrl);
+      if (selected.fileType.startsWith('text/')) {
+        void fetch(selected.fileUrl).then((response) => response.text()).then(setPreviewText).catch(() => setPreviewText(''));
+      } else {
+        setPreviewText('');
+      }
+      return;
+    }
     const url = URL.createObjectURL(selected.file);
     setPreviewUrl(url);
     if (selected.file.type.startsWith('text/') || selected.fileType.startsWith('text/')) {
@@ -366,7 +375,7 @@ const DocumentEditor: FC<{
   const attached = file
     ? { fileName: file.name, size: file.size }
     : !replacing && document
-      ? { fileName: document.fileName, size: document.file.size }
+      ? { fileName: document.fileName, size: document.fileSize || document.file.size }
       : null;
 
   useEffect(() => {
@@ -444,9 +453,9 @@ const DocumentEditor: FC<{
       favorites: document?.favorites ?? [],
     };
     const saved = withPinLimit(next, documents);
-    await Promise.all(saved.map(saveDocument));
+    const stored = await Promise.all(saved.map(saveDocument));
     toast.success(published ? 'Documento publicado.' : 'Documento salvo como rascunho.');
-    onSaved(saved);
+    onSaved(stored);
   }
 
   const legend = 'mb-1.5 block text-[13.5px] font-semibold text-[#1f1b2e]';

@@ -1,3 +1,5 @@
+import { uploadMedia } from '@/lib/feed';
+import { authHeaders } from '@/lib/session';
 import { generateId } from '@/lib/utils';
 
 export type DocumentCategory = 'procedimentos' | 'requerimentos' | 'navegacao';
@@ -18,6 +20,8 @@ export type CompanyDocument = {
   fileName: string;
   fileType: string;
   file: Blob;
+  fileUrl?: string;
+  fileSize?: number;
   thumbnail: string;
   downloads: number;
   favorites: string[];
@@ -53,6 +57,7 @@ const DB_NAME = 'unica-documentos';
 const STORE = 'documents';
 const VERSION_KEY = 'unica-documentos-version';
 const STORAGE_VERSION = 'foto-2026-10-15';
+const SEED_IDS = new Set(['doc-pontividade', 'doc-certificados', 'doc-declaracao', 'doc-prominas', 'doc-boletim', 'doc-financeiro', 'doc-rematricula', 'doc-atendimento']);
 
 export function canManageDocuments(user: { role: string; department?: string }) {
   return /admin|líder|lider|coordena|diret|vp\b|chief|head|gerente/i.test(user.role)
@@ -236,33 +241,54 @@ function txDone(tx: IDBTransaction) {
   });
 }
 
-export async function loadDocuments(): Promise<CompanyDocument[]> {
+async function readLocal(): Promise<CompanyDocument[]> {
   const db = await openDb();
-  let refresh = false;
-  try {
-    refresh = localStorage.getItem(VERSION_KEY) !== STORAGE_VERSION;
-  } catch {
-    refresh = false;
-  }
-  if (refresh) {
-    try {
-      localStorage.setItem(VERSION_KEY, STORAGE_VERSION);
-    } catch {
-      /* keep the documents that are already saved */
-    }
-  }
   const tx = db.transaction(STORE, 'readonly');
-  const rows = await new Promise<CompanyDocument[]>((resolve, reject) => {
+  return new Promise<CompanyDocument[]>((resolve, reject) => {
     const request = tx.objectStore(STORE).getAll();
     request.onsuccess = () => resolve(request.result as CompanyDocument[]);
     request.onerror = () => reject(request.error);
   });
-  if (rows.length > 0) return rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const initial = seed();
-  const write = db.transaction(STORE, 'readwrite');
-  initial.forEach((document) => write.objectStore(STORE).put(document));
-  await txDone(write);
-  return initial;
+}
+
+function fromServer(row: CompanyDocument): CompanyDocument {
+  return {
+    ...row,
+    file: new Blob([], { type: row.fileType || 'application/octet-stream' }),
+    fileSize: row.fileSize || 0,
+  };
+}
+
+async function fetchLibrary(): Promise<CompanyDocument[]> {
+  const response = await fetch('/api/library', { credentials: 'include', headers: authHeaders() });
+  if (!response.ok) return [];
+  const data = await response.json() as { documents?: CompanyDocument[] };
+  return Array.isArray(data.documents) ? data.documents.map(fromServer) : [];
+}
+
+export async function loadDocuments(): Promise<CompanyDocument[]> {
+  try {
+    localStorage.setItem(VERSION_KEY, STORAGE_VERSION);
+  } catch {
+    /* the list still comes from the server */
+  }
+  const local = await readLocal().catch(() => [] as CompanyDocument[]);
+  const remote = await fetchLibrary().catch(() => [] as CompanyDocument[]);
+  const remoteIds = new Set(remote.map((item) => item.id));
+  const unsynced = local.filter((item) => !SEED_IDS.has(item.id) && !remoteIds.has(item.id) && item.file.size > 0);
+  const uploaded: CompanyDocument[] = [];
+  for (const item of unsynced) {
+    try {
+      uploaded.push(await syncDocument(item));
+    } catch {
+      uploaded.push(item);
+    }
+  }
+  const byId = new Map<string, CompanyDocument>();
+  for (const item of seed()) byId.set(item.id, item);
+  for (const item of remote) byId.set(item.id, item);
+  for (const item of uploaded) byId.set(item.id, item);
+  return [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 async function put(document: CompanyDocument) {
@@ -272,8 +298,52 @@ async function put(document: CompanyDocument) {
   await txDone(tx);
 }
 
+async function syncDocument(document: CompanyDocument) {
+  let next = document;
+  if (!next.fileUrl && next.file.size > 0) {
+    const uploaded = await uploadMedia(new File([next.file], next.fileName, { type: next.fileType || 'application/octet-stream' }));
+    next = { ...next, fileUrl: uploaded.url, fileSize: next.file.size };
+  }
+  if (next.fileUrl) {
+    const response = await fetch('/api/library', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        document: {
+          id: next.id,
+          title: next.title,
+          subtitle: next.subtitle,
+          description: next.description,
+          category: next.category,
+          system: next.system,
+          author: next.author,
+          publishedAt: next.publishedAt,
+          updatedAt: next.updatedAt,
+          published: next.published,
+          featured: next.featured,
+          fileName: next.fileName,
+          fileType: next.fileType,
+          fileUrl: next.fileUrl,
+          fileSize: next.fileSize || next.file.size,
+          thumbnail: next.thumbnail,
+          downloads: next.downloads,
+          favorites: next.favorites,
+        },
+      }),
+    });
+    if (!response.ok) throw new Error('library');
+  }
+  await put(next);
+  return next;
+}
+
 export async function saveDocument(document: CompanyDocument) {
-  await put(document);
+  if (SEED_IDS.has(document.id)) {
+    await put(document);
+    return document;
+  }
+  return syncDocument(document);
 }
 
 export async function deleteDocument(id: string) {
@@ -281,6 +351,8 @@ export async function deleteDocument(id: string) {
   const tx = db.transaction(STORE, 'readwrite');
   tx.objectStore(STORE).delete(id);
   await txDone(tx);
+  if (SEED_IDS.has(id)) return;
+  await fetch(`/api/library/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include', headers: authHeaders() }).catch(() => undefined);
 }
 
 export async function toggleFavorite(document: CompanyDocument, userId: string) {
@@ -299,6 +371,13 @@ export async function registerDownload(document: CompanyDocument) {
 }
 
 export function downloadDocument(document: CompanyDocument) {
+  if (document.fileUrl) {
+    const link = window.document.createElement('a');
+    link.href = document.fileUrl;
+    link.download = document.fileName;
+    link.click();
+    return;
+  }
   const url = URL.createObjectURL(document.file);
   const link = window.document.createElement('a');
   link.href = url;

@@ -146,7 +146,12 @@ async function readSupabaseDocument(id) {
 export async function readDocument(id) {
   if (!blobToken()) return readSupabaseDocument(id);
   const blob = await readBlob(id);
-  if (id !== 'feed') return blob;
+  if (id !== 'feed') {
+    if (blob.ok && blob.payload) return blob;
+    const backup = await readSupabaseDocument(id);
+    if (backup.ok && backup.payload) return { ok: true, payload: backup.payload };
+    return blob.ok ? blob : backup;
+  }
   const backup = await readSupabaseDocument(id);
   if (blob.payload && backup.payload) return { ok: true, payload: mergeFeed(backup.payload, blob.payload) };
   if (blob.ok && blob.payload) return blob;
