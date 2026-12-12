@@ -4,33 +4,148 @@ import { WaveAudio } from './WaveAudio';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './CommentThread';
 import { ComposerExtras } from './ComposerExtras';
 import { actor } from '@/lib/session';
-import { commentMediaList, type CommentMedia, type SocialComment } from './types';
+import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
+
+type Piece =
+  | { id: string; type: 'text'; text: string }
+  | { id: string; type: CommentMedia['kind']; url: string; name?: string };
+
+export type CommentSlot = {
+  add: (media: CommentMedia) => void;
+  swap: (from: string, to: string) => void;
+  drop: (url: string) => void;
+};
+
+function textPiece(id: string, text = ''): Extract<Piece, { type: 'text' }> {
+  return { id, type: 'text', text };
+}
+
+function pieceId(prefix: string) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function insertPiece(current: Piece[], piece: Piece, place: { id: string; offset: number }, textId: string) {
+  const next = current.length ? current.map((item) => ({ ...item })) : [textPiece('texto')];
+  const index = next.findIndex((item) => item.id === place.id && item.type === 'text');
+  const at = index >= 0 ? index : next.findIndex((item) => item.type === 'text');
+  const host = next[at];
+  if (!host || host.type !== 'text') {
+    next.push(piece, textPiece(textId));
+    return next;
+  }
+  const cut = Math.min(Math.max(0, place.offset), host.text.length);
+  const before = host.text.slice(0, cut);
+  const after = host.text.slice(cut);
+  const parts: Piece[] = [];
+  if (before || next.length === 1) parts.push({ ...host, text: before });
+  parts.push(piece, textPiece(textId, after));
+  next.splice(at, 1, ...parts);
+  return next;
+}
+
+function withoutPiece(current: Piece[], id: string) {
+  const next: Piece[] = [];
+  for (const block of current) {
+    if (block.id === id) continue;
+    const copy = { ...block };
+    const previous = next[next.length - 1];
+    if (copy.type === 'text' && previous?.type === 'text') {
+      previous.text = [previous.text, copy.text].filter((part) => part !== '').join('\n');
+      continue;
+    }
+    next.push(copy);
+  }
+  if (!next.some((block) => block.type === 'text')) next.push(textPiece(pieceId('texto')));
+  return next;
+}
+
+function draftFrom(pieces: Piece[], mention: string): CommentDraft | null {
+  const blocks: CommentBlock[] = [];
+  for (const piece of pieces) {
+    if (piece.type === 'text') {
+      if (piece.text.trim()) blocks.push({ type: 'text', text: piece.text });
+      continue;
+    }
+    blocks.push({ type: piece.type, url: piece.url, ...(piece.name ? { name: piece.name } : {}) });
+  }
+  const media = blocks.flatMap((block) => (block.type === 'text' ? [] : [{ kind: block.type, url: block.url, ...(block.name ? { name: block.name } : {}) }]));
+  const body = blocks.flatMap((block) => (block.type === 'text' ? [block.text.trim()] : [])).join('\n');
+  const texts = blocks.flatMap((block) => (block.type === 'text' ? [block.text.trim()] : []));
+  const onlyMention = Boolean(mention) && texts.length === 1 && texts[0] === mention;
+  const uploading = media.some((item) => item.url.startsWith('blob:'));
+  if (uploading || ((!body || onlyMention) && media.length === 0)) return null;
+  return { body, media, blocks };
+}
 
 export const Comments: FC<{
   inputId: string;
   comments: SocialComment[];
-  draft: string;
-  onDraft: (value: string) => void;
-  onSubmit: (replyTo?: string) => void;
+  onSubmit: (replyTo?: string, draft?: CommentDraft) => void;
   onLike: (commentId: string) => void;
   canDelete?: (commentId: string) => boolean;
   onDelete?: (commentId: string) => void;
-  pendingMedia?: CommentMedia[];
-  onMedia?: (media: CommentMedia[]) => void;
   onFile?: (file: File) => void;
   onGifFile?: (file: File) => void;
   onPasteFile?: (file: File) => void;
   onAudioFile?: (file: File) => void;
-  onAddMedia?: (media: CommentMedia) => void;
-}> = ({ inputId, comments, draft, onDraft, onSubmit, onLike, canDelete, onDelete, pendingMedia = [], onMedia, onPasteFile, onAudioFile, onFile, onAddMedia }) => {
-  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  onSlot?: (slot: CommentSlot | null) => void;
+}> = ({ inputId, comments, onSubmit, onLike, canDelete, onDelete, onPasteFile, onAudioFile, onFile, onSlot }) => {
+  const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const place = useRef({ id: 'texto', offset: 0 });
+  const blocksRef = useRef<Piece[]>([textPiece('texto')]);
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
+  const onSlotRef = useRef(onSlot);
+  onSlotRef.current = onSlot;
+  const [blocks, setBlocks] = useState<Piece[]>(blocksRef.current);
   const [recording, setRecording] = useState(false);
   const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
   const [reply, setReply] = useState<{ id: string; name: string } | null>(null);
   const [reveal, setReveal] = useState<{ id: string; tick: number } | null>(null);
+
+  function commit(next: Piece[]) {
+    blocksRef.current = next;
+    setBlocks(next);
+  }
+
+  function focusText(id: string, offset: number) {
+    requestAnimationFrame(() => {
+      const field = fields.current[id];
+      if (!field) return;
+      field.focus();
+      const end = Math.min(offset, field.value.length);
+      field.setSelectionRange(end, end);
+      field.style.height = 'auto';
+      field.style.height = `${field.scrollHeight}px`;
+    });
+  }
+
+  function addMedia(media: CommentMedia) {
+    if (blocksRef.current.filter((item) => item.type !== 'text').length >= 8) return;
+    const textId = pieceId('texto');
+    const next = insertPiece(blocksRef.current, { id: pieceId('peca'), type: media.kind, url: media.url, name: media.name }, place.current, textId);
+    place.current = { id: textId, offset: 0 };
+    commit(next);
+    focusText(textId, 0);
+  }
+
+  function swapMedia(from: string, to: string) {
+    commit(blocksRef.current.map((item) => (item.type !== 'text' && item.url === from ? { ...item, url: to } : item)));
+  }
+
+  function dropMedia(url: string) {
+    const target = blocksRef.current.find((item) => item.type !== 'text' && item.url === url);
+    if (!target) return;
+    commit(withoutPiece(blocksRef.current, target.id));
+  }
+
+  useEffect(() => {
+    const slot = { add: addMedia, swap: swapMedia, drop: dropMedia };
+    onSlotRef.current?.(slot);
+    return () => onSlotRef.current?.(null);
+  }, []);
+
   useEffect(() => () => {
     const media = recorder.current;
     if (media && media.state !== 'inactive') {
@@ -40,58 +155,94 @@ export const Comments: FC<{
     }
     live.current?.getTracks().forEach((track) => track.stop());
   }, []);
+
   const mention = reply ? `@${reply.name.split(' ')[0] ?? reply.name}` : '';
-  const bare = Boolean(mention && draft.trim() === mention);
-  function canSend() {
-    const uploading = pendingMedia.some((item) => item.url.startsWith('blob:'));
-    const has = (Boolean(draft.trim()) && !bare) || pendingMedia.length > 0;
-    return has && !uploading;
-  }
+  const ready = draftFrom(blocks, mention);
+
   function send() {
-    if (!canSend()) return;
+    const payload = draftFrom(blocksRef.current, mention);
+    if (!payload) return;
     const parent = reply?.id;
     if (parent) setReveal({ id: parent, tick: Date.now() });
-    onSubmit(parent);
+    onSubmit(parent, payload);
+    const fresh = textPiece(pieceId('texto'));
+    place.current = { id: fresh.id, offset: 0 };
+    commit([fresh]);
     setReply(null);
+    focusText(fresh.id, 0);
   }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     send();
   }
+
   function beginReply(rootId: string, author: string) {
     const first = author.split(' ')[0] || author;
+    const token = `@${first} `;
     setReply({ id: rootId, name: author });
-    onDraft(`@${first} `);
-    requestAnimationFrame(() => {
-      const field = fieldRef.current;
-      field?.focus();
-      const end = field?.value.length ?? 0;
-      field?.setSelectionRange(end, end);
-    });
+    const next = blocksRef.current.map((item) => ({ ...item }));
+    const found = [...next].reverse().find((item) => item.type === 'text');
+    const host = found?.type === 'text' ? found : textPiece(pieceId('texto'));
+    if (host !== found) next.push(host);
+    if (!host.text.includes(token.trim())) host.text = host.text.trim() ? `${host.text.replace(/\s*$/, '')} ${token}` : token;
+    place.current = { id: host.id, offset: host.text.length };
+    commit(next);
+    focusText(host.id, host.text.length);
   }
+
   function cancelReply() {
     if (reply) {
-      const prefix = `@${reply.name.split(' ')[0] || reply.name}`;
-      if (draft.startsWith(`${prefix} `)) onDraft(draft.slice(prefix.length + 1));
-      else if (draft.trim() === prefix) onDraft('');
+      const token = `@${reply.name.split(' ')[0] || reply.name}`;
+      commit(blocksRef.current.map((item) => {
+        if (item.type !== 'text') return item;
+        if (item.text.startsWith(`${token} `)) return { ...item, text: item.text.slice(token.length + 1) };
+        if (item.text.trim() === token) return { ...item, text: '' };
+        return item;
+      }));
     }
     setReply(null);
   }
+
   function insertEmoji(emoji: string) {
-    const field = fieldRef.current;
-    const start = field?.selectionStart ?? draft.length;
-    const end = field?.selectionEnd ?? draft.length;
-    onDraft(draft.slice(0, start) + emoji + draft.slice(end));
-    requestAnimationFrame(() => field?.focus());
+    const next = blocksRef.current.map((item) => ({ ...item }));
+    const host = next.find((item) => item.id === place.current.id && item.type === 'text') ?? [...next].reverse().find((item) => item.type === 'text');
+    if (!host || host.type !== 'text') return;
+    const cut = Math.min(place.current.offset, host.text.length);
+    host.text = host.text.slice(0, cut) + emoji + host.text.slice(cut);
+    place.current = { id: host.id, offset: cut + emoji.length };
+    commit(next);
+    focusText(host.id, cut + emoji.length);
   }
+
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const data = event.clipboardData;
     const direct = [...data.files].find((file) => file.type.startsWith('image/') || file.type.startsWith('video/'));
     const file = direct ?? [...data.items].map((item) => (item.kind === 'file' ? item.getAsFile() : null)).find((item) => item && (item.type.startsWith('image/') || item.type.startsWith('video/')));
     if (!file) return;
     event.preventDefault();
+    mark(event.currentTarget);
     onPasteFile?.(file);
   }
+
+  function mark(field: HTMLTextAreaElement) {
+    const id = field.dataset.block;
+    if (!id) return;
+    place.current = { id, offset: field.selectionStart ?? field.value.length };
+  }
+
+  function write(id: string, value: string) {
+    commit(blocksRef.current.map((item) => (item.id === id && item.type === 'text' ? { ...item, text: value } : item)));
+  }
+
+  function remove(id: string) {
+    const next = withoutPiece(blocksRef.current, id);
+    const host = next.find((item) => item.type === 'text');
+    if (host) place.current = { id: host.id, offset: host.type === 'text' ? host.text.length : 0 };
+    commit(next);
+    if (host) focusText(host.id, host.type === 'text' ? host.text.length : 0);
+  }
+
   async function toggleRecord() {
     if (recorder.current && recorder.current.state === 'recording') {
       recorder.current.stop();
@@ -124,105 +275,137 @@ export const Comments: FC<{
       setRecording(false);
     }
   }
-  function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+
+  function onKey(event: KeyboardEvent<HTMLTextAreaElement>, index: number) {
+    mark(event.currentTarget);
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       send();
       return;
     }
-    const atStart = event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0;
-    const empty = event.currentTarget.value === '';
-    if (pendingMedia.length && atStart && (event.key === 'Backspace' || (event.key === 'Delete' && empty))) {
-      event.preventDefault();
-      onMedia?.(pendingMedia.slice(0, -1));
+    const field = event.currentTarget;
+    const atStart = field.selectionStart === 0 && field.selectionEnd === 0;
+    const atEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
+    if ((event.key === 'Backspace' || event.key === 'Delete') && atStart) {
+      const previous = blocks[index - 1];
+      if (previous && previous.type !== 'text') {
+        event.preventDefault();
+        remove(previous.id);
+      }
+    }
+    if (event.key === 'Delete' && atEnd) {
+      const next = blocks[index + 1];
+      if (next && next.type !== 'text') {
+        event.preventDefault();
+        remove(next.id);
+      }
     }
   }
-  function addPiece(media: CommentMedia) {
-    if (onAddMedia) onAddMedia(media);
-    else onMedia?.([...pendingMedia, media].slice(0, 8));
-  }
 
+  const simple = blocks.length === 1 && blocks[0]?.type === 'text';
   const me = actor().id;
   const threads = nestComments(comments, me, canDelete);
+
+  function bindField(id: string, node: HTMLTextAreaElement | null) {
+    fields.current[id] = node;
+    if (!node) return;
+    node.style.height = 'auto';
+    node.style.height = `${node.scrollHeight}px`;
+  }
+
+  function textField(piece: Piece & { type: 'text' }, index: number, alone: boolean) {
+    const empty = blocks.every((item) => item.type !== 'text' || item.text === '');
+    return (
+      <textarea
+        key={piece.id}
+        ref={(node) => bindField(piece.id, node)}
+        id={index === blocks.findIndex((item) => item.type === 'text') ? inputId : undefined}
+        data-block={piece.id}
+        value={piece.text}
+        rows={1}
+        onChange={(event) => {
+          write(piece.id, event.target.value);
+          event.target.style.height = 'auto';
+          event.target.style.height = `${event.target.scrollHeight}px`;
+          mark(event.target);
+        }}
+        onSelect={(event) => mark(event.currentTarget)}
+        onKeyUp={(event) => mark(event.currentTarget)}
+        onPaste={onPaste}
+        onKeyDown={(event) => onKey(event, index)}
+        placeholder={empty && index === blocks.findIndex((item) => item.type === 'text') ? 'Escreva um comentário…' : ''}
+        className={alone
+          ? 'max-h-28 min-h-[38px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'
+          : 'max-h-28 min-h-[32px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'}
+      />
+    );
+  }
+
+  function mediaPiece(piece: Exclude<Piece, { type: 'text' }>) {
+    const wide = piece.type === 'image' || piece.type === 'video' || piece.type === 'audio';
+    return (
+      <div key={piece.id} className={wide ? 'relative w-full' : 'relative w-fit max-w-full'}>
+        {piece.type === 'audio' ? <WaveAudio url={piece.url} onRemove={() => remove(piece.id)} /> : null}
+        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block max-h-[280px] min-h-[140px] w-full rounded-xl bg-black object-contain" /> : null}
+        {piece.type === 'image' ? <img src={piece.url} alt="" className="block h-auto max-h-[280px] w-full rounded-xl object-contain" /> : null}
+        {piece.type === 'gif' || piece.type === 'sticker' ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
+        {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs text-[#4a4560]"><FileText className="h-3.5 w-3.5" />{piece.name || 'Arquivo'}</span> : null}
+        {piece.type === 'audio' ? null : (
+          <button type="button" aria-label="Remover anexo" className="absolute right-2 top-2 rounded-full bg-card p-0.5" onClick={() => remove(piece.id)}><X className="h-3 w-3" /></button>
+        )}
+      </div>
+    );
+  }
+
+  const tools = (
+    <div className="flex shrink-0 items-center gap-0.5">
+      <button type="button" data-comment-tool aria-label="Anexar arquivo" onMouseDown={() => { const id = place.current.id; const field = fields.current[id]; if (field) mark(field); }} onClick={() => document.getElementById(`${inputId}-arquivo`)?.click()} className={commentTool(false)}><Paperclip className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      <button type="button" data-comment-tool aria-label="Emoji" aria-expanded={panel === 'emoji'} onClick={() => setPanel((current) => current === 'emoji' ? null : 'emoji')} className={commentTool(panel === 'emoji')}><Smile className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      <button type="button" data-comment-tool aria-label="Figurinha" aria-expanded={panel === 'sticker'} onClick={() => setPanel((current) => current === 'sticker' ? null : 'sticker')} className={commentTool(panel === 'sticker')}><Sticker className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      <button type="button" data-comment-tool aria-label="GIF ou imagem" aria-expanded={panel === 'gif'} onClick={() => setPanel((current) => current === 'gif' ? null : 'gif')} className={commentTool(panel === 'gif')}><ImagePlay className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+    </div>
+  );
+
+  const sendButtons = (
+    <>
+      <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}>
+        <Mic className="h-[19px] w-[19px]" strokeWidth={2} />
+      </button>
+      <button type="submit" aria-label={blocks.some((item) => item.type !== 'text' && item.url.startsWith('blob:')) ? 'Enviando' : 'Enviar'} disabled={!ready} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]">
+        <Send className="h-[18px] w-[18px]" strokeWidth={2.2} />
+      </button>
+    </>
+  );
 
   return (
     <div className="mt-3 border-t border-border pt-3">
       <CommentThread comments={threads} reveal={reveal} onLike={onLike} onDelete={(id) => onDelete?.(id)} onReply={beginReply} />
       <form data-comment-chat onSubmit={submit} className="mt-2">
-        {pendingMedia.length ? (
-          <div className="mb-2 flex flex-col gap-2">
-            {pendingMedia.some((item) => item.kind === 'audio' || item.kind === 'document') ? (
-              <div className="flex flex-col gap-1.5">
-                {pendingMedia.filter((item) => item.kind === 'audio' || item.kind === 'document').map((media) => (
-                  <div key={media.url} className={media.kind === 'audio' ? 'w-full' : 'relative w-fit max-w-full'}>
-                    {media.kind === 'audio' ? <WaveAudio url={media.url} onRemove={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))} /> : <span className="inline-flex items-center gap-1 rounded-xl bg-[#F5F7FC] px-2 py-1 pr-7 text-xs"><FileText className="h-3.5 w-3.5" />{media.name || 'Arquivo'}</span>}
-                    {media.kind === 'audio' ? null : <button type="button" aria-label="Remover anexo" className="absolute -right-1 -top-1 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {pendingMedia.some((item) => item.kind === 'sticker' || item.kind === 'gif') ? (
-              <div className="flex w-full flex-wrap gap-2">
-                {pendingMedia.filter((item) => item.kind === 'sticker' || item.kind === 'gif').map((media) => (
-                  <div key={media.url} className="relative inline-block">
-                    <img src={media.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />
-                    <button type="button" aria-label="Remover anexo" className="absolute -right-1 -top-1 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {pendingMedia.some((item) => item.kind === 'image') ? (
-              <div className="flex w-full flex-col gap-2">
-                {pendingMedia.filter((item) => item.kind === 'image').map((media) => (
-                  <div key={media.url} className="relative w-full">
-                    <img src={media.url} alt="" className="block h-auto max-h-[420px] w-full rounded-xl" />
-                    <button type="button" aria-label="Remover anexo" className="absolute right-2 top-2 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {pendingMedia.some((item) => item.kind === 'video') ? (
-              <div className="flex w-full flex-col gap-2">
-                {pendingMedia.filter((item) => item.kind === 'video').map((media) => (
-                  <div key={media.url} className="relative w-full">
-                    <video src={media.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />
-                    <button type="button" aria-label="Remover anexo" className="absolute right-2 top-2 rounded-full bg-card p-0.5" onClick={() => onMedia?.(pendingMedia.filter((item) => item.url !== media.url))}><X className="h-3 w-3" /></button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
         {reply ? <ReplyChip name={reply.name} onCancel={cancelReply} /> : null}
         <label className="sr-only" htmlFor={inputId}>Comentário</label>
         <input type="file" multiple className="hidden" id={`${inputId}-arquivo`} accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.slice(0, 8).forEach((file) => onFile?.(file)); }} />
-        <div className="flex items-center gap-1 rounded-full border-[1.5px] border-transparent bg-[#f6f5fa] py-[5px] pr-1.5 pl-1.5 transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]">
-          <div className="flex shrink-0 items-center gap-0.5">
-            <button type="button" data-comment-tool aria-label="Anexar arquivo" onClick={() => document.getElementById(`${inputId}-arquivo`)?.click()} className={commentTool(false)}><Paperclip className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-            <button type="button" data-comment-tool aria-label="Emoji" aria-expanded={panel === 'emoji'} onClick={() => setPanel((current) => current === 'emoji' ? null : 'emoji')} className={commentTool(panel === 'emoji')}><Smile className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-            <button type="button" data-comment-tool aria-label="Figurinha" aria-expanded={panel === 'sticker'} onClick={() => setPanel((current) => current === 'sticker' ? null : 'sticker')} className={commentTool(panel === 'sticker')}><Sticker className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-            <button type="button" data-comment-tool aria-label="GIF ou imagem" aria-expanded={panel === 'gif'} onClick={() => setPanel((current) => current === 'gif' ? null : 'gif')} className={commentTool(panel === 'gif')}><ImagePlay className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-          </div>
-          <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />
-          <textarea
-            ref={fieldRef}
-            id={inputId}
-            value={draft}
-            rows={1}
-            onChange={(event) => onDraft(event.target.value)}
-            onPaste={onPaste}
-            onKeyDown={onKey}
-            placeholder={pendingMedia.length ? '' : 'Escreva um comentário…'}
-            className="max-h-28 min-h-[38px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]"
-          />
-          <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}>
-            <Mic className="h-[19px] w-[19px]" strokeWidth={2} />
-          </button>
-          <button type="submit" aria-label={pendingMedia.some((item) => item.url.startsWith('blob:')) ? 'Enviando' : 'Enviar'} disabled={!canSend()} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]">
-            <Send className="h-[18px] w-[18px]" strokeWidth={2.2} />
-          </button>
+        <div className={`bg-[#f6f5fa] transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)] ${simple ? 'flex items-center gap-1 rounded-full border-[1.5px] border-transparent py-[5px] pr-1.5 pl-1.5' : 'rounded-[22px] border-[1.5px] border-transparent px-2 py-2'}`}>
+          {simple ? (
+            <>
+              {tools}
+              <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />
+              {blocks[0]?.type === 'text' ? textField(blocks[0], 0, true) : null}
+              {sendButtons}
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col gap-1.5 px-1">
+                {blocks.map((piece, index) => (piece.type === 'text' ? textField(piece, index, false) : mediaPiece(piece)))}
+              </div>
+              <div className="mt-1 flex items-center gap-1">
+                {tools}
+                <span className="flex-1" />
+                {sendButtons}
+              </div>
+            </>
+          )}
         </div>
-        <ComposerExtras hideTrigger panel={panel} onPanel={setPanel} onEmoji={insertEmoji} onSticker={(url) => addPiece({ kind: 'sticker', url })} onGif={(url) => addPiece({ kind: 'gif', url })} />
+        <ComposerExtras hideTrigger panel={panel} onPanel={setPanel} onEmoji={insertEmoji} onSticker={(url) => addMedia({ kind: 'sticker', url })} onGif={(url) => addMedia({ kind: 'gif', url })} />
       </form>
     </div>
   );
@@ -249,6 +432,7 @@ function nestComments(comments: SocialComment[], me: string, canDelete?: (id: st
     author: comment.author,
     avatar: comment.avatar,
     body: comment.body,
+    blocks: comment.blocks,
     ...commentClock(comment.time, comment.createdAt),
     likes: comment.likes,
     liked: comment.liked,

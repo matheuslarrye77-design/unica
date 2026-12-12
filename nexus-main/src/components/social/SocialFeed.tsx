@@ -13,6 +13,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ExpandProvider } from './ReadMore';
 import { FeedPreview } from './FeedPreview';
 import { PostCard } from './PostCard';
+import type { CommentSlot } from './Comments';
 import { SharePostDialog } from './SharePostDialog';
 import { RecognitionComposer } from './RecognitionComposer';
 import type { CommentMedia, SocialPost } from './types';
@@ -24,8 +25,8 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const { isLeader: gestao } = useInstitution();
   const [posts, setPosts] = useState<SocialPost[]>([]);
   const [reposts, setReposts] = useState<Repost[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [commentMedia, setCommentMedia] = useState<Record<string, CommentMedia[]>>({});
+  const slots = useRef<Record<string, CommentSlot | null>>({});
+  const waiting = useRef<Record<string, CommentMedia[]>>({});
   const [savedOnly, setSavedOnly] = useState(false);
   const query = usePageSearch().query;
   const [feedError, setFeedError] = useState(false);
@@ -58,19 +59,33 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     attachCommentFile(postId, file, kind);
   }
 
+  function giveCommentFile(postId: string, media: CommentMedia) {
+    const slot = slots.current[postId];
+    if (slot) slot.add(media);
+    else waiting.current[postId] = [...(waiting.current[postId] ?? []), media].slice(0, 8);
+  }
+
+  function retargetCommentFile(postId: string, from: string, to: string) {
+    const slot = slots.current[postId];
+    if (slot) slot.swap(from, to);
+    else waiting.current[postId] = (waiting.current[postId] ?? []).map((item) => (item.url === from ? { ...item, url: to } : item));
+  }
+
+  function forgetCommentFile(postId: string, url: string) {
+    const slot = slots.current[postId];
+    if (slot) slot.drop(url);
+    else waiting.current[postId] = (waiting.current[postId] ?? []).filter((item) => item.url !== url);
+  }
+
   function attachCommentFile(postId: string, file: File, kind: CommentMedia['kind']) {
     const local = URL.createObjectURL(file);
-    const placeholder: CommentMedia = { kind, url: local, name: kind === 'image' ? file.name : file.name };
-    setCommentMedia((current) => ({ ...current, [postId]: [...(current[postId] ?? []), placeholder].slice(0, 8) }));
+    giveCommentFile(postId, { kind, url: local, name: file.name });
     void uploadMedia(file).then((uploaded) => {
       URL.revokeObjectURL(local);
-      setCommentMedia((current) => ({
-        ...current,
-        [postId]: (current[postId] ?? []).map((item) => (item.url === local ? { ...item, url: uploaded.url } : item)),
-      }));
+      retargetCommentFile(postId, local, uploaded.url);
     }).catch(() => {
       URL.revokeObjectURL(local);
-      setCommentMedia((current) => ({ ...current, [postId]: (current[postId] ?? []).filter((item) => item.url !== local) }));
+      forgetCommentFile(postId, local);
       toast.error('Não foi possível enviar o arquivo.');
     });
   }
@@ -197,8 +212,6 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
           anchorId={cardKey}
           post={{ ...post, commentsOpen: openCard === cardKey }}
           repost={repost ? { name: repost.userName, avatar: repost.avatar, note: repost.note } : undefined}
-          commentDraft={drafts[post.id] ?? ''}
-          onCommentDraft={(value) => setDrafts((current) => ({ ...current, [post.id]: value }))}
           onLike={() => void likeFeedPost(post.id, 'like').then((result) => { holdFeed(); replace(result.post); }).catch(() => toast.error('Não foi possível registrar a reação.'))}
           onReact={(kind) => void likeFeedPost(post.id, kind).then((result) => { holdFeed(); replace(result.post); }).catch(() => toast.error('Não foi possível registrar a reação.'))}
           onToggleSave={() => {
@@ -216,28 +229,30 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
             setOpenCard(open ? cardKey : null);
             if (open) window.setTimeout(() => document.getElementById(`comentario-${cardKey}`)?.focus(), 0);
           }}
-          onAddComment={(replyTo) => {
-            const text = (drafts[post.id] ?? '').trim();
-            const media = commentMedia[post.id] ?? [];
+          onAddComment={(replyTo, draft) => {
+            const text = (draft?.body ?? '').trim();
+            const media = draft?.media ?? [];
             if (media.some((item) => item.url.startsWith('blob:'))) {
               toast.error('Espere o arquivo terminar de enviar.');
               return;
             }
             if (!text && media.length === 0) return;
-            void commentFeedPost(post.id, text, media, replyTo).then((result) => {
+            void commentFeedPost(post.id, text, media, replyTo, draft?.blocks).then((result) => {
               holdFeed();
               replace({ ...result.post, commentsOpen: true });
-              setDrafts((current) => ({ ...current, [post.id]: '' }));
-              setCommentMedia((current) => ({ ...current, [post.id]: [] }));
             }).catch(() => toast.error('Não foi possível comentar.'));
           }}
-          pendingMedia={commentMedia[post.id] ?? []}
-          onMedia={(media) => setCommentMedia((current) => ({ ...current, [post.id]: media }))}
           onFile={(file) => stageCommentFile(post.id, file)}
           onGifFile={(file) => stageCommentFile(post.id, file, 'gif')}
           onAudioFile={(file) => stageCommentFile(post.id, file, 'audio')}
           onPasteFile={(file) => stageCommentFile(post.id, file)}
-          onAddMedia={(media) => setCommentMedia((current) => ({ ...current, [post.id]: [...(current[post.id] ?? []), media].slice(0, 8) }))}
+          onSlot={(slot) => {
+            slots.current[post.id] = slot;
+            if (!slot) return;
+            const queued = waiting.current[post.id] ?? [];
+            waiting.current[post.id] = [];
+            queued.forEach((item) => slot.add(item));
+          }}
           onLikeComment={(commentId) => void likeFeedComment(post.id, commentId).then((result) => replace({ ...result.post, commentsOpen: true })).catch(() => toast.error('Não foi possível curtir o comentário.'))}
           onVote={(optionId) => void voteFeedPost(post.id, optionId).then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar o voto.'))}
           onDelete={!repost && canRemove(post) ? () => void removePost(post) : undefined}

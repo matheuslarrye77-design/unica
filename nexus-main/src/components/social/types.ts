@@ -8,6 +8,16 @@ export type Attachment = {
 
 export type CommentMedia = { kind: 'gif' | 'sticker' | 'image' | 'video' | 'audio' | 'document'; url: string; name?: string };
 
+export type CommentBlock =
+  | { type: 'text'; text: string }
+  | { type: CommentMedia['kind']; url: string; name?: string };
+
+export type CommentDraft = {
+  body: string;
+  media: CommentMedia[];
+  blocks: CommentBlock[];
+};
+
 export function commentMediaList(media?: CommentMedia | CommentMedia[]): CommentMedia[] {
   if (!media) return [];
   return Array.isArray(media) ? media : [media];
@@ -28,6 +38,7 @@ export type SocialComment = {
   time: string;
   likes: number;
   liked: boolean;
+  blocks?: CommentBlock[];
   media?: CommentMedia | CommentMedia[];
   replyTo?: string;
   createdAt?: string;

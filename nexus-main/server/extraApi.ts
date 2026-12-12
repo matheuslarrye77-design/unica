@@ -41,6 +41,10 @@ type Comment = {
   likes: number;
   likedBy: string[];
   media?: { kind: 'gif' | 'sticker' | 'image' | 'video' | 'audio' | 'document'; url: string; name?: string } | { kind: 'gif' | 'sticker' | 'image' | 'video' | 'audio' | 'document'; url: string; name?: string }[];
+  blocks?: (
+    | { type: 'text'; text: string }
+    | { type: 'gif' | 'sticker' | 'image' | 'video' | 'audio' | 'document'; url: string; name?: string }
+  )[];
   replyTo?: string;
   createdAt?: string;
 };
@@ -310,6 +314,27 @@ function cleanMedia(value: unknown): { kind: 'gif' | 'sticker' | 'image' | 'vide
 function cleanMediaList(value: unknown) {
   const list = Array.isArray(value) ? value : value ? [value] : [];
   return list.map((item) => cleanMedia(item)).filter((item): item is NonNullable<ReturnType<typeof cleanMedia>> => Boolean(item)).slice(0, 8);
+}
+
+function cleanCommentBlocks(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  const blocks: NonNullable<Comment['blocks']> = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || blocks.length >= 24) continue;
+    const row = item as Record<string, unknown>;
+    const type = String(row.type ?? '');
+    if (type === 'text') {
+      const text = String(row.text ?? '').slice(0, 2000);
+      if (!text.trim()) continue;
+      blocks.push({ type: 'text', text });
+      continue;
+    }
+    const media = cleanMedia({ kind: type, url: row.url, name: row.name });
+    if (!media) continue;
+    if (blocks.filter((block) => block.type !== 'text').length >= 8) continue;
+    blocks.push({ type: media.kind, url: media.url, ...(media.name ? { name: media.name } : {}) });
+  }
+  return blocks;
 }
 
 function reactionsOf(post: FeedPost): Reaction[] {
@@ -718,6 +743,7 @@ export function extraApi(): Connect.NextHandleFunction {
         likes: comment.likedBy?.length ?? comment.likes,
         liked: (comment.likedBy ?? []).includes(userId),
         media: comment.media,
+        ...(comment.blocks?.length ? { blocks: comment.blocks } : {}),
         replyTo: comment.replyTo,
         createdAt: comment.createdAt,
       })),
@@ -1572,9 +1598,12 @@ export function extraApi(): Connect.NextHandleFunction {
 
       const commentMatch = /^\/api\/feed\/([^/]+)\/comments$/.exec(url);
       if (req.method === 'POST' && commentMatch) {
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as { body?: string; media?: unknown; replyTo?: unknown };
-        const text = String(body.body ?? '').trim();
-        const media = cleanMediaList(body.media);
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { body?: string; media?: unknown; replyTo?: unknown; blocks?: unknown };
+        const blocks = cleanCommentBlocks(body.blocks);
+        const text = (blocks.length ? blocks.flatMap((block) => (block.type === 'text' ? [block.text.trim()] : [])).join('\n') : String(body.body ?? '')).trim();
+        const media = blocks.length
+          ? blocks.flatMap((block) => (block.type === 'text' ? [] : [{ kind: block.type, url: block.url, ...(block.name ? { name: block.name } : {}) }]))
+          : cleanMediaList(body.media);
         if (!text && media.length === 0) return send(res, 400, { error: 'body' });
         if (text.length > 2000) return send(res, 400, { error: 'body' });
         const result = await applyFeed(res, (feed) => {
@@ -1596,6 +1625,7 @@ export function extraApi(): Connect.NextHandleFunction {
             likes: 0,
             likedBy: [],
             media,
+            ...(blocks.length ? { blocks } : {}),
             replyTo: replyTo || undefined,
             createdAt: new Date().toISOString(),
           });

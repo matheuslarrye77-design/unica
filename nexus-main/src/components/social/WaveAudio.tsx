@@ -22,10 +22,9 @@ function waveHeights(seed: string, count: number) {
 }
 
 function barCount(width: number) {
-  if (width < 24) return 0;
-  let count = Math.round((width + 2) / 5);
-  if (count * 3 > width) count = Math.floor(width / 3);
-  return Math.max(4, count);
+  const pitch = 5;
+  if (width < pitch) return 0;
+  return Math.floor((width + 2) / pitch);
 }
 
 export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onRemove?: () => void }> = ({ url, start = 0, duration, onRemove }) => {
@@ -36,7 +35,7 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
   const [active, setActive] = useState(false);
   const [at, setAt] = useState(start);
   const [known, setKnown] = useState(duration && duration > 0 ? duration : 0);
-  const [bars, setBars] = useState<number[]>(() => waveHeights(url, 36));
+  const [bars, setBars] = useState<number[]>([]);
 
   const length = () => {
     if (duration && duration > 0) return duration;
@@ -173,15 +172,15 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
           <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" fill="currentColor" /></svg>
         )}
       </button>
-      <div ref={waveRef} className="relative flex h-[30px] min-w-0 flex-1 cursor-pointer items-center" onClick={seek}>
-        <span className="flex h-[30px] w-full items-center justify-between">
+      <div ref={waveRef} className="relative flex h-[30px] min-w-[140px] flex-1 cursor-pointer items-center" onClick={seek}>
+        <span className="flex h-[30px] w-full items-center gap-0.5 overflow-hidden">
           {bars.map((height, index) => (
             <i key={index} className={`block w-[3px] shrink-0 rounded-sm ${index < lit ? 'bg-[#6644e0]' : 'bg-[#d9ccff]'}`} style={{ height }} />
           ))}
         </span>
         <span className="pointer-events-none absolute top-px bottom-px z-[1] w-0.5 rounded-sm bg-[#4600f3] shadow-[0_0_0_2px_#fff]" style={{ left: `${ratio * 100}%`, opacity: moved ? 1 : 0 }} />
       </div>
-      <span className="min-w-8 text-right text-[12.5px] font-bold text-[#4a4560] tabular-nums">{clock(moved ? offset : total)}</span>
+      <span className="min-w-8 shrink-0 text-right text-[12.5px] font-bold text-[#4a4560] tabular-nums">{clock(moved ? offset : total)}</span>
       <button type="button" aria-label="Velocidade" onClick={cycle} className="h-6 min-w-[34px] shrink-0 rounded-full bg-white px-2 text-[11.5px] font-extrabold text-[#4f33b8] shadow-[0_1px_2px_rgba(31,27,46,0.06),0_4px_10px_-4px_rgba(31,27,46,0.16)]">{rateLabel(rate)}</button>
       {onRemove ? <button type="button" aria-label="Remover áudio" onClick={onRemove} className="grid h-6 w-6 shrink-0 place-items-center text-[16px] leading-none text-[#1f1b2e]">×</button> : null}
     </div>

@@ -569,8 +569,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                 <PostCard
                   preview
                   post={previewPost()}
-                  commentDraft=""
-                  onCommentDraft={() => undefined}
                   onLike={() => undefined}
                   onShare={() => undefined}
                   onToggleComments={() => undefined}

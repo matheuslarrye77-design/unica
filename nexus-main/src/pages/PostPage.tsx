@@ -25,8 +25,6 @@ export const PostPage: FC = () => {
       {post ? (
         <PostCard
           post={{ ...post, commentsOpen: true }}
-          commentDraft=""
-          onCommentDraft={() => undefined}
           onLike={() => undefined}
           onShare={() => undefined}
           onToggleComments={() => undefined}

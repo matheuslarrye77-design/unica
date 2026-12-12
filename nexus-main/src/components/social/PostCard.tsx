@@ -8,13 +8,13 @@ import { WaveAudio } from './WaveAudio';
 import { useState, type FC, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { AnnouncementPost } from './AnnouncementPost';
-import { Comments } from './Comments';
+import { Comments, type CommentSlot } from './Comments';
 import { EventPost } from './EventPost';
 import { PollPost } from './PollPost';
 import { PostActions } from './PostActions';
 import { RecognitionPost } from './RecognitionPost';
 import { CreatePost, type NewPostDraft } from './CreatePost';
-import type { CommentMedia, PostBlock, SocialPost } from './types';
+import type { CommentDraft, PostBlock, SocialPost } from './types';
 
 const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVote: (optionId: string) => void }> = ({ blocks, domId, post, onVote }) => {
   const postId = post.id;
@@ -91,31 +91,27 @@ const kindLabel: Partial<Record<SocialPost['kind'], string>> = {
 
 export const PostCard: FC<{
   post: SocialPost;
-  commentDraft: string;
-  onCommentDraft: (value: string) => void;
   onLike: () => void;
   onReact?: (kind: 'like' | 'love') => void;
   onToggleSave?: () => void;
   onShare: () => void;
   onToggleComments: () => void;
-  onAddComment: (replyTo?: string) => void;
+  onAddComment: (replyTo?: string, draft?: CommentDraft) => void;
   onLikeComment: (commentId: string) => void;
   onVote: (optionId: string) => void;
   onDelete?: () => void;
   onSaveEdit?: (draft: NewPostDraft) => void | Promise<void>;
   canDeleteComment?: (commentId: string) => boolean;
   onDeleteComment?: (commentId: string) => void;
-  pendingMedia?: CommentMedia[];
-  onMedia?: (media: CommentMedia[]) => void;
   onFile?: (file: File) => void;
   onPasteFile?: (file: File) => void;
   onGifFile?: (file: File) => void;
   onAudioFile?: (file: File) => void;
-  onAddMedia?: (media: CommentMedia) => void;
+  onSlot?: (slot: CommentSlot | null) => void;
   repost?: { name: string; avatar: string; note: string };
   anchorId?: string;
   preview?: boolean;
-}> = ({ post, commentDraft, onCommentDraft, onLike, onReact, onToggleSave, onShare, onToggleComments, onAddComment, onLikeComment, onVote, onDelete, onSaveEdit, canDeleteComment, onDeleteComment, pendingMedia, onMedia, onFile, onGifFile, onPasteFile, onAudioFile, onAddMedia, repost, anchorId }) => {
+}> = ({ post, onLike, onReact, onToggleSave, onShare, onToggleComments, onAddComment, onLikeComment, onVote, onDelete, onSaveEdit, canDeleteComment, onDeleteComment, onFile, onGifFile, onPasteFile, onAudioFile, onSlot, repost, anchorId }) => {
   const plain = post.kind === 'text' || post.kind === 'image' || post.kind === 'leadership';
   const domId = anchorId ?? post.id;
   const composed = post.kind === 'recognition' || post.kind === 'announcement';
@@ -256,17 +252,13 @@ export const PostCard: FC<{
         <Comments
           inputId={`comentario-${domId}`}
           comments={post.comments}
-          draft={commentDraft}
-          onDraft={onCommentDraft}
           onSubmit={onAddComment}
           onLike={onLikeComment}
-          pendingMedia={pendingMedia}
-          onMedia={onMedia}
           onFile={onFile}
           onGifFile={onGifFile}
           onPasteFile={onPasteFile}
           onAudioFile={onAudioFile}
-          onAddMedia={onAddMedia}
+          onSlot={onSlot}
           canDelete={canDeleteComment}
           onDelete={onDeleteComment}
         />

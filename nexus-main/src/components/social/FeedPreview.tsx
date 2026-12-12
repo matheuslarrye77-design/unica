@@ -55,7 +55,6 @@ const initialPreview: SocialPost[] = [
 
 export const FeedPreview: FC = () => {
   const [posts, setPosts] = useState(initialPreview);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
 
   function patch(id: string, update: (post: SocialPost) => SocialPost) {
     setPosts((current) => current.map((post) => (post.id === id ? update(post) : post)));
@@ -69,20 +68,17 @@ export const FeedPreview: FC = () => {
           key={post.id}
           preview
           post={post}
-          commentDraft={drafts[post.id] ?? ''}
-          onCommentDraft={(value) => setDrafts((current) => ({ ...current, [post.id]: value }))}
           onLike={() => patch(post.id, (item) => ({ ...item, liked: !item.liked, likes: item.likes + (item.liked ? -1 : 1) }))}
           onShare={() => toast('Prévia: esta publicação não entra no mural.')}
           onToggleComments={() => setPosts((current) => current.map((item) => ({ ...item, commentsOpen: item.id === post.id ? !post.commentsOpen : false })))}
-          onAddComment={(replyTo) => {
-            const text = (drafts[post.id] ?? '').trim();
-            if (!text) return;
+          onAddComment={(replyTo, draft) => {
+            const text = (draft?.body ?? '').trim();
+            if (!text && !draft?.media?.length) return;
             patch(post.id, (item) => ({
               ...item,
               commentsOpen: true,
-              comments: [...item.comments, { id: `previa-${Date.now()}`, author: 'Você', avatar: avatar('Matheus'), body: text, time: 'agora', likes: 0, liked: false, replyTo }],
+              comments: [...item.comments, { id: `previa-${Date.now()}`, author: 'Você', avatar: avatar('Matheus'), body: text, blocks: draft?.blocks, media: draft?.media, time: 'agora', likes: 0, liked: false, replyTo }],
             }));
-            setDrafts((current) => ({ ...current, [post.id]: '' }));
           }}
           onLikeComment={() => undefined}
           onVote={() => undefined}

@@ -4,7 +4,7 @@ import { useEffect, useState, type FC } from 'react';
 import { forgetSticker, keepSticker, stickerIsSaved } from '@/lib/stickers';
 import { WaveAudio } from './WaveAudio';
 import { ZoomImage } from './PhotoGallery';
-import type { CommentMedia } from './types';
+import type { CommentBlock, CommentMedia } from './types';
 
 export type ThreadComment = {
   id: string;
@@ -15,6 +15,7 @@ export type ThreadComment = {
   timeTitle: string;
   likes: number;
   liked: boolean;
+  blocks?: CommentBlock[];
   media?: CommentMedia[];
   canDelete: boolean;
   saveStickers: boolean;
@@ -50,7 +51,7 @@ export const CommentThread: FC<{
   onLike: (id: string) => void;
   onDelete: (id: string) => void;
   onReply: (rootId: string, author: string) => void;
-}> = ({ comments, reveal, fill = false, onLike, onDelete, onReply }) => {
+}> = ({ comments, reveal, onLike, onDelete, onReply }) => {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [menu, setMenu] = useState<string | null>(null);
 
@@ -75,7 +76,7 @@ export const CommentThread: FC<{
   return (
     <div>
       {comments.map((comment) => (
-        <CommentRow key={comment.id} comment={comment} rootId={comment.id} nested={false} fill={fill} open={Boolean(open[comment.id])} menu={menu} onToggle={() => setOpen((current) => ({ ...current, [comment.id]: !current[comment.id] }))} onMenu={setMenu} onLike={onLike} onDelete={onDelete} onReply={onReply} />
+        <CommentRow key={comment.id} comment={comment} rootId={comment.id} nested={false} open={Boolean(open[comment.id])} menu={menu} onToggle={() => setOpen((current) => ({ ...current, [comment.id]: !current[comment.id] }))} onMenu={setMenu} onLike={onLike} onDelete={onDelete} onReply={onReply} />
       ))}
     </div>
   );
@@ -85,7 +86,6 @@ const CommentRow: FC<{
   comment: ThreadComment;
   rootId: string;
   nested: boolean;
-  fill: boolean;
   open: boolean;
   menu: string | null;
   onToggle: () => void;
@@ -93,20 +93,19 @@ const CommentRow: FC<{
   onLike: (id: string) => void;
   onDelete: (id: string) => void;
   onReply: (rootId: string, author: string) => void;
-}> = ({ comment, rootId, nested, fill, open, menu, onToggle, onMenu, onLike, onDelete, onReply }) => {
+}> = ({ comment, rootId, nested, open, menu, onToggle, onMenu, onLike, onDelete, onReply }) => {
   const count = comment.replies.length;
   const menuOpen = menu === comment.id;
   return (
     <div className={`group relative flex gap-2.5 ${nested ? 'py-1.5' : 'py-2'}`}>
       <Avatar name={comment.author} src={comment.avatar} small={nested} />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <div className={`max-w-full rounded-[6px_18px_18px_18px] bg-[#f6f5fa] px-3.5 pt-2 pb-[9px] ${fill && comment.media?.length ? 'w-full' : ''}`}>
+        <div className="w-full self-stretch rounded-[6px_18px_18px_18px] bg-[#f6f5fa] px-3.5 pt-2 pb-[9px]">
           <div className="flex items-baseline gap-2">
             <b className="text-[13px] font-bold text-[#1f1b2e]">{comment.author}</b>
             <time title={comment.timeTitle} className="cursor-default text-[11.5px] text-[#8a85a0]">{comment.time}</time>
           </div>
-          {comment.body ? <CommentBody text={comment.body} /> : null}
-          <CommentMediaBlock media={comment.media} saveStickers={comment.saveStickers} />
+          <CommentContent comment={comment} />
         </div>
         <div className="ml-0.5 flex items-center gap-0.5">
           <button type="button" aria-label={comment.liked ? `Descurtir, ${comment.likes}` : `Curtir, ${comment.likes}`} aria-pressed={comment.liked} onClick={() => onLike(comment.id)} className={`inline-flex h-[26px] items-center gap-[5px] rounded-full px-[9px] text-[12px] font-semibold ${comment.liked ? 'bg-[#f6f3ff] text-[#6644e0]' : 'text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#4f33b8]'}`}>
@@ -142,7 +141,7 @@ const CommentRow: FC<{
         {count > 0 && open ? (
           <div className="w-full">
             {comment.replies.map((reply) => (
-              <CommentRow key={reply.id} comment={reply} rootId={rootId} nested fill={fill} open={false} menu={menu} onToggle={() => undefined} onMenu={onMenu} onLike={onLike} onDelete={onDelete} onReply={onReply} />
+              <CommentRow key={reply.id} comment={reply} rootId={rootId} nested open={false} menu={menu} onToggle={() => undefined} onMenu={onMenu} onLike={onLike} onDelete={onDelete} onReply={onReply} />
             ))}
           </div>
         ) : null}
@@ -156,6 +155,26 @@ function Avatar({ name, src, small }: { name: string; src?: string; small?: bool
   if (src) return <img src={src} alt="" className={`${size} shrink-0 rounded-full bg-[#ece6ff] object-cover`} />;
   const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('');
   return <span className={`${size} grid shrink-0 place-items-center rounded-full bg-[#ece6ff] font-bold text-[#4f33b8]`}>{letters}</span>;
+}
+
+function CommentContent({ comment }: { comment: ThreadComment }) {
+  if (comment.blocks?.length) {
+    return (
+      <div className="flex w-full flex-col gap-1.5">
+        {comment.blocks.map((block, index) => (block.type === 'text' ? (
+          <CommentBody key={`texto-${index}`} text={block.text} />
+        ) : (
+          <CommentMediaBlock key={`${block.type}-${index}`} media={[{ kind: block.type, url: block.url, name: block.name }]} saveStickers={comment.saveStickers} />
+        )))}
+      </div>
+    );
+  }
+  return (
+    <>
+      {comment.body ? <CommentBody text={comment.body} /> : null}
+      <CommentMediaBlock media={comment.media} saveStickers={comment.saveStickers} />
+    </>
+  );
 }
 
 function CommentBody({ text }: { text: string }) {
