@@ -1,20 +1,19 @@
 import { FeedbackDialog } from '@/components/FeedbackDialog';
-import { AudioTrim } from '@/components/social/AudioTrim';
-import { ComposerExtras } from '@/components/social/ComposerExtras';
+import { PageFrame } from '@/components/shell/PageFrame';
+import { shownBesideMedia } from '@/components/social/composerBreak';
 import { PageHero } from '@/components/social/LilacWash';
 import { WaveAudio } from '@/components/social/WaveAudio';
-import { PageFrame } from '@/components/shell/PageFrame';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { uploadMedia } from '@/lib/feed';
-import { isLeader, loadFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionAttachment, type SuggestionStatus } from '@/lib/institution';
+import { type JournalCommentBlock } from '@/data/journal';
+import { isLeader, loadFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionBlock, type SuggestionStatus } from '@/lib/institution';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
+import { usePageSearch } from '@/lib/pageSearch';
 import { actor, useDemoProfile } from '@/lib/session';
 import { cn } from '@/lib/utils';
-import { ChevronDown, ChevronRight, FileText, Film, Filter, Image as ImageIcon, ImagePlay, MessageSquare, Mic, Paperclip, Plus, Send, Smile, Sticker } from 'lucide-react';
-import { usePageSearch } from '@/lib/pageSearch';
+import { JournalCommentBox } from '@/pages/JournalCommentBox';
+import { ChevronDown, ChevronRight, FileText, Filter, MessageSquare, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FC, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
 const STATUS: Record<SuggestionStatus, { label: string; dot: string }> = {
@@ -329,19 +328,58 @@ export const FeedbacksPage: FC = () => {
   );
 };
 
-type ReplyFile = SuggestionAttachment & { id: string };
-type ReplyPanel = 'emoji' | 'sticker' | 'gif' | null;
-
-function kindOf(file: File): SuggestionAttachment['kind'] {
-  const name = file.name.toLowerCase();
-  if (file.type.startsWith('audio/')) return 'audio';
-  if (file.type === 'image/gif' || name.endsWith('.gif')) return 'gif';
-  if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(name)) return 'image';
-  if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(name)) return 'video';
-  return 'document';
+function ReplyBlocks({ blocks }: { blocks: SuggestionBlock[] }) {
+  const rows: ReactNode[] = [];
+  let pack: SuggestionBlock[] = [];
+  const flush = () => {
+    if (!pack.length) return;
+    const items = pack;
+    pack = [];
+    rows.push(
+      <div key={`figuras-${rows.length}`} className="flex w-full flex-wrap gap-2">
+        {items.map((block, index) => block.type === 'text' ? null : (
+          <img key={`${block.url}-${index}`} src={block.url} alt={block.type === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />
+        ))}
+      </div>,
+    );
+  };
+  blocks.forEach((block, index) => {
+    if (block.type === 'sticker' || block.type === 'gif') {
+      pack.push(block);
+      return;
+    }
+    flush();
+    if (block.type === 'text') {
+      const next = blocks[index + 1];
+      const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+      if (!shown.trim()) {
+        const blanks = shown.match(/\n/g)?.length ?? 0;
+        if (blanks) rows.push(<div key={`quebra-${index}`} style={{ height: blanks * 22 }} />);
+        return;
+      }
+      rows.push(<p key={`texto-${index}`} className="whitespace-pre-wrap break-words">{shown}</p>);
+      return;
+    }
+    if (block.type === 'image') {
+      rows.push(<img key={`${block.url}-${index}`} src={block.url} alt={block.name || 'Foto'} className="block h-auto w-full rounded-xl" />);
+      return;
+    }
+    if (block.type === 'video') {
+      rows.push(<video key={`${block.url}-${index}`} src={block.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
+      return;
+    }
+    if (block.type === 'audio') {
+      rows.push(<WaveAudio key={`${block.url}-${index}`} url={block.url} />);
+      return;
+    }
+    rows.push(<a key={`${block.url}-${index}`} href={block.url} download={block.name} className="inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{block.name || 'Arquivo'}</a>);
+  });
+  flush();
+  return <div className="mt-1 flex min-w-0 flex-col gap-1.5">{rows}</div>;
 }
 
 function ReplyBody({ reply }: { reply: FeedbackItem['replies'][number] }) {
+  if (reply.blocks?.length) return <ReplyBlocks blocks={reply.blocks} />;
   const files = reply.attachments ?? [];
   const stickers = files.filter((file) => file.kind === 'sticker' || file.kind === 'gif');
   const photos = files.filter((file) => file.kind === 'image');
@@ -353,231 +391,31 @@ function ReplyBody({ reply }: { reply: FeedbackItem['replies'][number] }) {
       {reply.text ? <p className="whitespace-pre-wrap break-words">{reply.text}</p> : null}
       {stickers.length ? (
         <div className="mt-2 flex w-full flex-wrap gap-2">
-          {stickers.map((file) => <img key={file.url} src={file.url} alt={file.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />)}
+          {stickers.map((file, index) => <img key={`${file.url}-${index}`} src={file.url} alt={file.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />)}
         </div>
       ) : null}
-      {photos.map((file) => <img key={file.url} src={file.url} alt={file.name || 'Foto'} className="mt-2 block h-auto w-full rounded-xl" />)}
-      {videos.map((file) => <video key={file.url} src={file.url} controls playsInline preload="metadata" className="mt-2 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />)}
-      {audios.map((file) => <div key={file.url} className="mt-2"><WaveAudio url={file.url} /></div>)}
-      {docs.map((file) => <a key={file.url} href={file.url} download={file.name} className="mt-2 inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</a>)}
+      {photos.map((file, index) => <img key={`${file.url}-${index}`} src={file.url} alt={file.name || 'Foto'} className="mt-2 block h-auto w-full rounded-xl" />)}
+      {videos.map((file, index) => <video key={`${file.url}-${index}`} src={file.url} controls playsInline preload="metadata" className="mt-2 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />)}
+      {audios.map((file, index) => <div key={`${file.url}-${index}`} className="mt-2"><WaveAudio url={file.url} /></div>)}
+      {docs.map((file, index) => <a key={`${file.url}-${index}`} href={file.url} download={file.name} className="mt-2 inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</a>)}
     </div>
-  );
-}
-
-function MenuButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="flex h-10 items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
-      <span className="text-[#7c5cf5]">{icon}</span>{label}
-    </button>
   );
 }
 
 const ReplyComposer: FC<{ item: FeedbackItem; onSent: (item: FeedbackItem) => void }> = ({ item, onSent }) => {
-  const [text, setText] = useState('');
-  const [files, setFiles] = useState<ReplyFile[]>([]);
-  const [menu, setMenu] = useState(false);
-  const [panel, setPanel] = useState<ReplyPanel>(null);
-  const [busy, setBusy] = useState(false);
-  const [audio, setAudio] = useState<File | null>(null);
-  const [recording, setRecording] = useState(false);
-  const [menuPlace, setMenuPlace] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const plusRef = useRef<HTMLButtonElement>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const recorder = useRef<MediaRecorder | null>(null);
-
-  useEffect(() => {
-    if (!menu && !panel) return;
-    function outside(event: MouseEvent) {
-      const target = event.target instanceof Node ? event.target : null;
-      if (!target || boxRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest('[data-composer-menu]')) return;
-      setMenu(false);
-      setPanel(null);
-    }
-    document.addEventListener('mousedown', outside);
-    return () => document.removeEventListener('mousedown', outside);
-  }, [menu, panel]);
-
-  function push(file: ReplyFile) {
-    setFiles((current) => {
-      if (current.length >= 8) {
-        toast.error('É possível anexar até 8 arquivos.');
-        return current;
-      }
-      return [...current, file];
-    });
-  }
-
-  async function place(file: File, kind: SuggestionAttachment['kind']) {
-    const limit = kind === 'video' ? 200 : kind === 'audio' ? 80 : 40;
-    if (file.size > limit * 1024 * 1024) {
-      toast.error(kind === 'video' ? 'O vídeo passa de 200 MB.' : kind === 'audio' ? 'O áudio passa de 80 MB.' : 'O arquivo passa de 40 MB.');
-      return;
-    }
+  async function send(blocks: JournalCommentBlock[]) {
+    const text = blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+    const attachments = blocks.flatMap((block) => (block.type === 'text' ? [] : [{ kind: block.type, url: block.url, ...(block.name ? { name: block.name } : {}) }]));
     try {
-      const uploaded = await uploadMedia(file);
-      push({ id: `${Date.now()}-${file.name}`, kind, url: uploaded.url, name: uploaded.name || file.name });
-    } catch {
-      toast.error('Não foi possível enviar o arquivo.');
-    }
-  }
-
-  async function onFiles(list: File[]) {
-    for (const file of list) {
-      const kind = kindOf(file);
-      if (kind === 'audio') {
-        setAudio(file);
-        continue;
-      }
-      await place(file, kind);
-    }
-  }
-
-  function choose(accept: string) {
-    setMenu(false);
-    const input = fileRef.current;
-    if (!input) return;
-    input.accept = accept;
-    input.click();
-  }
-
-  function placeMenu() {
-    const rect = plusRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const width = 220;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const below = window.innerHeight - rect.bottom - 12;
-    const above = rect.top - 12;
-    const upward = below < 360 && above > below;
-    const maxHeight = Math.min(440, Math.max(180, upward ? above : below));
-    const top = upward ? Math.max(8, rect.top - 8 - maxHeight) : rect.bottom + 8;
-    setMenuPlace({ top, left, maxHeight });
-  }
-
-  function toggleMenu() {
-    setPanel(null);
-    if (menu) {
-      setMenu(false);
-      return;
-    }
-    placeMenu();
-    setMenu(true);
-  }
-
-  async function toggleRecord() {
-    setMenu(false);
-    if (recording) {
-      recorder.current?.stop();
-      return;
-    }
-    let stream: MediaStream | null = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
-      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      const chunks: Blob[] = [];
-      rec.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
-      rec.onstop = () => {
-        stream?.getTracks().forEach((track) => track.stop());
-        recorder.current = null;
-        setRecording(false);
-        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-        if (blob.size > 0) setAudio(new File([blob], 'gravacao.webm', { type: blob.type || 'audio/webm' }));
-      };
-      recorder.current = rec;
-      rec.start();
-      setRecording(true);
-    } catch {
-      stream?.getTracks().forEach((track) => track.stop());
-      setRecording(false);
-      toast.error('Não foi possível gravar o áudio.');
-    }
-  }
-
-  async function send() {
-    const message = text.trim();
-    const attachments = files.map(({ kind, url, name }) => ({ kind, url, name }));
-    if ((!message && !attachments.length) || busy) return;
-    setBusy(true);
-    try {
-      const saved = await replyToFeedback(item.id, message, attachments);
-      setText('');
-      setFiles([]);
-      setMenu(false);
-      setPanel(null);
+      const saved = await replyToFeedback(item.id, text, attachments, blocks);
       onSent(saved.feedback);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Não foi possível enviar a resposta.');
-    } finally {
-      setBusy(false);
+      throw error;
     }
   }
 
-  const stickers = files.filter((file) => file.kind === 'sticker' || file.kind === 'gif');
-  const rest = files.filter((file) => file.kind !== 'sticker' && file.kind !== 'gif');
-  const ready = Boolean(text.trim() || files.length);
-
   return (
-    <div ref={boxRef} className="mt-2 w-full">
-      {stickers.length ? (
-        <div className="mb-2 flex w-full flex-wrap gap-2">
-          {stickers.map((file) => (
-            <span key={file.id} className="relative h-24 w-24 shrink-0">
-              <img src={file.url} alt={file.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />
-              <button type="button" aria-label="Remover" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-white text-sm text-[#1f1b2e]" onClick={() => setFiles((current) => current.filter((entry) => entry.id !== file.id))}>×</button>
-            </span>
-          ))}
-        </div>
-      ) : null}
-      {rest.map((file) => (
-        <div key={file.id} className="relative mb-2">
-          {file.kind === 'audio' ? <WaveAudio url={file.url} onRemove={() => setFiles((current) => current.filter((entry) => entry.id !== file.id))} /> : null}
-          {file.kind === 'video' ? <video src={file.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
-          {file.kind === 'image' ? <img src={file.url} alt="" className="max-h-40 w-full rounded-xl object-contain" /> : null}
-          {file.kind === 'document' ? <span className="inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 pr-8 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</span> : null}
-          {file.kind === 'audio' ? null : <button type="button" aria-label="Remover" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-white text-sm" onClick={() => setFiles((current) => current.filter((entry) => entry.id !== file.id))}>×</button>}
-        </div>
-      ))}
-      <input ref={fileRef} type="file" multiple className="hidden" onChange={(event) => { const picked = [...(event.target.files ?? [])]; event.target.value = ''; void onFiles(picked); }} />
-      <div className="relative flex w-full items-center gap-1 rounded-full border-[1.5px] border-[#e6e3f0] bg-white py-1 pr-1.5 pl-1.5 focus-within:border-[#9b82ff] focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)]">
-        <button ref={plusRef} type="button" aria-label="Anexar" aria-expanded={menu} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#6b6682] hover:bg-[#f6f3ff] hover:text-[#6644e0]" onClick={toggleMenu}>
-          <Plus className="h-5 w-5" />
-        </button>
-        {recording ? (
-          <button type="button" className="flex min-w-0 flex-1 items-center gap-2 px-2 text-left text-sm font-semibold text-[#e5484d]" onClick={() => recorder.current?.stop()}>
-            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#e5484d]" /> Gravando… toque para parar
-          </button>
-        ) : (
-          <input id={`resposta-${item.id}`} value={text} maxLength={10000} placeholder="Escreva sua resposta…" aria-label={`Resposta para ${item.title || 'sugestão'}`} className="min-w-0 flex-1 bg-transparent px-1 text-sm text-[#1f1b2e] outline-none placeholder:text-[#b4b0c6]" onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} />
-        )}
-        <button type="button" aria-label="Enviar resposta" disabled={!ready || busy || recording} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8] disabled:cursor-default disabled:bg-[#d9ccff] disabled:shadow-none" onClick={() => void send()}>
-          <Send className="h-[18px] w-[18px]" />
-        </button>
-      </div>
-      {menu && menuPlace ? createPortal(
-        <div data-composer-menu className="fixed z-[80] flex w-[220px] flex-col gap-1.5 overflow-y-auto rounded-[22px] bg-white p-2.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ top: menuPlace.top, left: menuPlace.left, maxHeight: menuPlace.maxHeight }}>
-          <MenuButton icon={<Smile className="h-4 w-4" />} label="Emojis" onClick={() => { setMenu(false); setPanel('emoji'); }} />
-          <MenuButton icon={<Sticker className="h-4 w-4" />} label="Figurinhas" onClick={() => { setMenu(false); setPanel('sticker'); }} />
-          <MenuButton icon={<ImagePlay className="h-4 w-4" />} label="GIFs" onClick={() => { setMenu(false); setPanel('gif'); }} />
-          <MenuButton icon={<ImageIcon className="h-4 w-4" />} label="Foto" onClick={() => choose('image/jpeg,image/png,image/webp,image/gif')} />
-          <MenuButton icon={<Film className="h-4 w-4" />} label="Vídeo" onClick={() => choose('video/*')} />
-          <MenuButton icon={<Mic className="h-4 w-4" />} label="Áudio" onClick={() => choose('audio/*')} />
-          <MenuButton icon={<Mic className="h-4 w-4" />} label="Gravar áudio" onClick={() => void toggleRecord()} />
-          <MenuButton icon={<FileText className="h-4 w-4" />} label="Documento" onClick={() => choose('.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt')} />
-          <MenuButton icon={<Paperclip className="h-4 w-4" />} label="Arquivo" onClick={() => choose('*/*')} />
-        </div>,
-        document.body,
-      ) : null}
-      <ComposerExtras
-        hideTrigger
-        panel={panel}
-        onPanel={setPanel}
-        onEmoji={(emoji) => setText((current) => `${current}${emoji}`.slice(0, 10000))}
-        onSticker={(url) => { push({ id: `stk-${Date.now()}`, kind: 'sticker', url, name: 'Figurinha' }); setPanel(null); }}
-        onGif={(url) => { push({ id: `gif-${Date.now()}`, kind: 'gif', url, name: 'GIF' }); setPanel(null); }}
-      />
-      {audio ? <AudioTrim file={audio} onCancel={() => setAudio(null)} onConfirm={(file) => { setAudio(null); void place(file, 'audio'); }} /> : null}
-    </div>
+    <JournalCommentBox seed="" seedTick={0} placeholder="Escreva sua resposta…" label="Enviar resposta" onSend={send} />
   );
 };

@@ -24,12 +24,17 @@ export type SuggestionAttachment = {
   name?: string;
 };
 
+export type SuggestionBlock =
+  | { type: 'text'; text: string }
+  | { type: SuggestionAttachment['kind']; url: string; name?: string };
+
 export type SuggestionReply = {
   id: string;
   authorName: string | null;
   text: string;
   createdAt: string;
   attachments?: SuggestionAttachment[];
+  blocks?: SuggestionBlock[];
 };
 
 export type FeedbackItem = {
@@ -191,8 +196,8 @@ export async function updateFeedbackStatus(id: string, status: FeedbackItem['sta
   return request<{ feedback: FeedbackItem }>(`/api/feedback/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
 }
 
-export async function replyToFeedback(id: string, text: string, attachments: SuggestionAttachment[] = []) {
-  return request<{ feedback: FeedbackItem }>(`/api/feedback/${id}/replies`, { method: 'POST', body: JSON.stringify({ text, attachments }) });
+export async function replyToFeedback(id: string, text: string, attachments: SuggestionAttachment[] = [], blocks: SuggestionBlock[] = []) {
+  return request<{ feedback: FeedbackItem }>(`/api/feedback/${id}/replies`, { method: 'POST', body: JSON.stringify({ text, attachments, blocks }) });
 }
 
 export async function refreshMoods() {

@@ -617,7 +617,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       const end = Math.min(offset, node.value.length);
       node.setSelectionRange(end, end);
       node.style.height = 'auto';
-      node.style.height = `${Math.min(node.scrollHeight, 180)}px`;
+      node.style.height = `${node.scrollHeight}px`;
     });
   }
 
@@ -716,7 +716,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
                 }}
                 onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
-                className="absolute inset-0 h-full w-full resize-none bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
+                className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
               />
             </div>,
           );
@@ -730,7 +730,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         nodes.push(
           <textarea
             key={piece.id}
-            ref={(node) => { flowFields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 180); }}
+            ref={(node) => { flowFields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 4000); }}
             value={piece.text}
             maxLength={MAX}
             rows={1}
@@ -739,11 +739,11 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               const value = event.target.value.slice(0, MAX);
               flowCaret.current = { id: piece.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
               setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
-              fitComposerField(event.target, beforeMedia, 180);
+              fitComposerField(event.target, beforeMedia, 4000);
             }}
             onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
             placeholder={!hasText && !hasMedia && index === flow.findIndex((item) => item.type === 'text') ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : ''}
-            className="w-full resize-none bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
+            className="w-full resize-none overflow-hidden bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
           />,
         );
         return;
@@ -832,7 +832,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
             ) : (
               <>
                 {recording ? <RecordingBar onDiscard={discardRecording} onStop={() => void toggleRecord()} /> : (
-                  <div className={isRecognition ? 'relative rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
+                  <div className={isRecognition ? 'relative overflow-visible rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative overflow-visible rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
                     {flowNodes()}
                     {journal ? (
                       <div className="mt-2">

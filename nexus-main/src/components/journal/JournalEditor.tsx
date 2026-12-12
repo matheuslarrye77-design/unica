@@ -1,6 +1,6 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { AudioTrim } from '@/components/social/AudioTrim';
-import { SpeedButton, useAudioRate } from '@/components/social/AudioSpeed';
+import { WaveAudio } from '@/components/social/WaveAudio';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { JournalCover, JournalRichText, categoryTone } from '@/components/journal/JournalVisual';
@@ -27,11 +27,12 @@ import {
   type JournalPiece,
   type JournalStatus,
 } from '@/data/journal';
-import { uploadMedia } from '@/lib/feed';
+import { classifyFile, uploadMedia } from '@/lib/feed';
 import { cn, generateId } from '@/lib/utils';
 import { Calendar, ChevronDown, Eye, Image as ImageIcon, Maximize2, Minimize2, Paperclip, Pin, Search, Send, Trash2, Upload, X } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type FC, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
 import { toast } from 'sonner';
 
 type Props = {
@@ -298,7 +299,7 @@ const AttachedMedia: FC<{ items: JournalMedia[]; onRemove?: (id: string) => void
     {items.map((item) => (
       <li key={item.id} className="flex items-center gap-2 rounded-xl bg-[#FBF9FD] px-3 py-2" onPointerDown={(event) => event.stopPropagation()}>
         <span className="min-w-0 flex-1">
-          {item.kind === 'audio' ? <ClipAudio url={resolveJournalAsset(item.url)} start={item.start} duration={item.duration} /> : null}
+          {item.kind === 'audio' ? <WaveAudio url={resolveJournalAsset(item.url)} start={item.start} duration={item.duration} /> : null}
           {item.kind === 'video' ? <video controls playsInline src={resolveJournalAsset(item.url)} className="block h-auto max-h-[420px] w-full rounded-lg bg-black object-contain" /> : null}
           {item.kind === 'image' ? <img src={resolveJournalAsset(item.url)} alt="" className="max-h-28 rounded-lg object-contain" /> : null}
           {item.kind === 'document' ? <a href={resolveJournalAsset(item.url)} target="_blank" rel="noreferrer" className="block truncate text-[13px] font-medium text-[#3600C2] underline">{item.name}</a> : null}
@@ -308,35 +309,6 @@ const AttachedMedia: FC<{ items: JournalMedia[]; onRemove?: (id: string) => void
     ))}
   </ul>
 );
-
-const ClipAudio: FC<{ url: string; start?: number; duration?: number }> = ({ url, start = 0, duration }) => {
-  const { ref, rate, cycle, apply } = useAudioRate();
-  useEffect(() => {
-    const audio = ref.current;
-    if (!audio) return;
-    const place = () => {
-      if (audio.currentTime < start || (duration && audio.currentTime >= start + duration)) audio.currentTime = start;
-    };
-    const tick = () => {
-      if (duration && audio.currentTime >= start + duration) {
-        audio.pause();
-        audio.currentTime = start;
-      }
-    };
-    audio.addEventListener('play', place);
-    audio.addEventListener('timeupdate', tick);
-    return () => {
-      audio.removeEventListener('play', place);
-      audio.removeEventListener('timeupdate', tick);
-    };
-  }, [start, duration, url, ref]);
-  return (
-    <div className="flex w-full items-center gap-2">
-      <audio ref={ref} controls src={url} preload="metadata" className="h-8 min-w-0 flex-1" onPlay={apply} />
-      <SpeedButton rate={rate} onCycle={cycle} />
-    </div>
-  );
-};
 
 function revealJournalField(node: HTMLElement) {
   window.setTimeout(() => node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 340);
@@ -357,6 +329,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   const localSerial = useRef<string | null>(null);
   const savedRange = useRef<Range | null>(null);
   const syncRef = useRef<() => void>(() => {});
+  const audioRoots = useRef<Map<HTMLElement, Root>>(new Map());
   const empty = !pieces.some((piece) => piece.kind !== 'text' || piece.text.length > 0);
 
   function rememberCaret() {
@@ -453,6 +426,53 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     return remove;
   }
 
+  function mountAudio(root: HTMLElement, span: HTMLElement, piece: { url: string; start?: number; duration?: number }) {
+    const holder = document.createElement('div');
+    holder.className = 'w-full min-w-0';
+    span.append(holder);
+    const view = createRoot(holder);
+    audioRoots.current.set(span, view);
+    view.render(
+      <WaveAudio
+        url={piece.url}
+        start={piece.start}
+        duration={piece.duration}
+        onRemove={() => {
+          view.unmount();
+          audioRoots.current.delete(span);
+          span.remove();
+          ensureTextGaps(root);
+          syncRef.current();
+        }}
+      />,
+    );
+  }
+
+  function paintFile(root: HTMLElement, span: HTMLElement, piece: Extract<JournalPiece, { kind: 'video' | 'audio' | 'document' }>) {
+    if (piece.kind === 'audio') {
+      armEdges(span);
+      mountAudio(root, span, piece);
+      return;
+    }
+    const remove = removalButton(root, span, 'Remover arquivo da descrição');
+    if (piece.kind === 'video') {
+      const video = document.createElement('video');
+      video.src = piece.url;
+      video.controls = true;
+      video.playsInline = true;
+      video.className = 'block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain';
+      span.append(video, remove);
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = piece.url;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.textContent = piece.name || 'Arquivo';
+    link.className = 'block truncate rounded-xl bg-[#F5F7FC] px-3 py-2 pr-10 text-sm font-medium text-[#3600C2] underline';
+    span.append(link, remove);
+  }
+
   function fileSpan(piece: Extract<JournalPiece, { kind: 'video' | 'audio' | 'document' }>) {
     const span = document.createElement('span');
     span.dataset.journalFile = piece.kind;
@@ -479,30 +499,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       if (!range) return;
       range.deleteContents();
       const span = fileSpan(piece);
-      const remove = removalButton(root, span, 'Remover arquivo da descrição');
-      if (piece.kind === 'video') {
-        const video = document.createElement('video');
-        video.src = piece.url;
-        video.controls = true;
-        video.playsInline = true;
-        video.className = 'block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain';
-        span.append(video, remove);
-      } else if (piece.kind === 'audio') {
-        const audio = document.createElement('audio');
-        audio.controls = true;
-        audio.preload = 'metadata';
-        audio.src = piece.url;
-        audio.className = 'h-8 w-full';
-        span.append(audio, remove);
-      } else {
-        const link = document.createElement('a');
-        link.href = piece.url;
-        link.target = '_blank';
-        link.rel = 'noreferrer';
-        link.textContent = piece.name || 'Arquivo';
-        link.className = 'block truncate rounded-xl bg-[#F5F7FC] px-3 py-2 pr-10 text-sm font-medium text-[#3600C2] underline';
-        span.append(link, remove);
-      }
+      paintFile(root, span, piece);
       range.insertNode(span);
       settleBreaks(span);
       placeAfter(root, span);
@@ -574,6 +571,8 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     if (!root) return;
     const signature = pieceSignature(pieces);
     if (localSerial.current === signature && root.childNodes.length > 0) return;
+    audioRoots.current.forEach((view) => view.unmount());
+    audioRoots.current.clear();
     root.replaceChildren();
     if (!pieces.length) root.append(document.createTextNode('\u200B'));
     pieces.forEach((piece, index) => {
@@ -586,30 +585,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       }
       if (piece.kind === 'video' || piece.kind === 'audio' || piece.kind === 'document') {
         const span = fileSpan(piece);
-        const remove = removalButton(root, span, 'Remover arquivo da descrição');
-        if (piece.kind === 'video') {
-          const video = document.createElement('video');
-          video.src = piece.url;
-          video.controls = true;
-          video.playsInline = true;
-          video.className = 'block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain';
-          span.append(video, remove);
-        } else if (piece.kind === 'audio') {
-          const audio = document.createElement('audio');
-          audio.controls = true;
-          audio.preload = 'metadata';
-          audio.src = piece.url;
-          audio.className = 'h-8 w-full';
-          span.append(audio, remove);
-        } else {
-          const link = document.createElement('a');
-          link.href = piece.url;
-          link.target = '_blank';
-          link.rel = 'noreferrer';
-          link.textContent = piece.name || 'Arquivo';
-          link.className = 'block truncate rounded-xl bg-[#F5F7FC] px-3 py-2 pr-10 text-sm font-medium text-[#3600C2] underline';
-          span.append(link, remove);
-        }
+        paintFile(root, span, piece);
         root.append(span);
         return;
       }
@@ -647,6 +623,15 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     localSerial.current = signature;
     if (document.activeElement === root) restoreCaret();
   }, [pieces, expanded]);
+
+  useEffect(() => () => {
+    const roots = audioRoots.current;
+    window.setTimeout(() => {
+      if (editorRef.current?.isConnected) return;
+      roots.forEach((view) => view.unmount());
+      roots.clear();
+    }, 0);
+  }, []);
 
   useEffect(() => {
     if (!expanded) return;
@@ -782,7 +767,9 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   const [attachQueue, setAttachQueue] = useState<File[]>([]);
   const attachFile = attachQueue[0] ?? null;
   const uploadChain = useRef(Promise.resolve());
-  const [sending, setSending] = useState('');
+  const uploads = useRef(0);
+  const skipCover = useRef(0);
+  const [upload, setUpload] = useState<{ label: string; ratio: number } | null>(null);
   const dateLocked = categoryLocksDate(category);
   const coverUrl = resolveJournalAsset(cover);
   const content = serializeJournalPieces(pieces);
@@ -866,21 +853,37 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     uploadChain.current = uploadChain.current.then(() => runAttachment(file)).catch(() => undefined);
   }
 
+  function beginUpload(label: string) {
+    uploads.current += 1;
+    setUpload({ label, ratio: 0 });
+  }
+
+  function finishUpload() {
+    uploads.current = Math.max(0, uploads.current - 1);
+    if (uploads.current === 0) setUpload(null);
+  }
+
+  function openFile(input: HTMLInputElement | null) {
+    skipCover.current = Date.now() + 800;
+    window.setTimeout(() => input?.click(), 0);
+  }
+
   async function runAttachment(file: File) {
-    const type = file.type.split(';')[0].toLowerCase();
-    const name = file.name.toLowerCase();
-    const audio = name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.m4a') || name.endsWith('.aac') || type.startsWith('audio/') || (name.endsWith('.ogg') && type !== 'video/ogg');
-    const video = !audio && (type.startsWith('video/') || /\.(mp4|m4v|mov|mkv|3gp|avi|mpeg|mpg)$/.test(name) || (name.endsWith('.webm') && !type.startsWith('audio/')));
-    if (video) {
+    const kind = classifyFile(file);
+    if (kind === 'video') {
       await addUpload(file, 'video');
       return;
     }
-    if (audio) {
+    if (kind === 'audio') {
       if (file.size > AUDIO_MAX) {
         toast.error('O áudio passa de 80 MB.');
         return;
       }
       setAudioQueue((current) => [...current, file].slice(0, 8));
+      return;
+    }
+    if (kind === 'image') {
+      addImageAttachment(file);
       return;
     }
     await addUpload(file, 'document');
@@ -931,9 +934,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       toast.error(kind === 'video' ? 'O vídeo passa de 200 MB.' : kind === 'audio' ? 'O áudio passa de 80 MB.' : 'O documento passa de 40 MB.');
       return;
     }
-    setSending(kind);
+    const label = kind === 'video' ? 'vídeo' : kind === 'audio' ? 'áudio' : 'arquivo';
+    beginUpload(label);
     try {
-      const uploaded = await uploadMedia(file);
+      const uploaded = await uploadMedia(file, (ratio) => setUpload({ label, ratio }));
       const item: JournalMedia = { id: generateId(), name: uploaded.name || file.name, kind, url: uploaded.url };
       if (kind === 'image') {
         setMedia((current) => [...current, item].slice(0, 8));
@@ -944,7 +948,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     } catch {
       toast.error('Não foi possível enviar o arquivo. Tente novamente.');
     } finally {
-      setSending('');
+      finishUpload();
     }
   }
 
@@ -1144,7 +1148,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             </div>
             <div className="mt-3">
               <span className="mb-1.5 flex items-center text-[13.5px] font-semibold text-[#1f1b2e]">Imagem de capa<span className="flex-1" /><button type="button" onClick={() => { setLibraryPick(cover.startsWith('lib:') ? cover.slice(4) : null); setLibraryQuery(''); setLibrary(true); }} className="rounded-full px-2 py-1 text-xs font-semibold text-[#6644e0] hover:bg-[#f6f3ff]">Biblioteca</button></span>
-              <div onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className={cn('flex h-[74px] items-center gap-3.5 rounded-2xl border-[1.5px] px-4', coverUrl ? 'border-solid border-[#d9ccff] bg-white' : 'cursor-pointer border-dashed border-[#d9ccff] bg-[#fbf9ff] hover:border-[#9b82ff] hover:bg-[#f6f3ff]')} onClick={() => { if (!coverUrl) coverInput.current?.click(); }}>
+              <div onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className={cn('flex h-[74px] items-center gap-3.5 rounded-2xl border-[1.5px] px-4', coverUrl ? 'border-solid border-[#d9ccff] bg-white' : 'cursor-pointer border-dashed border-[#d9ccff] bg-[#fbf9ff] hover:border-[#9b82ff] hover:bg-[#f6f3ff]')} onClick={() => { if (Date.now() < skipCover.current || coverUrl) return; coverInput.current?.click(); }}>
                 {coverUrl ? (
                   <>
                     <button type="button" onClick={() => coverInput.current?.click()} className="flex min-w-0 flex-1 items-center gap-3.5 text-left">
@@ -1163,9 +1167,14 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
               <input id="capa-da-noticia" ref={coverInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void onCoverFile(file); }} />
             </div>
             {looseMedia.length > 0 ? <div className="mt-3"><AttachedMedia items={looseMedia} onRemove={(id) => setMedia((current) => current.filter((file) => file.id !== id))} /></div> : null}
-            {sending ? <p className="text-[12px] text-[#8A7C98]">Enviando {sending === 'audio' ? 'áudio' : sending === 'video' ? 'vídeo' : 'arquivo'}...</p> : null}
           </div>
         )}
+        {upload ? (
+          <div className="shrink-0 px-[26px] pt-2">
+            <p className="mb-1 text-xs text-[#8A7C98]">Enviando {upload.label} {Math.round(upload.ratio * 100)}%</p>
+            <div className="h-1 overflow-hidden rounded-full bg-[#EDE7FE]"><div className="h-full bg-[#4600F3]" style={{ width: `${Math.max(4, Math.round(upload.ratio * 100))}%` }} /></div>
+          </div>
+        ) : null}
         {preview ? null : (
           <>
             <div className="flex shrink-0 items-center gap-2.5 border-t border-[#e8e4f4] bg-white px-[26px] py-3.5 pb-[18px]">
@@ -1174,10 +1183,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                   <Paperclip className="h-[17px] w-[17px]" /> Arquivos <ChevronDown className="h-3.5 w-3.5" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="z-[80] rounded-2xl">
-                  <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); audioInput.current?.click(); }}>Enviar áudio</DropdownMenuItem>
-                  <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); videoInput.current?.click(); }}>Enviar vídeo</DropdownMenuItem>
-                  <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); imageInput.current?.click(); }}>Enviar imagem</DropdownMenuItem>
-                  <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); documentInput.current?.click(); }}>Enviar documentos</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => openFile(audioInput.current)}>Enviar áudio</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => openFile(videoInput.current)}>Enviar vídeo</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => openFile(imageInput.current)}>Enviar imagem</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => openFile(documentInput.current)}>Enviar documentos</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               {canAutosave ? <button type="button" onClick={() => publish('draft')} className="h-11 rounded-full px-3.5 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Rascunho</button> : null}
@@ -1200,7 +1209,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
               </button>
             </div>
             <input ref={audioInput} type="file" multiple accept="audio/*" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => { if (file.size > AUDIO_MAX) { toast.error('O áudio passa de 80 MB.'); return; } setAudioQueue((current) => [...current, file].slice(0, 8)); }); }} />
-            <input ref={videoInput} type="file" multiple accept="video/*" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => attachDescriptionFile(file)); }} />
+            <input ref={videoInput} type="file" multiple accept="video/*" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => { if (classifyFile(file) === 'video') attachDescriptionFile(file); else toast.error('Escolha um arquivo de vídeo.'); }); }} />
             <input ref={imageInput} type="file" multiple accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => addImageAttachment(file)); }} />
             <input ref={documentInput} type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => attachDescriptionFile(file)); }} />
           </>
@@ -1243,14 +1252,14 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             onCancel={() => setAudioQueue((current) => current.slice(1))}
             onConfirm={(file, clip) => {
               setAudioQueue((current) => current.slice(1));
-              setSending('audio');
-              void uploadMedia(file).then((uploaded) => {
+              beginUpload('áudio');
+              void uploadMedia(file, (ratio) => setUpload({ label: 'áudio', ratio })).then((uploaded) => {
                 const item: JournalMedia = { id: generateId(), name: file.name || 'audio', kind: 'audio', url: uploaded.url, start: clip.start, duration: clip.duration };
                 setMedia((current) => [...current, item].slice(0, 8));
                 fieldEditor.current?.insertFile({ id: item.id, kind: 'audio', url: item.url, name: item.name, start: clip.start, duration: clip.duration });
               }).catch(() => {
                 toast.error('Não foi possível enviar o áudio. Tente novamente.');
-              }).finally(() => setSending(''));
+              }).finally(() => finishUpload());
             }}
           />,
           document.body,

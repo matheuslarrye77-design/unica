@@ -44,7 +44,7 @@ export const JournalCommentBox: FC<{
   placeholder: string;
   label: string;
   mention?: string;
-  onSend: (blocks: JournalCommentBlock[]) => void;
+  onSend: (blocks: JournalCommentBlock[]) => void | Promise<void>;
 }> = ({ seed, seedTick, placeholder, label, mention, onSend }) => {
   const [pieces, setPieces] = useState<Piece[]>([textPiece(seed)]);
   const [recording, setRecording] = useState(false);
@@ -164,7 +164,7 @@ export const JournalCommentBox: FC<{
       const end = Math.min(offset, node.value.length);
       node.setSelectionRange(end, end);
       node.style.height = 'auto';
-      node.style.height = `${Math.min(node.scrollHeight, 160)}px`;
+      node.style.height = `${node.scrollHeight}px`;
     });
   }
 
@@ -263,13 +263,22 @@ export const JournalCommentBox: FC<{
     }
   }
 
-  function send() {
-    const blocks = blocksOf(pieces);
-    if (!blocks.length || busy || held) return;
-    onSend(blocks);
+  function resetDraft() {
     const fresh = textPiece();
     caret.current = { id: fresh.id, start: 0, end: 0 };
     setPieces([fresh]);
+    setPanel(null);
+  }
+
+  function send() {
+    const blocks = blocksOf(pieces);
+    if (!blocks.length || busy || held) return;
+    const result = onSend(blocks);
+    if (result instanceof Promise) {
+      void result.then(() => resetDraft()).catch(() => undefined);
+      return;
+    }
+    resetDraft();
   }
 
   const tools = (
@@ -286,18 +295,18 @@ export const JournalCommentBox: FC<{
     return (
       <textarea
         key={piece.id}
-        ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 160); }}
+        ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 4000); }}
         value={piece.text}
         rows={1}
         placeholder={showPlaceholder ? placeholder : ''}
         onChange={(event) => {
           updateText(piece.id, event.target.value);
           remember(piece.id, event.target);
-          fitComposerField(event.target, beforeMedia, 160);
+          fitComposerField(event.target, beforeMedia, 4000);
         }}
         onFocus={(event) => remember(piece.id, event.currentTarget)}
         onSelect={(event) => remember(piece.id, event.currentTarget)}
-        className={`min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd] ${roomy ? 'min-h-[28px] w-full' : 'min-h-[38px]'}`}
+        className={`min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd] ${roomy ? 'min-h-[28px] w-full' : 'min-h-[38px]'}`}
       />
     );
   }
@@ -345,7 +354,7 @@ export const JournalCommentBox: FC<{
                 onChange={(event) => { updateText(piece.id, event.target.value); remember(piece.id, event.target); }}
                 onFocus={(event) => remember(piece.id, event.currentTarget)}
                 onSelect={(event) => remember(piece.id, event.currentTarget)}
-                className="absolute inset-0 h-full w-full resize-none border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
+                className="absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
               />
             </div>,
           );

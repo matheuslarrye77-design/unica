@@ -24,6 +24,10 @@ type Settings = {
 
 type FeedbackAttachment = { kind: string; url: string; name?: string };
 
+type FeedbackBlock =
+  | { type: 'text'; text: string }
+  | { type: string; url: string; name?: string };
+
 type FeedbackReply = {
   id: string;
   authorId: string;
@@ -31,7 +35,33 @@ type FeedbackReply = {
   text: string;
   createdAt: string;
   attachments?: FeedbackAttachment[];
+  blocks?: FeedbackBlock[];
 };
+
+function cleanReplyBlocks(value: unknown): FeedbackBlock[] {
+  if (!Array.isArray(value)) return [];
+  const kinds = new Set(['image', 'video', 'audio', 'document', 'sticker', 'gif']);
+  const blocks: FeedbackBlock[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || blocks.length >= 24) continue;
+    const row = item as { type?: unknown; text?: unknown; url?: unknown; name?: unknown };
+    const type = String(row.type ?? '');
+    if (type === 'text') {
+      const text = String(row.text ?? '').replace(/\r\n/g, '\n').slice(0, 10000);
+      if (text.trim()) blocks.push({ type: 'text', text });
+      else if (text.includes('\n')) blocks.push({ type: 'text', text: '\n'.repeat(Math.min(text.split('\n').length - 1, 8)) });
+      continue;
+    }
+    if (!kinds.has(type)) continue;
+    if (blocks.filter((block) => block.type !== 'text').length >= 8) continue;
+    const url = String(row.url ?? '');
+    const local = url.startsWith('/') && !url.startsWith('//');
+    if (url.length > 2000 || url.startsWith('blob:') || (!local && !url.startsWith('https://'))) continue;
+    const name = String(row.name ?? '').slice(0, 180);
+    blocks.push(name ? { type, url, name } : { type, url });
+  }
+  return blocks;
+}
 
 type Feedback = {
   id: string;
@@ -172,6 +202,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         text: reply.text,
         createdAt: reply.createdAt,
         attachments: cleanAttachments(reply.attachments),
+        blocks: reply.blocks?.length ? cleanReplyBlocks(reply.blocks) : undefined,
       })),
     };
   }
@@ -413,10 +444,13 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       if (req.method === 'POST' && replyMatch) {
         const { user, access } = feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as { text?: string; attachments?: unknown };
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { text?: string; attachments?: unknown; blocks?: unknown };
+        const blocks = cleanReplyBlocks(body.blocks);
+        const listed = blocks.flatMap((block) => ('url' in block ? [{ kind: block.type, url: block.url, name: block.name ?? '' }] : []));
+        const attachments = listed.length ? cleanAttachments(listed) : cleanAttachments(body.attachments);
         const text = String(body.text ?? '').trim();
-        const attachments = cleanAttachments(body.attachments);
-        if ((!text && !attachments.length) || text.length > 10000) return send(res, 400, { error: 'message' });
+        const hasText = Boolean(text) || blocks.some((block) => block.type === 'text' && 'text' in block && block.text.trim());
+        if ((!hasText && !attachments.length) || text.length > 10000) return send(res, 400, { error: 'message' });
         const store = load();
         const item = store.feedback.find((entry) => entry.id === replyMatch[1]);
         if (!item) return send(res, 404, { error: 'missing' });
@@ -433,6 +467,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
           text,
           createdAt: new Date().toISOString(),
           attachments,
+          blocks: blocks.length ? blocks : undefined,
         };
         item.replies = [...(item.replies ?? []), reply];
         save(store);
