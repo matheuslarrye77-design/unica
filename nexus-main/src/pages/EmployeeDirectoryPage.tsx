@@ -355,7 +355,7 @@ export const EmployeeDirectoryPage: FC = () => {
                     {person.avatar ? (
                       <img src={person.avatar} alt="" className="h-14 w-14 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" />
                     ) : (
-                      <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[17px] font-bold text-[#4f33b8] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">{initials(person.name)}</span>
+                      <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#8a85a0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" aria-hidden="true"><UserRound className="h-7 w-7" /></span>
                     )}
                     <div className="min-w-0">
                       <h2 className="truncate text-[17px] font-bold tracking-[-0.01em] text-[#1f1b2e]">{person.name}</h2>

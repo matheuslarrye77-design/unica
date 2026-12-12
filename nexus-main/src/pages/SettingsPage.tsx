@@ -1,7 +1,7 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { PageHero } from '@/components/social/LilacWash';
 import { PageFrame } from '@/components/shell/PageFrame';
-import { profilePhoto, setPlatformColor, setProfilePhoto, storedColor } from '@/lib/appearance';
+import { profilePhoto, setProfilePhoto } from '@/lib/appearance';
 import { actor, getDemoId } from '@/lib/session';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { isLeader, saveRamal, useInstitution } from '@/lib/institution';
@@ -11,7 +11,6 @@ import { forgetSticker, listStickers, saveSticker, type SavedSticker } from '@/l
 import { useEffect, useState, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
-const COLORS = ['#2563EB', '#6B33F6', '#0F766E', '#DB2777', '#C2410C', '#111827'];
 const SUBSETORES = ['Chat', 'E-mail', 'Ligação'] as const;
 type Subsetor = (typeof SUBSETORES)[number];
 
@@ -22,7 +21,6 @@ function readSubsetor(): Subsetor {
 
 export const SettingsPage: FC = () => {
   const user = actor();
-  const [color, setColor] = useState(storedColor() || '#2563EB');
   const [photo, setPhoto] = useState(profilePhoto() || user.avatar);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -44,11 +42,6 @@ export const SettingsPage: FC = () => {
     setRamal(institution.people[user.id]?.ramal ?? '');
     setRamalReady(true);
   }, [institution.ready, institution.people, ramalReady, user.id]);
-
-  function paint(value: string) {
-    setColor(value);
-    setPlatformColor(value);
-  }
 
   async function onPhoto(file: File | undefined) {
     if (!file || savingPhoto) return;
@@ -206,20 +199,6 @@ export const SettingsPage: FC = () => {
       </section>
 
       <section className={`mt-4 ${card}`}>
-        <h2 className="text-base font-bold text-[#1f1b2e]">Cor da plataforma</h2>
-        <p className="mt-1 text-[13px] text-[#5f5a78]">A cor escolhida passa a valer nos botões e na barra lateral.</p>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {COLORS.map((item) => (
-            <button key={item} type="button" aria-label={`Usar a cor ${item}`} aria-pressed={color.toLowerCase() === item.toLowerCase()} onClick={() => paint(item)} className="h-11 w-11 rounded-full" style={{ background: item, boxShadow: color.toLowerCase() === item.toLowerCase() ? `0 0 0 2px #fff, 0 0 0 4px ${item}` : '0 0 0 1px rgba(0,0,0,.07)' }} />
-          ))}
-          <label className="relative inline-flex h-11 items-center rounded-[11px] bg-white px-4 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4]">
-            Outra cor
-            <input type="color" aria-label="Escolher outra cor" value={HEX(color)} onChange={(event) => paint(event.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
-          </label>
-        </div>
-      </section>
-
-      <section className={`mt-4 ${card}`}>
         <h2 className="text-base font-bold text-[#1f1b2e]">Trocar senha</h2>
         <p className="mt-1 text-[13px] text-[#5f5a78]">Use pelo menos 8 caracteres.</p>
         <form className="mt-2" onSubmit={(event) => void onPassword(event)}>
@@ -331,7 +310,3 @@ const SettingsExtras: FC = () => {
     </>
   );
 };
-
-function HEX(value: string) {
-  return /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#2563EB';
-}

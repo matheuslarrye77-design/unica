@@ -5,7 +5,7 @@ import { teamRoster, type TeamMember } from '@/data/team';
 import { CHANNEL_LABEL, STATUS_LABEL, canSeeMission, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
 import { parseAgendaDate, useAgendaEvents } from '@/lib/events';
 import { saveMood, useInstitution } from '@/lib/institution';
-import { actor } from '@/lib/session';
+import { actor, authHeaders } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Emoji } from '@/components/Emoji';
 import { celebrationPersonId } from '@/lib/celebrations';
-import { ChevronLeft, ChevronRight, Gift, Target } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Gift, Target, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -69,7 +69,7 @@ const Face: FC<{ person: Person; self?: boolean; mood?: string; birthday?: boole
     <span className="relative block aspect-square w-full">
       {birthday ? <span className={cn('unica-spin absolute rounded-full bg-[conic-gradient(#ec6fb0,#7c5cf5,#3b82f6,#22b8a0,#ec6fb0)]', picked ? '-inset-[5px]' : '-inset-[3px]')} /> : null}
       {picked && !birthday ? <span className="absolute -inset-[3px] rounded-full bg-[#6644e0]" /> : null}
-      <img src={person.avatar} alt="" className="relative z-[1] h-full w-full rounded-full border-[3px] border-white bg-[#ece6ff] object-cover shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff] transition-transform duration-200 hover:scale-[1.07]" />
+      {person.avatar ? <img src={person.avatar} alt="" className="relative z-[1] h-full w-full rounded-full border-[3px] border-white bg-[#ece6ff] object-cover shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff] transition-transform duration-200 hover:scale-[1.07]" /> : <span className="relative z-[1] grid h-full w-full place-items-center rounded-full border-[3px] border-white bg-[#ece6ff] text-[#8a85a0] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff]"><UserRound className="h-5 w-5" /></span>}
       {mood ? (
         <span className="absolute bottom-0 left-0 z-[3] grid h-7 w-7 place-items-center rounded-full bg-white ring-2 ring-white" aria-hidden="true"><Emoji emoji={mood} className="h-4 w-4" /></span>
       ) : null}
@@ -129,7 +129,34 @@ export const MuralTop: FC = () => {
   const [moodOpen, setMoodOpen] = useState(false);
   const [order, setOrder] = useState<string[]>(readOrder);
   const [avatarPage, setAvatarPage] = useState(0);
+  const [directory, setDirectory] = useState<Person[] | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      void fetch('/api/colleagues', { credentials: 'include', headers: authHeaders() })
+        .then((response) => response.ok ? response.json() : null)
+        .then((data: { colleagues?: TeamMember[]; patches?: Record<string, Partial<TeamMember>>; hidden?: string[] } | null) => {
+          if (!active || !data) return;
+          const gone = new Set(data.hidden ?? []);
+          const seeded = teamRoster
+            .filter((person) => !gone.has(person.id))
+            .map((person) => ({ id: person.id, name: data.patches?.[person.id]?.name || person.name, avatar: data.patches?.[person.id]?.avatar ?? person.avatar, email: person.email }));
+          const extra = (data.colleagues ?? [])
+            .filter((person) => !gone.has(person.id) && !seeded.some((item) => item.id === person.id || item.email.toLowerCase() === person.email.toLowerCase()))
+            .map((person) => ({ id: person.id, name: person.name, avatar: person.avatar || '' }));
+          setDirectory([...extra, ...seeded.map(({ id, name, avatar }) => ({ id, name, avatar }))]);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', load);
+    };
+  }, []);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => {
     const date = new Date(cursor);
@@ -173,7 +200,7 @@ export const MuralTop: FC = () => {
   }, [agenda]);
 
   const people = useMemo(() => {
-    const roster: Person[] = teamRoster.map((person: TeamMember) => ({ id: person.id, name: person.name, avatar: person.avatar }));
+    const roster: Person[] = directory ?? teamRoster.map((person: TeamMember) => ({ id: person.id, name: person.name, avatar: person.avatar }));
     const others = roster.filter((person) => person.name !== user.name && person.id !== user.id);
     const ranked = [...others].sort((a, b) => {
       const ai = order.indexOf(a.id);
@@ -181,7 +208,7 @@ export const MuralTop: FC = () => {
       return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
     });
     return ranked;
-  }, [order, user.id, user.name]);
+  }, [directory, order, user.id, user.name]);
 
   const missionItems = loadActivityStore().activities.filter((activity) => activity.status !== 'done' && canSeeMission(activity));
   const missions = missionItems.length;
@@ -367,7 +394,7 @@ export const MuralTop: FC = () => {
         >
           <span className="absolute -top-[7px] h-3.5 w-3.5 -translate-x-1/2 rotate-45 rounded-[3px] border-t border-l border-[#e8e4f4] bg-white" style={{ left: card.axis }} />
           <div className="flex items-center gap-3">
-            <img src={card.person.avatar} alt="" className="h-11 w-11 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" />
+            {card.person.avatar ? <img src={card.person.avatar} alt="" className="h-11 w-11 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" /> : <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#8a85a0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]"><UserRound className="h-5 w-5" /></span>}
             <div className="min-w-0">
               <b className="block truncate text-[14.5px]">{card.person.name}</b>
               <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-[3px] text-[11px] font-bold text-[#c2377e] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">{giftIcon('h-3 w-3')}Aniversariante</span>

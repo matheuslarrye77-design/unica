@@ -341,6 +341,7 @@ function send(res: ServerResponse, status: number, body: unknown) {
 export function extraApi(): Connect.NextHandleFunction {
   const dir = dataDir();
   const authFile = path.join(dir, 'auth.json');
+  const rosterFile = path.join(dir, 'roster.json');
   const eventsFile = path.join(dir, 'events.json');
   const mural = createFeedStore({ dir });
 
@@ -508,12 +509,27 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
-  function loadAuth(): AuthStore {
+  function readRoster(): { colleagues: Colleague[]; patches: Record<string, Partial<Colleague>>; hidden: string[] } | null {
     try {
-      return JSON.parse(fs.readFileSync(authFile, 'utf8')) as AuthStore;
+      const parsed = JSON.parse(fs.readFileSync(rosterFile, 'utf8')) as { colleagues?: Colleague[]; patches?: Record<string, Partial<Colleague>>; hidden?: unknown };
+      if (!parsed || typeof parsed !== 'object') return null;
+      return {
+        colleagues: Array.isArray(parsed.colleagues) ? parsed.colleagues : [],
+        patches: parsed.patches && typeof parsed.patches === 'object' ? parsed.patches : {},
+        hidden: Array.isArray(parsed.hidden) ? parsed.hidden.filter((id): id is string => typeof id === 'string') : [],
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function loadAuth(): AuthStore {
+    let store: AuthStore;
+    try {
+      store = JSON.parse(fs.readFileSync(authFile, 'utf8')) as AuthStore;
     } catch {
       const salt = randomBytes(16).toString('hex');
-      const store: AuthStore = {
+      store = {
         salt,
         passwordHash: hashPassword('1234', salt),
         sessions: {},
@@ -523,13 +539,45 @@ export function extraApi(): Connect.NextHandleFunction {
       };
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(authFile, JSON.stringify(store, null, 2));
-      return store;
     }
+    const roster = readRoster();
+    if (roster) {
+      store.colleagues = roster.colleagues;
+      store.rosterPatches = roster.patches;
+      store.rosterHidden = roster.hidden;
+    }
+    return store;
   }
 
   function saveAuth(store: AuthStore) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(authFile, JSON.stringify(store, null, 2));
+    const patches = store.rosterPatches ?? {};
+    const hidden = store.rosterHidden ?? [];
+    const colleagues = Array.isArray(store.colleagues) ? store.colleagues : [];
+    if (!fs.existsSync(rosterFile) && colleagues.length === 0 && hidden.length === 0 && Object.keys(patches).length === 0) return;
+    fs.writeFileSync(rosterFile, JSON.stringify({ colleagues, patches, hidden }, null, 2));
+  }
+
+  function dropBirthday(id: string, name: string) {
+    const label = name.trim().toLowerCase();
+    const events = loadEvents().filter((item) => {
+      if (item.type !== 'aniversario') return true;
+      if (item.personId === id) return false;
+      return !label || item.personName.trim().toLowerCase() !== label;
+    });
+    saveEvents(events);
+    try {
+      const file = path.join(dir, 'institution.json');
+      const store = JSON.parse(fs.readFileSync(file, 'utf8')) as { people?: Record<string, { ramal?: string; birthDate?: string }> };
+      const person = store.people?.[id];
+      if (!person?.birthDate) return;
+      delete person.birthDate;
+      if (!person.ramal) delete store.people?.[id];
+      fs.writeFileSync(file, JSON.stringify(store));
+    } catch {
+      /* a instituição ainda não tem essa pessoa */
+    }
   }
 
   type FeedChange = {
@@ -1823,7 +1871,7 @@ export function extraApi(): Connect.NextHandleFunction {
           email,
           role: funcao,
           department: 'Atendimento',
-          avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
+          avatar: '',
           phone: String(body.phone ?? '').trim(),
           ramal,
           funcao,
@@ -1844,10 +1892,12 @@ export function extraApi(): Connect.NextHandleFunction {
         const stored = auth.colleagues.find((item) => item.id === id);
         if (!seeded && !stored) return send(res, 404, { error: 'missing' });
         if (req.method === 'DELETE') {
+          const name = stored?.name || seeded?.name || '';
           auth.colleagues = auth.colleagues.filter((item) => item.id !== id);
           if (seeded) auth.rosterHidden = [...new Set([...(auth.rosterHidden ?? []), id])];
           if (auth.rosterPatches) delete auth.rosterPatches[id];
           saveAuth(auth);
+          dropBirthday(id, name);
           send(res, 200, { ok: true });
           return;
         }
@@ -1869,7 +1919,7 @@ export function extraApi(): Connect.NextHandleFunction {
           funcao,
           ramal,
           phone: body.phone == null ? String(current.phone ?? '') : String(body.phone).trim(),
-          avatar: current.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
+          avatar: current.avatar || '',
           department: current.department || 'Atendimento',
         };
         if (stored) auth.colleagues = auth.colleagues.map((item) => item.id === id ? next : item);

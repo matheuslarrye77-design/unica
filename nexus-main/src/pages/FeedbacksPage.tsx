@@ -5,6 +5,7 @@ import { PageHero } from '@/components/social/LilacWash';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { uploadMedia } from '@/lib/feed';
 import { isLeader, loadFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionAttachment, type SuggestionStatus } from '@/lib/institution';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
@@ -20,6 +21,10 @@ const STATUS: Record<SuggestionStatus, { label: string; dot: string }> = {
   novo: { label: 'Novo', dot: '#d6336c' },
   analise: { label: 'Análise', dot: '#d98a14' },
   respondido: { label: 'Respondido', dot: '#17a58b' },
+};
+const TYPE_LABEL: Record<FeedbackItem['type'], string> = {
+  feedback: 'Feedback',
+  sugestao: 'Sugestão de melhoria',
 };
 const STATUS_FILTERS: { id: SuggestionStatus | 'todos'; label: string; dot: string }[] = [
   { id: 'todos', label: 'Todos', dot: '#7c5cf5' },
@@ -64,7 +69,7 @@ export const FeedbacksPage: FC = () => {
   const [authorFilter, setAuthorFilter] = useState('');
   const [period, setPeriod] = useState<'todos' | '7' | '30'>('todos');
   const [openId, setOpenId] = useState<string | null>(null);
-  const [statusMenu, setStatusMenu] = useState<string | null>(null);
+  const [statusItem, setStatusItem] = useState<FeedbackItem | null>(null);
   const [savingStatus, setSavingStatus] = useState<string | null>(null);
   const [composer, setComposer] = useState(false);
   const listTicket = useRef(0);
@@ -136,9 +141,9 @@ export const FeedbacksPage: FC = () => {
   }
 
   async function changeStatus(item: FeedbackItem, status: SuggestionStatus) {
+    setStatusItem(null);
     if (!gestao || item.status === status || savingStatus) return;
     setSavingStatus(item.id);
-    setStatusMenu(null);
     try {
       const saved = await updateFeedbackStatus(item.id, status);
       holdList();
@@ -239,6 +244,7 @@ export const FeedbacksPage: FC = () => {
                     <p className="mt-1 text-[13px] leading-[1.45] break-words whitespace-pre-wrap text-[#5f5a78]">{item.message}</p>
                     <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2">
                       <span className="text-[12.5px] text-[#8a85a0]"><b className="mr-2 font-semibold text-[#4a4560]">{name}</b>{whenLabel(item.createdAt)}</span>
+                      <span className="rounded-full bg-[#f6f5fa] px-2.5 py-1 text-[12px] font-semibold text-[#4a4560]">{TYPE_LABEL[item.type] || 'Feedback'}</span>
                       <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
                         <div className="relative">
                           {gestao ? (
@@ -246,7 +252,7 @@ export const FeedbacksPage: FC = () => {
                               type="button"
                               className={cn('inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]', savingStatus === item.id && 'opacity-60')}
                               style={{ color: STATUS[item.status].dot }}
-                              onClick={() => setStatusMenu(statusMenu === item.id ? null : item.id)}
+                              onClick={() => setStatusItem(item)}
                               disabled={savingStatus === item.id}
                               aria-label={`Alterar status de ${item.title || 'sugestão'}`}
                             >
@@ -259,21 +265,12 @@ export const FeedbacksPage: FC = () => {
                               {STATUS[item.status].label}
                             </span>
                           )}
-                          {statusMenu === item.id ? (
-                            <div className="absolute right-0 z-10 mt-1 w-36 rounded-xl border border-[#e8e4f4] bg-white p-1 shadow-lg">
-                              {(Object.keys(STATUS) as SuggestionStatus[]).map((status) => (
-                                <button key={status} type="button" className={cn('block w-full rounded-lg px-2 py-1.5 text-left text-[12px]', status === item.status ? 'bg-[#f6f3ff] font-medium text-[#4f33b8]' : 'hover:bg-[#f6f3ff]')} onClick={() => void changeStatus(item, status)}>
-                                  {STATUS[status].label}
-                                </button>
-                              ))}
-                            </div>
-                          ) : null}
                         </div>
                         <button type="button" className="rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#6644e0] hover:bg-[#f6f3ff]" onClick={() => openReply(item.id)}>Responder</button>
                         <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#8a85a0]">
                           <MessageSquare className="h-3.5 w-3.5" /> {replyLabel(count)}
                         </span>
-                        <button type="button" aria-label={open ? 'Fechar' : 'Abrir'} onClick={() => { setOpenId(open ? null : item.id); setStatusMenu(null); }} className="grid h-[30px] w-[30px] place-items-center rounded-full text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">
+                        <button type="button" aria-label={open ? 'Fechar' : 'Abrir'} onClick={() => setOpenId(open ? null : item.id)} className="grid h-[30px] w-[30px] place-items-center rounded-full text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">
                           <ChevronRight className={cn('h-4 w-4 transition-transform', open && 'rotate-90')} />
                         </button>
                       </div>
@@ -302,6 +299,23 @@ export const FeedbacksPage: FC = () => {
           }) : null}
         </div>
       </div>
+      <Dialog open={Boolean(statusItem)} onOpenChange={(open) => { if (!open) setStatusItem(null); }}>
+        <DialogContent showCloseButton={false} className="w-[min(420px,calc(100%-2rem))] gap-0 rounded-[22px] border-0 bg-white p-0">
+          <div className="flex items-center justify-between px-6 pt-5 pb-2">
+            <DialogTitle className="text-lg font-bold text-[#1f1b2e]">Status da sugestão</DialogTitle>
+            <button type="button" aria-label="Fechar" onClick={() => setStatusItem(null)} className="grid h-8 w-8 place-items-center rounded-full text-lg text-[#8a85a0] hover:bg-[#f6f3ff]">×</button>
+          </div>
+          <p className="px-6 text-sm text-[#6b6682]">{statusItem?.title || 'Escolha o novo status.'}</p>
+          <div className="flex flex-col gap-2 px-6 py-5">
+            {(['analise', 'respondido'] as SuggestionStatus[]).map((status) => (
+              <button key={status} type="button" className={cn('flex h-11 items-center gap-2 rounded-2xl px-4 text-left text-sm font-semibold', statusItem?.status === status ? 'bg-blue-600 text-white' : 'bg-white text-[#4a4560] shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')} onClick={() => { if (statusItem) void changeStatus(statusItem, status); }}>
+                <i className="h-2 w-2 rounded-full" style={{ background: statusItem?.status === status ? '#fff' : STATUS[status].dot }} />
+                {STATUS[status].label}
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
       <FeedbackDialog
         open={composer}
         onOpenChange={(open) => {
