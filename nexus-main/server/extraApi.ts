@@ -479,6 +479,24 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!url.startsWith('/api/') && !url.startsWith('/figurinhas/') && !url.startsWith('https://')) return [];
         return [{ kind, url, ...(typeof file.name === 'string' && file.name ? { name: clip(file.name, 180) } : {}) }];
       }) : [];
+      const blocks: { type: string; text?: string; url?: string; name?: string }[] = [];
+      if (Array.isArray(row.blocks)) {
+        for (const block of row.blocks.slice(0, 24)) {
+          if (!block || typeof block !== 'object' || blocks.length >= 24) continue;
+          const piece = block as Record<string, unknown>;
+          const type = clip(piece.type, 20);
+          if (type === 'text') {
+            const text = clip(piece.text, 2000);
+            if (text.trim()) blocks.push({ type: 'text', text });
+            continue;
+          }
+          if (!['gif', 'sticker', 'image', 'video', 'audio', 'document'].includes(type)) continue;
+          const url = clip(piece.url, 2000);
+          if (!url.startsWith('/api/') && !url.startsWith('/figurinhas/') && !url.startsWith('https://')) continue;
+          const name = typeof piece.name === 'string' && piece.name ? clip(piece.name, 180) : '';
+          blocks.push({ type, url, ...(name ? { name } : {}) });
+        }
+      }
       return [{
         id: commentId,
         author: clip(row.author, 120),
@@ -488,6 +506,7 @@ export function extraApi(): Connect.NextHandleFunction {
         likes: Math.max(0, Number(row.likes) || 0),
         likedBy: Array.isArray(row.likedBy) ? row.likedBy.filter((name): name is string => typeof name === 'string').slice(0, 500) : [],
         ...(media.length ? { media } : {}),
+        ...(blocks.length ? { blocks } : {}),
       }];
     }) : [];
     return {

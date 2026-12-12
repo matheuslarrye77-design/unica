@@ -25,6 +25,9 @@ const AUDIO_MAX = 80 * 1024 * 1024;
 const DOC_MAX = 40 * 1024 * 1024;
 const VIDEO_MAX = 200 * 1024 * 1024;
 type Piece = { id: string; url: string; display?: 'sticker' | 'gif' };
+type FlowPiece =
+  | { id: string; type: 'text'; text: string }
+  | { id: string; type: 'image' | 'gif' | 'sticker' | 'video' | 'audio' | 'document'; url: string; name?: string; start?: number; duration?: number };
 
 type ExistingRecognition = {
   id: string;
@@ -58,6 +61,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const { open, onOpenChange } = props;
   const user = actor();
   const field = useRef<HTMLTextAreaElement>(null);
+  const flowCaret = useRef({ id: 'texto', start: 0, end: 0 });
   const fileRef = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const live = useRef<MediaStream | null>(null);
@@ -72,6 +76,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     live.current?.getTracks().forEach((track) => track.stop());
   }, []);
   const [text, setText] = useState('');
+  const [flow, setFlow] = useState<FlowPiece[]>([{ id: 'texto', type: 'text', text: '' }]);
   const [personId, setPersonId] = useState('');
   const [photos, setPhotos] = useState<Piece[]>([]);
   const [stickers, setStickers] = useState<Piece[]>([]);
@@ -126,6 +131,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     setText('');
     setPhotos([]);
     setPersonId('');
+    const fresh = { id: `texto-${Date.now()}`, type: 'text' as const, text: '' };
+    flowCaret.current = { id: fresh.id, start: 0, end: 0 };
+    setFlow([fresh]);
   }
 
   useEffect(() => {
@@ -159,12 +167,86 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     onOpenChange(false);
   }
 
+  function flowHost(list: FlowPiece[]) {
+    const saved = flowCaret.current;
+    const index = list.findIndex((piece) => piece.type === 'text' && piece.id === saved.id);
+    if (index >= 0) return { index, start: saved.start, end: saved.end };
+    let last = -1;
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      if (list[index]?.type === 'text') {
+        last = index;
+        break;
+      }
+    }
+    const row = last >= 0 ? list[last] : undefined;
+    const value = row && row.type === 'text' ? row.text : '';
+    return { index: Math.max(0, last), start: value.length, end: value.length };
+  }
+
+  function placeFlow(piece: FlowPiece) {
+    setFlow((current) => {
+      if (current.filter((item) => item.type !== 'text').length >= 10) return current;
+      const place = flowHost(current);
+      const row = current[place.index];
+      if (!row || row.type !== 'text') return [...current, piece, { id: `texto-${Date.now()}`, type: 'text', text: '' }];
+      const before = row.text.slice(0, place.start);
+      const after = row.text.slice(place.end);
+      const next = { id: `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`, type: 'text' as const, text: after };
+      flowCaret.current = { id: next.id, start: 0, end: 0 };
+      const copy = [...current];
+      copy.splice(place.index, 1, { ...row, text: before }, piece, next);
+      return copy;
+    });
+  }
+
+  function removeFlow(id: string) {
+    setFlow((current) => {
+      const next = current.filter((piece) => piece.id !== id);
+      const merged: FlowPiece[] = [];
+      next.forEach((piece) => {
+        const last = merged[merged.length - 1];
+        if (piece.type === 'text' && last?.type === 'text') {
+          last.text += piece.text;
+          return;
+        }
+        merged.push(piece);
+      });
+      if (!merged.some((piece) => piece.type === 'text')) merged.push({ id: `texto-${Date.now()}`, type: 'text', text: '' });
+      return merged;
+    });
+  }
+
+  function journalBlocks(): PostBlock[] | undefined {
+    const rows = flow.filter((piece) => (piece.type === 'text' ? piece.text.length > 0 : Boolean(piece.url)));
+    if (!rows.some((piece) => piece.type !== 'text')) return undefined;
+    return rows.flatMap((piece): PostBlock[] => {
+      if (piece.type === 'text') return [{ type: 'text', text: piece.text }];
+      if (piece.type === 'gif' || piece.type === 'sticker') return [{ type: 'image', url: piece.url, display: piece.type }];
+      if (piece.type === 'image') return [{ type: 'image', url: piece.url }];
+      if (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document') {
+        return [{ type: piece.type, url: piece.url, name: piece.name || 'Arquivo', ...(typeof piece.start === 'number' ? { start: piece.start } : {}), ...(typeof piece.duration === 'number' ? { duration: piece.duration } : {}) }];
+      }
+      return [];
+    });
+  }
+
   function insertEmoji(emoji: string) {
+    if (props.source === 'journal') {
+      setFlow((current) => {
+        const place = flowHost(current);
+        const row = current[place.index];
+        if (!row || row.type !== 'text') return current;
+        const next = (row.text.slice(0, place.start) + emoji + row.text.slice(place.end)).slice(0, MAX);
+        flowCaret.current = { id: row.id, start: Math.min(place.start + emoji.length, next.length), end: Math.min(place.start + emoji.length, next.length) };
+        return current.map((item, index) => (index === place.index && item.type === 'text' ? { ...item, text: next } : item));
+      });
+      return;
+    }
     const node = field.current;
     setText((current) => {
       const start = node?.selectionStart ?? current.length;
       const end = node?.selectionEnd ?? current.length;
-      const next = (current.slice(0, start) + emoji + current.slice(end)).slice(0, props.source === 'journal' ? MAX : CAPTION_MAX);
+      const next = (current.slice(0, start) + emoji + current.slice(end)).slice(0, CAPTION_MAX);
       const caret = start + emoji.length;
       requestAnimationFrame(() => {
         node?.focus();
@@ -175,6 +257,14 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   }
 
   function addPiece(setter: (value: Piece[] | ((current: Piece[]) => Piece[])) => void, url: string, display?: 'sticker' | 'gif') {
+    if (props.source === 'journal') {
+      if (flow.filter((piece) => piece.type !== 'text').length >= 10) {
+        toast.error('É possível enviar até 10 arquivos.');
+        return;
+      }
+      placeFlow({ id: `${display ?? 'foto'}-${Date.now()}`, type: display === 'gif' ? 'gif' : display === 'sticker' ? 'sticker' : 'image', url });
+      return;
+    }
     const count = photos.length + stickers.length + gifs.length;
     if (count >= 10) {
       toast.error('É possível enviar até 10 imagens.');
@@ -192,6 +282,14 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     try {
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
+      if (props.source === 'journal') {
+        if (flow.filter((piece) => piece.type !== 'text').length >= 10) {
+          toast.error('É possível enviar até 10 arquivos.');
+          return;
+        }
+        placeFlow({ id: `${type}-${Date.now()}`, type, url: uploaded.url, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), start: clip?.start, duration: clip?.duration });
+        return;
+      }
       setAttachments((current) => [...current, { type, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), url: uploaded.url, start: clip?.start, duration: clip?.duration }]);
     } catch {
       toast.error('Não foi possível enviar o arquivo.');
@@ -319,9 +417,13 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const authorAvatar = teamRoster.find((item) => item.name === fromName)?.avatar || user.avatar;
 
   function previewPost(): SocialPost {
-    const built = blocks();
-    const images = built ? built.flatMap((block) => (block.type === 'image' ? [block.url] : [])) : photoUrls;
-    const body = (pollOpen && pollQuestion.trim() ? pollQuestion.trim() : text.trim()) || (journal ? articleSummary(journal.content) : '');
+    const ordered = journal ? journalBlocks() : undefined;
+    const built = journal ? ordered : blocks();
+    const flowImages = flow.flatMap((piece) => (piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? [piece.url] : []));
+    const flowFiles = flow.flatMap((piece) => (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document' ? [{ type: piece.type, name: piece.name || 'Arquivo', url: piece.url, start: piece.start, duration: piece.duration }] : []));
+    const flowMessage = flow.filter((piece): piece is Extract<FlowPiece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('\n').trim();
+    const images = built ? built.flatMap((block) => (block.type === 'image' ? [block.url] : [])) : (journal ? flowImages : photoUrls);
+    const body = (pollOpen && pollQuestion.trim() ? pollQuestion.trim() : (journal ? flowMessage : text.trim())) || (journal ? articleSummary(journal.content) : '');
     return {
       id: 'previa-publicacao',
       kind: journal ? 'announcement' : 'recognition',
@@ -333,8 +435,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       body,
       images,
       blocks: built,
-      attachment: attachments[0],
-      attachments,
+      attachment: journal ? flowFiles[0] : attachments[0],
+      attachments: journal ? flowFiles : attachments,
       poll,
       pollMultiple: pollOpen ? pollMultiple : undefined,
       pollShowVoters: pollOpen ? pollShowVoters : undefined,
@@ -353,7 +455,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       recognizedBy: journal ? undefined : fromName,
       receivedRecognition: journal ? undefined : received,
       tag: undefined,
-      caption: journal ? (text.trim() || undefined) : (text.trim() || undefined),
+      caption: journal ? (ordered ? undefined : (flowMessage || undefined)) : (text.trim() || undefined),
       comment: existing?.comment || undefined,
     };
   }
@@ -430,17 +532,21 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     try {
       if (props.source === 'journal') {
         const article = props.article;
+        const ordered = journalBlocks();
+        const flowMessage = flow.filter((piece): piece is Extract<FlowPiece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('\n').trim();
+        const flowImages = flow.flatMap((piece) => (piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? [piece.url] : []));
+        const flowFiles = flow.flatMap((piece) => (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document' ? [{ type: piece.type, name: piece.name || 'Arquivo', url: piece.url, start: piece.start, duration: piece.duration }] : []));
         await createFeedPost({
-          body: message || articleSummary(article.content),
+          body: flowMessage || articleSummary(article.content),
           kind: 'announcement',
           bannerTitle: article.title,
           journalHref: `/announcements/${article.id}`,
-          images: built ? undefined : photoUrls,
-          blocks: built,
-          attachment: attachments[0],
-          attachments,
+          images: ordered ? undefined : flowImages,
+          blocks: ordered,
+          attachment: flowFiles[0],
+          attachments: flowFiles,
           ...pollMeta,
-          caption: text.trim() || undefined,
+          caption: ordered ? undefined : (flowMessage || undefined),
           journalCategory: article.category,
           journalExcerpt: articleSummary(article.content),
           nonce: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -579,6 +685,48 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               </ExpandProvider>
             ) : (
               <>
+                {journal ? (
+                  <div className="relative rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10">
+                    {flow.map((piece) => {
+                      if (piece.type === 'text') {
+                        const first = flow.find((item) => item.type === 'text')?.id === piece.id;
+                        const blank = !flow.some((item) => item.type === 'text' && item.text.trim());
+                        return (
+                          <textarea
+                            key={piece.id}
+                            value={piece.text}
+                            maxLength={MAX}
+                            rows={1}
+                            onPaste={pasteMedia}
+                            onChange={(event) => {
+                              const value = event.target.value.slice(0, MAX);
+                              flowCaret.current = { id: piece.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
+                              setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
+                              event.target.style.height = 'auto';
+                              event.target.style.height = `${Math.min(event.target.scrollHeight, 180)}px`;
+                            }}
+                            onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+                            placeholder={first && blank ? 'Digite o conteúdo da sua publicação…' : ''}
+                            className="w-full resize-none bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
+                          />
+                        );
+                      }
+                      return (
+                        <div key={piece.id} className="relative my-2">
+                          {piece.type === 'audio' ? <WaveAudio url={piece.url} start={piece.start} duration={piece.duration} onRemove={() => removeFlow(piece.id)} /> : null}
+                          {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block max-h-[280px] w-full rounded-xl bg-black object-contain" /> : null}
+                          {piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? <img src={piece.url} alt="" className={piece.type === 'image' ? 'block max-h-56 w-full rounded-xl object-cover' : 'h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain'} /> : null}
+                          {piece.type === 'document' ? <span className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 pr-8 text-sm"><FileText className="h-4 w-4 text-primary" />{piece.name || 'Arquivo'}</span> : null}
+                          {piece.type === 'audio' ? null : <button type="button" aria-label="Remover" onClick={() => removeFlow(piece.id)} className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-white"><X className="h-3.5 w-3.5" /></button>}
+                        </div>
+                      );
+                    })}
+                    <div className="mt-2">
+                      <JournalNewsCard title={journal.title} category={categoryLabel(journal.category)} excerpt={articleSummary(journal.content)} href={`/announcements/${journal.id}`} />
+                    </div>
+                    <span className="pointer-events-none absolute bottom-3 right-4 text-[12.5px] text-[#B7A8C4]">{flow.reduce((sum, piece) => sum + (piece.type === 'text' ? piece.text.length : 0), 0)}/{MAX}</span>
+                  </div>
+                ) : (
                 <div className={isRecognition ? 'relative flex items-start gap-3 rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
                   {isRecognition ? <Pencil className="mt-1 h-4 w-4 shrink-0 text-[#7c5cf5]" /> : null}
                   <textarea
@@ -587,29 +735,20 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                     maxLength={textMax}
                     onPaste={pasteMedia}
                     onChange={(event) => setText(event.target.value.slice(0, textMax))}
-                    placeholder={isRecognition ? 'Adicione uma legenda (opcional)...' : 'Digite o conteúdo da sua publicação…'}
-                    className={`w-full bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400 ${isRecognition ? 'grow-note caption' : journal ? 'journal-share' : 'min-h-[190px] resize-none'}`}
+                    placeholder="Adicione uma legenda (opcional)..."
+                    className={`w-full bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400 ${isRecognition ? 'grow-note caption' : 'min-h-[190px] resize-none'}`}
                   />
-                  {journal ? (
-                    <div className="mt-2">
-                      <JournalNewsCard
-                        title={journal.title}
-                        category={categoryLabel(journal.category)}
-                        excerpt={articleSummary(journal.content)}
-                        href={`/announcements/${journal.id}`}
-                      />
-                    </div>
-                  ) : null}
                   <span className="pointer-events-none absolute bottom-3 right-4 text-[12.5px] text-[#B7A8C4]">{text.length}/{textMax}</span>
                 </div>
+                )}
 
-                {attachments.map((item, index) => item.type === 'audio' && item.url ? (
+                {journal ? null : attachments.map((item, index) => item.type === 'audio' && item.url ? (
                   <div key={`audio-${item.url}-${index}`} className="mt-3">
                     <WaveAudio url={item.url} start={item.start} duration={item.duration} onRemove={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))} />
                   </div>
                 ) : null)}
 
-                {stickers.length || gifs.length ? (
+                {journal || !(stickers.length || gifs.length) ? null : (
                   <div className="mt-3 flex w-full flex-wrap gap-2">
                     {[...stickers, ...gifs].map((item) => (
                       <div key={item.id} className="relative">
@@ -621,9 +760,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                       </div>
                     ))}
                   </div>
-                ) : null}
+                )}
 
-                {photos.length ? (
+                {journal || !photos.length ? null : (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {photos.map((item) => (
                       <div key={item.id} className="relative">
@@ -632,7 +771,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                       </div>
                     ))}
                   </div>
-                ) : null}
+                )}
 
                 {progress !== null ? (
                   <div className="mt-3">
@@ -641,7 +780,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   </div>
                 ) : null}
 
-                {attachments.map((item, index) => item.type === 'audio' ? null : (
+                {journal ? null : attachments.map((item, index) => item.type === 'audio' ? null : (
                   <div key={`${item.url}-${index}`} className="mt-3">
                     {item.type === 'video' && item.url ? (
                       <div className="relative overflow-hidden rounded-xl bg-black">

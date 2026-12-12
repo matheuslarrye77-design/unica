@@ -1,5 +1,6 @@
 import { ZoomImage } from '@/components/social/PhotoGallery';
-import { articleCover, categoryLabel, parseJournalPieces, resolveJournalAsset, type JournalArticle, type JournalCategory } from '@/data/journal';
+import { WaveAudio } from '@/components/social/WaveAudio';
+import { articleCover, categoryLabel, parseJournalPieces, resolveJournalAsset, type JournalArticle, type JournalCategory, type JournalMedia } from '@/data/journal';
 import { cn } from '@/lib/utils';
 import { FileText, GraduationCap, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import type { FC } from 'react';
@@ -57,7 +58,7 @@ const cardArt: Partial<Record<JournalCategory, { src: string; label: string }>> 
   treinamentos: { src: '/jornal/cards/treinamentos.png?v=3', label: 'left-[4%] top-[24%] h-[52%] w-[56%]' },
 };
 
-export const JournalRichText: FC<{ content: string; className?: string }> = ({ content, className }) => {
+export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; className?: string }> = ({ content, media = [], className }) => {
   const pieces = parseJournalPieces(content);
   return (
     <div className={className}>
@@ -65,7 +66,23 @@ export const JournalRichText: FC<{ content: string; className?: string }> = ({ c
         if (piece.kind === 'image') {
           return <ZoomImage key={piece.id} src={resolveJournalAsset(piece.ref)} className="my-3 w-full rounded-2xl object-cover" />;
         }
-        if (!piece.text) return null;
+        if (piece.kind === 'video' || piece.kind === 'audio' || piece.kind === 'document') {
+          const known = media.find((item) => item.kind === piece.kind && item.url === piece.url);
+          const name = piece.name || known?.name || 'Arquivo';
+          if (piece.kind === 'audio') {
+            return <div key={piece.id} className="my-3"><WaveAudio url={resolveJournalAsset(piece.url)} start={piece.start ?? known?.start} duration={piece.duration ?? known?.duration} /></div>;
+          }
+          if (piece.kind === 'video') {
+            return <video key={piece.id} controls playsInline src={resolveJournalAsset(piece.url)} className="my-3 block h-auto max-h-[420px] w-full rounded-2xl bg-black object-contain" />;
+          }
+          return (
+            <a key={piece.id} href={resolveJournalAsset(piece.url)} download={name} className="my-3 flex items-center gap-2 rounded-xl bg-[#F5F7FC] px-3 py-2 text-sm font-medium text-[#3600C2]">
+              <FileText className="h-4 w-4 shrink-0" />
+              <span className="truncate">{name}</span>
+            </a>
+          );
+        }
+        if (piece.kind !== 'text' || !piece.text) return null;
         return <p key={piece.id} className="whitespace-pre-wrap">{piece.text}</p>;
       })}
     </div>

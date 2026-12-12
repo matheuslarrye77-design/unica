@@ -22,6 +22,10 @@ export type JournalCommentMedia = {
   name?: string;
 };
 
+export type JournalCommentBlock =
+  | { type: 'text'; text: string }
+  | { type: JournalCommentMedia['kind']; url: string; name?: string };
+
 export type JournalComment = {
   id: string;
   author: string;
@@ -31,6 +35,7 @@ export type JournalComment = {
   likes?: number;
   likedBy?: string[];
   media?: JournalCommentMedia[];
+  blocks?: JournalCommentBlock[];
 };
 
 export type JournalArticle = {
@@ -177,26 +182,38 @@ export function articleCover(article: Pick<JournalArticle, 'cover' | 'media'>) {
   return image ? resolveJournalAsset(image.url) : '';
 }
 
-const IMAGE_MARK = /\{\{img:lib:[a-z0-9]+\}\}/g;
+const PIECE_MARK = /\{\{(?:img:lib:[a-z0-9]+|file:(?:video|audio|document):[^}]+)\}\}/g;
 
 export function journalPlainText(content: string) {
-  return content.replace(IMAGE_MARK, ' ').replace(/\s+/g, ' ').trim();
+  return content.replace(PIECE_MARK, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export type JournalPiece =
   | { id: string; kind: 'text'; text: string }
-  | { id: string; kind: 'image'; ref: string };
+  | { id: string; kind: 'image'; ref: string }
+  | { id: string; kind: 'video' | 'audio' | 'document'; url: string; name: string; start?: number; duration?: number };
+
+function isFilePiece(piece: JournalPiece): piece is Extract<JournalPiece, { kind: 'video' | 'audio' | 'document' }> {
+  return piece.kind === 'video' || piece.kind === 'audio' || piece.kind === 'document';
+}
 
 export function parseJournalPieces(content: string): JournalPiece[] {
-  const parts = content.split(/(\{\{img:lib:[a-z0-9]+\}\})/g).filter((part) => part !== '');
+  const parts = content.split(/(\{\{img:lib:[a-z0-9]+\}\}|\{\{file:(?:video|audio|document):[^}]+\}\})/g).filter((part) => part !== '');
   if (parts.length === 0) return [{ id: 'texto', kind: 'text', text: '' }];
   const pieces: JournalPiece[] = [];
   parts.forEach((part, index) => {
     const mark = part.match(/^\{\{img:(lib:[a-z0-9]+)\}\}$/);
     if (mark?.[1]) {
       const previous = pieces[pieces.length - 1];
-      if (!previous || previous.kind === 'image') pieces.push({ id: `gap-${index}`, kind: 'text', text: '' });
+      if (!previous || previous.kind !== 'text') pieces.push({ id: `gap-${index}`, kind: 'text', text: '' });
       pieces.push({ id: `img-${index}`, kind: 'image', ref: mark[1] });
+      return;
+    }
+    const file = part.match(/^\{\{file:(video|audio|document):([^}]+)\}\}$/);
+    if (file?.[1] === 'video' || file?.[1] === 'audio' || file?.[1] === 'document') {
+      const previous = pieces[pieces.length - 1];
+      if (!previous || previous.kind !== 'text') pieces.push({ id: `gap-${index}`, kind: 'text', text: '' });
+      pieces.push({ id: `file-${index}`, kind: file[1], url: file[2] ?? '', name: '' });
       return;
     }
     pieces.push({ id: `texto-${index}`, kind: 'text', text: part });
@@ -208,8 +225,21 @@ export function parseJournalPieces(content: string): JournalPiece[] {
 
 export function serializeJournalPieces(pieces: JournalPiece[]) {
   return pieces
-    .map((piece) => (piece.kind === 'text' ? piece.text.replace(/\u200B/g, '') : `{{img:${piece.ref}}}`))
+    .map((piece) => {
+      if (piece.kind === 'text') return piece.text.replace(/\u200B/g, '');
+      if (piece.kind === 'image') return `{{img:${piece.ref}}}`;
+      return piece.url ? `{{file:${piece.kind}:${piece.url}}}` : '';
+    })
     .join('');
+}
+
+export function hydrateJournalPieces(content: string, media: JournalMedia[]) {
+  return parseJournalPieces(content).map((piece) => {
+    if (!isFilePiece(piece)) return piece;
+    const known = media.find((item) => item.kind === piece.kind && item.url === piece.url);
+    if (!known) return piece;
+    return { ...piece, name: known.name || piece.name, start: known.start, duration: known.duration };
+  });
 }
 
 export function readingMinutes(content: string) {
@@ -765,10 +795,29 @@ export function toggleJournalReaction(id: string, name: string) {
   }));
 }
 
-export function addJournalComment(id: string, author: string, text: string, replyTo?: string, media?: JournalCommentMedia[]) {
+export function addJournalComment(id: string, author: string, text: string, replyTo?: string, media?: JournalCommentMedia[], blocks?: JournalCommentBlock[]) {
   const pieces = (media ?? []).filter((item) => item.url && !item.url.startsWith('blob:')).slice(0, 8);
-  const comment: JournalComment = { id: generateId(), author, text: text.trim(), date: new Date().toISOString(), replyTo, likes: 0, likedBy: [], media: pieces };
-  if (!comment.text && pieces.length === 0) return;
+  const saved: JournalCommentBlock[] = [];
+  (blocks ?? []).forEach((block) => {
+    if (saved.length >= 24) return;
+    if (block.type === 'text') {
+      if (block.text.trim()) saved.push(block);
+      return;
+    }
+    if (block.url && !block.url.startsWith('blob:')) saved.push(block);
+  });
+  const comment: JournalComment = {
+    id: generateId(),
+    author,
+    text: text.trim(),
+    date: new Date().toISOString(),
+    replyTo,
+    likes: 0,
+    likedBy: [],
+    media: pieces,
+    ...(saved.length ? { blocks: saved } : {}),
+  };
+  if (!comment.text && pieces.length === 0 && saved.length === 0) return;
   commit(articles.map((article) => (article.id === id ? { ...article, comments: [...article.comments, comment] } : article)));
 }
 

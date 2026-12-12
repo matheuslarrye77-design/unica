@@ -36,6 +36,8 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
   const category = asCategory(post.journalCategory) || article?.category;
   const excerpt = post.journalExcerpt || (article ? articleSummary(article.content) : '');
   const caption = cleanCaption(captionText(post, title, excerpt));
+  const sequence = (post.blocks ?? []).filter((block) => block.type !== 'poll');
+  const ordered = sequence.some((block) => block.type === 'text' || block.type === 'video' || block.type === 'audio' || block.type === 'document' || (block.type === 'image' && !block.display));
   const decorative = new Set((post.blocks ?? []).flatMap((block) => (block.type === 'image' && block.display ? [block.url] : [])));
   const listed = post.images?.length ? post.images : post.image ? [post.image] : [];
   const extras = listed.filter((url) => !decorative.has(url) && url !== post.image);
@@ -43,6 +45,30 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
   const files = post.attachments?.length ? post.attachments : post.attachment ? [post.attachment] : [];
   const audios = files.filter((item) => item.type === 'audio');
   const docs = files.filter((item) => item.type !== 'audio');
+
+  if (ordered) {
+    return (
+      <div className="mt-3">
+        {sequence.map((block, index) => {
+          if (block.type === 'text') return block.text.trim() ? <p key={`texto-${index}`} className="mb-3 whitespace-pre-wrap text-[15px] leading-6 text-[#3C3148]">{block.text}</p> : null;
+          if (block.type === 'image' && block.display) {
+            return (
+              <span key={`${block.url}-${index}`} className="mb-3 inline-grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F5F1FF]">
+                <ZoomImage src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" />
+              </span>
+            );
+          }
+          if (block.type === 'image') return <ZoomImage key={`${block.url}-${index}`} src={block.url} className="mb-3 max-h-56 w-full rounded-xl object-cover" />;
+          if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mb-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />;
+          if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mb-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;
+          if (block.type === 'document') return <a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mb-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{block.name}</a>;
+          return null;
+        })}
+        {post.poll && post.poll.length > 0 && onVote ? <div className="mb-3"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /></div> : null}
+        <JournalNewsCard title={title} category={category} excerpt={excerpt} href={href} />
+      </div>
+    );
+  }
 
   return (
     <div className="mt-3">

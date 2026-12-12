@@ -1,0 +1,312 @@
+import { ImageCrop } from '@/components/journal/ImageCrop';
+import { AudioTrim } from '@/components/social/AudioTrim';
+import { ComposerExtras } from '@/components/social/ComposerExtras';
+import { WaveAudio } from '@/components/social/WaveAudio';
+import { type JournalCommentBlock, type JournalCommentMedia } from '@/data/journal';
+import { uploadMedia } from '@/lib/feed';
+import { generateId } from '@/lib/utils';
+import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FC } from 'react';
+import { toast } from 'sonner';
+
+type Piece =
+  | { id: string; type: 'text'; text: string }
+  | { id: string; type: JournalCommentMedia['kind']; url: string; name?: string };
+
+function textPiece(text = ''): Extract<Piece, { type: 'text' }> {
+  return { id: generateId(), type: 'text', text };
+}
+
+function commentTool(on: boolean) {
+  return `grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full transition ${on ? 'bg-[#6644e0] text-white shadow-none' : 'bg-transparent text-[#6b6682] hover:bg-white hover:text-[#6644e0] hover:shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]'}`;
+}
+
+function blocksOf(pieces: Piece[]): JournalCommentBlock[] {
+  const blocks: JournalCommentBlock[] = [];
+  pieces.forEach((piece) => {
+    if (piece.type === 'text') {
+      if (piece.text.trim()) blocks.push({ type: 'text', text: piece.text });
+      return;
+    }
+    if (!piece.url || piece.url.startsWith('blob:')) return;
+    blocks.push({ type: piece.type, url: piece.url, ...(piece.name ? { name: piece.name } : {}) });
+  });
+  return blocks;
+}
+
+export const JournalCommentBox: FC<{
+  seed: string;
+  seedTick: number;
+  placeholder: string;
+  label: string;
+  mention?: string;
+  onSend: (blocks: JournalCommentBlock[]) => void;
+}> = ({ seed, seedTick, placeholder, label, mention, onSend }) => {
+  const [pieces, setPieces] = useState<Piece[]>([textPiece(seed)]);
+  const [recording, setRecording] = useState(false);
+  const [crops, setCrops] = useState<File[]>([]);
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const caret = useRef({ id: '', start: 0, end: 0 });
+  const recorder = useRef<MediaRecorder | null>(null);
+  const live = useRef<MediaStream | null>(null);
+  const chunks = useRef<Blob[]>([]);
+  const busy = pieces.some((piece) => piece.type !== 'text' && piece.url.startsWith('blob:'));
+  const written = pieces.filter((piece): piece is Extract<Piece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('');
+  const files = pieces.filter((piece) => piece.type !== 'text');
+  const stacked = files.length > 0 || written.includes('\n');
+  const held = Boolean(mention && written.trim() === mention && files.length === 0);
+
+  useEffect(() => {
+    const next = textPiece(seed);
+    caret.current = { id: next.id, start: seed.length, end: seed.length };
+    setPieces([next]);
+  }, [seed, seedTick]);
+
+  useEffect(() => () => {
+    const rec = recorder.current;
+    if (rec && rec.state !== 'inactive') {
+      rec.onstop = null;
+      rec.ondataavailable = null;
+      try { rec.stop(); } catch { /* a gravação já tinha parado */ }
+    }
+    live.current?.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  function remember(id: string, node: HTMLTextAreaElement) {
+    caret.current = { id, start: node.selectionStart ?? 0, end: node.selectionEnd ?? 0 };
+  }
+
+  function host(list: Piece[]) {
+    const saved = caret.current;
+    const index = list.findIndex((piece) => piece.type === 'text' && piece.id === saved.id);
+    if (index >= 0) return { index, start: saved.start, end: saved.end };
+    let last = -1;
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      if (list[index]?.type === 'text') {
+        last = index;
+        break;
+      }
+    }
+    const row = last >= 0 ? list[last] : undefined;
+    const text = row && row.type === 'text' ? row.text : '';
+    return { index: Math.max(0, last), start: text.length, end: text.length };
+  }
+
+  function insert(piece: Piece) {
+    setPieces((current) => {
+      if (current.filter((item) => item.type !== 'text').length >= 8) {
+        toast.error('Dá para enviar até 8 arquivos.');
+        return current;
+      }
+      const place = host(current);
+      const row = current[place.index];
+      if (!row || row.type !== 'text') return [...current, piece, textPiece()];
+      const before = row.text.slice(0, place.start);
+      const after = row.text.slice(place.end);
+      const next = textPiece(after);
+      caret.current = { id: next.id, start: 0, end: 0 };
+      const copy = [...current];
+      copy.splice(place.index, 1, { ...row, text: before }, piece, next);
+      return copy;
+    });
+  }
+
+  function updateText(id: string, text: string) {
+    setPieces((current) => current.map((piece) => (piece.id === id && piece.type === 'text' ? { ...piece, text } : piece)));
+  }
+
+  function drop(id: string) {
+    setPieces((current) => {
+      const next = current.filter((piece) => piece.id !== id);
+      const merged: Piece[] = [];
+      next.forEach((piece) => {
+        const last = merged[merged.length - 1];
+        if (piece.type === 'text' && last?.type === 'text') {
+          last.text += piece.text;
+          return;
+        }
+        merged.push(piece);
+      });
+      if (!merged.some((piece) => piece.type === 'text')) merged.push(textPiece());
+      return merged.length ? merged : [textPiece()];
+    });
+  }
+
+  async function placeFile(file: File, kind: JournalCommentMedia['kind'], name = file.name) {
+    const local = URL.createObjectURL(file);
+    const id = generateId();
+    insert({ id, type: kind, url: local, name });
+    try {
+      const uploaded = await uploadMedia(file);
+      setPieces((current) => current.map((piece) => (piece.id === id && piece.type !== 'text' ? { ...piece, url: uploaded.url, name: uploaded.name || piece.name } : piece)));
+    } catch {
+      drop(id);
+      toast.error('Não foi possível enviar o arquivo.');
+    }
+  }
+
+  async function addFile(file: File) {
+    const kind: JournalCommentMedia['kind'] = file.type === 'image/gif' || /\.gif$/i.test(file.name)
+      ? 'gif'
+      : file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)
+        ? 'image'
+        : file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac)$/i.test(file.name)
+          ? 'audio'
+          : file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(file.name)
+            ? 'video'
+            : 'document';
+    if (kind === 'audio') {
+      if (file.size > 80 * 1024 * 1024) {
+        toast.error('O áudio passa de 80 MB.');
+        return;
+      }
+      setAudioFile(file);
+      return;
+    }
+    if (kind === 'video' && file.size > 200 * 1024 * 1024) {
+      toast.error('O vídeo passa de 200 MB.');
+      return;
+    }
+    await placeFile(file, kind);
+  }
+
+  async function toggleRecord() {
+    if (recorder.current && recorder.current.state === 'recording') {
+      recorder.current.stop();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) return;
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      live.current = stream;
+      const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      chunks.current = [];
+      rec.ondataavailable = (event) => { if (event.data.size > 0) chunks.current.push(event.data); };
+      rec.onstop = () => {
+        stream?.getTracks().forEach((track) => track.stop());
+        live.current = null;
+        setRecording(false);
+        recorder.current = null;
+        const blob = new Blob(chunks.current, { type: rec.mimeType || 'audio/webm' });
+        if (blob.size < 1) return;
+        void addFile(new File([blob], 'gravacao.webm', { type: blob.type || 'audio/webm' }));
+      };
+      recorder.current = rec;
+      rec.start();
+      setRecording(true);
+    } catch {
+      stream?.getTracks().forEach((track) => track.stop());
+      live.current = null;
+      setRecording(false);
+      toast.error('Não foi possível gravar o áudio.');
+    }
+  }
+
+  function send() {
+    const blocks = blocksOf(pieces);
+    if (!blocks.length || busy || held) return;
+    onSend(blocks);
+    const fresh = textPiece();
+    caret.current = { id: fresh.id, start: 0, end: 0 };
+    setPieces([fresh]);
+  }
+
+  const tools = (
+    <>
+      <button type="button" aria-label="Anexar arquivo" onClick={() => fileRef.current?.click()} className={commentTool(false)}><Paperclip className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      <button type="button" aria-label="Emoji" aria-expanded={panel === 'emoji'} onClick={() => setPanel((current) => current === 'emoji' ? null : 'emoji')} className={commentTool(panel === 'emoji')}><Smile className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      <button type="button" aria-label="Figurinha" aria-expanded={panel === 'sticker'} onClick={() => setPanel((current) => current === 'sticker' ? null : 'sticker')} className={commentTool(panel === 'sticker')}><Sticker className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      <button type="button" aria-label="GIF ou imagem" aria-expanded={panel === 'gif'} onClick={() => setPanel((current) => current === 'gif' ? null : 'gif')} className={commentTool(panel === 'gif')}><ImagePlay className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+    </>
+  );
+
+  function field(piece: Extract<Piece, { type: 'text' }>, roomy: boolean) {
+    const showPlaceholder = !written.trim() && files.length === 0;
+    return (
+      <textarea
+        key={piece.id}
+        value={piece.text}
+        rows={1}
+        placeholder={showPlaceholder ? placeholder : ''}
+        onChange={(event) => {
+          updateText(piece.id, event.target.value);
+          remember(piece.id, event.target);
+          event.target.style.height = 'auto';
+          event.target.style.height = `${Math.min(event.target.scrollHeight, 160)}px`;
+        }}
+        onFocus={(event) => remember(piece.id, event.currentTarget)}
+        onSelect={(event) => remember(piece.id, event.currentTarget)}
+        className={`min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd] ${roomy ? 'min-h-[28px] w-full' : 'min-h-[38px]'}`}
+      />
+    );
+  }
+
+  return (
+    <div ref={boxRef} className="mt-2" data-reply-box>
+      <input ref={fileRef} type="file" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => {
+        const picked = [...(event.target.files ?? [])];
+        event.target.value = '';
+        const photos = picked.filter((file) => file.type.startsWith('image/') && file.type !== 'image/gif');
+        picked.filter((file) => !photos.includes(file)).forEach((file) => void addFile(file));
+        if (photos.length) setCrops((current) => [...current, ...photos]);
+      }} />
+      <div className={`border-[1.5px] border-transparent bg-[#f6f5fa] py-[5px] pr-1.5 pl-1.5 transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)] ${stacked ? 'flex flex-col gap-2 rounded-[22px]' : 'flex items-center gap-1 rounded-full'}`}>
+        {stacked ? pieces.map((piece) => {
+          if (piece.type === 'text') return field(piece, true);
+          return (
+            <div key={piece.id} className="relative">
+              {piece.type === 'audio' ? <WaveAudio url={piece.url} onRemove={() => drop(piece.id)} /> : null}
+              {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block max-h-[280px] min-h-[140px] w-full rounded-xl bg-black object-contain" /> : null}
+              {piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? (
+                <img src={piece.url} alt="" className={piece.type === 'image' ? 'block h-auto max-h-[280px] w-full rounded-xl object-contain' : 'h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain'} />
+              ) : null}
+              {piece.type === 'document' ? <span className="inline-flex items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs"><FileText className="h-3.5 w-3.5" />{piece.name || 'Arquivo'}</span> : null}
+              {piece.type === 'audio' ? null : <button type="button" aria-label="Remover arquivo" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e]" onClick={() => drop(piece.id)}><X className="h-3 w-3" /></button>}
+            </div>
+          );
+        }) : null}
+        <div className={`flex items-center gap-1 ${stacked ? '' : 'min-w-0 flex-1'}`}>
+          <div className="flex shrink-0 items-center gap-0.5">{tools}</div>
+          {stacked ? null : <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />}
+          {stacked ? null : pieces.filter((piece): piece is Extract<Piece, { type: 'text' }> => piece.type === 'text').slice(0, 1).map((piece) => field(piece, false))}
+          <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}><Mic className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+          <button type="button" aria-label={label} disabled={busy || held || blocksOf(pieces).length === 0} onClick={send} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
+        </div>
+      </div>
+      <ComposerExtras
+        hideTrigger
+        panel={panel}
+        onPanel={setPanel}
+        onEmoji={(emoji) => {
+          const place = host(pieces);
+          const row = pieces[place.index];
+          if (!row || row.type !== 'text') return;
+          const next = `${row.text.slice(0, place.start)}${emoji}${row.text.slice(place.end)}`;
+          updateText(row.id, next);
+          caret.current = { id: row.id, start: place.start + emoji.length, end: place.start + emoji.length };
+        }}
+        onSticker={(url) => insert({ id: generateId(), type: 'sticker', url, name: 'Figurinha' })}
+        onGif={(url) => insert({ id: generateId(), type: 'gif', url, name: 'GIF' })}
+      />
+      {audioFile ? (
+        <AudioTrim
+          file={audioFile}
+          onCancel={() => setAudioFile(null)}
+          onConfirm={(ready) => { setAudioFile(null); void placeFile(ready, 'audio', 'Áudio'); }}
+        />
+      ) : null}
+      {crops[0] ? (
+        <ImageCrop
+          file={crops[0]}
+          onCancel={() => setCrops((current) => current.slice(1))}
+          onConfirm={(file) => { void addFile(file); setCrops((current) => current.slice(1)); }}
+        />
+      ) : null}
+    </div>
+  );
+};

@@ -13,8 +13,8 @@ import {
   categoryLocksDate,
   deleteJournalCover,
   isUserCover,
+  hydrateJournalPieces,
   journalPlainText,
-  parseJournalPieces,
   readingMinutes,
   resolveJournalAsset,
   saveJournalArticle,
@@ -29,7 +29,7 @@ import {
 } from '@/data/journal';
 import { uploadMedia } from '@/lib/feed';
 import { cn, generateId } from '@/lib/utils';
-import { Calendar, ChevronDown, Eye, Image as ImageIcon, ImagePlus, Maximize2, Minimize2, Paperclip, Pin, Search, Send, Trash2, Upload, X } from 'lucide-react';
+import { Calendar, ChevronDown, Eye, Image as ImageIcon, Maximize2, Minimize2, Paperclip, Pin, Search, Send, Trash2, Upload, X } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type FC, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -97,10 +97,17 @@ function imageFile(file: File) {
   return file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp' || /\.(jpe?g|png|webp)$/i.test(file.name);
 }
 
-type DescriptionHandle = { insertImage: (ref: string) => void };
+type DescriptionHandle = {
+  insertImage: (ref: string) => void;
+  insertFile: (piece: Extract<JournalPiece, { kind: 'video' | 'audio' | 'document' }>) => void;
+};
 
 function pieceSignature(pieces: JournalPiece[]) {
-  return pieces.map((piece) => (piece.kind === 'text' ? piece.text : `{{img:${piece.ref}}}`)).join('\u0000');
+  return pieces.map((piece) => {
+    if (piece.kind === 'text') return piece.text;
+    if (piece.kind === 'image') return `{{img:${piece.ref}}}`;
+    return `{{file:${piece.kind}:${piece.url}}}`;
+  }).join('\u0000');
 }
 
 function limitPieces(pieces: JournalPiece[]) {
@@ -113,10 +120,14 @@ function limitPieces(pieces: JournalPiece[]) {
   });
 }
 
+function isJournalBlock(node: Node | null): node is HTMLElement {
+  return node instanceof HTMLElement && Boolean(node.dataset.journalImage || node.dataset.journalFile);
+}
+
 function ensureTextGaps(root: HTMLElement) {
-  const images = [...root.querySelectorAll<HTMLElement>('[data-journal-image]')];
+  const blocks = [...root.querySelectorAll<HTMLElement>('[data-journal-image], [data-journal-file]')];
   const hold = (node: Node | null, where: 'before' | 'after', span: HTMLElement) => {
-    if (!node || (node instanceof HTMLElement && node.dataset.journalImage)) {
+    if (!node || isJournalBlock(node)) {
       const gap = document.createTextNode('\u200B');
       if (where === 'before') span.before(gap);
       else span.after(gap);
@@ -126,10 +137,10 @@ function ensureTextGaps(root: HTMLElement) {
       node.textContent = '\u200B';
     }
   };
-  if (!root.firstChild || (root.firstChild instanceof HTMLElement && root.firstChild.dataset.journalImage)) {
+  if (!root.firstChild || isJournalBlock(root.firstChild)) {
     root.prepend(document.createTextNode('\u200B'));
   }
-  images.forEach((span) => {
+  blocks.forEach((span) => {
     hold(span.previousSibling, 'before', span);
     hold(span.nextSibling, 'after', span);
   });
@@ -155,8 +166,23 @@ function readEditor(root: HTMLElement): JournalPiece[] {
       }
       if (child instanceof HTMLElement && child.dataset.journalImage) {
         const previous = pieces[pieces.length - 1];
-        if (!previous || previous.kind === 'image') pieces.push({ id: generateId(), kind: 'text', text: '' });
+        if (!previous || previous.kind !== 'text') pieces.push({ id: generateId(), kind: 'text', text: '' });
         pieces.push({ id: child.dataset.pieceId || generateId(), kind: 'image', ref: child.dataset.journalImage });
+        return;
+      }
+      if (child instanceof HTMLElement && (child.dataset.journalFile === 'video' || child.dataset.journalFile === 'audio' || child.dataset.journalFile === 'document') && child.dataset.fileUrl) {
+        const previous = pieces[pieces.length - 1];
+        if (!previous || previous.kind !== 'text') pieces.push({ id: generateId(), kind: 'text', text: '' });
+        const start = Number(child.dataset.fileStart);
+        const duration = Number(child.dataset.fileDuration);
+        pieces.push({
+          id: child.dataset.pieceId || generateId(),
+          kind: child.dataset.journalFile,
+          url: child.dataset.fileUrl,
+          name: child.dataset.fileName || '',
+          ...(Number.isFinite(start) && child.dataset.fileStart ? { start } : {}),
+          ...(Number.isFinite(duration) && child.dataset.fileDuration ? { duration } : {}),
+        });
         return;
       }
       if (child instanceof HTMLElement) {
@@ -184,7 +210,7 @@ function imageBeside(root: HTMLElement, direction: 'before' | 'after') {
   const { node, offset } = caret;
   if (node === root) {
     const sibling = direction === 'before' ? root.childNodes[offset - 1] : root.childNodes[offset];
-    return sibling instanceof HTMLElement && sibling.dataset.journalImage ? sibling : null;
+    return isJournalBlock(sibling) ? sibling : null;
   }
   if (node.nodeType !== Node.TEXT_NODE) return null;
   const text = node.textContent ?? '';
@@ -196,7 +222,7 @@ function imageBeside(root: HTMLElement, direction: 'before' | 'after') {
   while (sibling && sibling.nodeType === Node.TEXT_NODE && !(sibling.textContent ?? '').replace(/\u200B/g, '').length) {
     sibling = direction === 'before' ? sibling.previousSibling : sibling.nextSibling;
   }
-  return sibling instanceof HTMLElement && sibling.dataset.journalImage ? sibling : null;
+  return isJournalBlock(sibling) ? sibling : null;
 }
 
 function placeCaret(node: Node, offset: number) {
@@ -265,19 +291,6 @@ function revealJournalField(node: HTMLElement) {
   window.setTimeout(() => node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 340);
 }
 
-const DescriptionFiles: FC<{ large?: boolean; onVideo: () => void; onAudio: () => void; onDocument: () => void }> = ({ large, onVideo, onAudio, onDocument }) => (
-  <DropdownMenu>
-    <DropdownMenuTrigger aria-label="Inserir arquivo na descrição" className={large ? 'grid h-8 w-8 place-items-center rounded-full text-[#4600F3] hover:bg-[#EDE7FE]' : 'grid h-[26px] w-[26px] place-items-center rounded-lg text-[#6644e0] hover:bg-[#f6f3ff]'}>
-      <Paperclip className="h-4 w-4" />
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="z-[80]">
-      <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); onVideo(); }}>Vídeo</DropdownMenuItem>
-      <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); onAudio(); }}>Áudio</DropdownMenuItem>
-      <DropdownMenuItem onPointerDown={(event) => { event.preventDefault(); onDocument(); }}>Documento</DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
-
 const DescriptionBalloon = forwardRef<DescriptionHandle, {
   pieces: JournalPiece[];
   expanded?: boolean;
@@ -293,7 +306,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   const localSerial = useRef<string | null>(null);
   const savedRange = useRef<Range | null>(null);
   const syncRef = useRef<() => void>(() => {});
-  const empty = !pieces.some((piece) => piece.kind === 'image' || piece.text.length > 0);
+  const empty = !pieces.some((piece) => piece.kind !== 'text' || piece.text.length > 0);
 
   function rememberCaret() {
     const root = editorRef.current;
@@ -355,7 +368,102 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     syncFromDom();
   }
 
+  function placeAfter(root: HTMLElement, span: HTMLElement) {
+    rangeAfter(span);
+    ensureTextGaps(root);
+    const gap = span.nextSibling;
+    if (gap?.nodeType === Node.TEXT_NODE) placeCaret(gap, Math.min(1, (gap.textContent ?? '').length));
+    else placeCaretAtEnd(root);
+    rememberCaret();
+    syncFromDom();
+  }
+
+  function rangeAfter(span: HTMLElement) {
+    const after = span.nextSibling && span.nextSibling.nodeType === Node.TEXT_NODE ? span.nextSibling : document.createTextNode('\u200B');
+    if (after.parentNode !== span.parentNode) span.after(after);
+  }
+
+  function removalButton(root: HTMLElement, span: HTMLElement, label: string) {
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.tabIndex = -1;
+    remove.setAttribute('aria-label', label);
+    remove.className = 'absolute top-2 right-2 grid h-6 w-6 place-items-center rounded-full bg-white text-[14px] leading-none text-[#9D174D] opacity-0 shadow transition-opacity group-hover:opacity-100';
+    remove.textContent = '×';
+    remove.addEventListener('mousedown', (event) => event.preventDefault());
+    remove.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      span.remove();
+      ensureTextGaps(root);
+      syncRef.current();
+    });
+    span.addEventListener('mousedown', (event) => {
+      if (event.target === remove) return;
+      event.preventDefault();
+      const next = document.createRange();
+      next.selectNode(span);
+      const current = window.getSelection();
+      current?.removeAllRanges();
+      current?.addRange(next);
+      savedRange.current = next.cloneRange();
+    });
+    return remove;
+  }
+
+  function fileSpan(piece: Extract<JournalPiece, { kind: 'video' | 'audio' | 'document' }>) {
+    const span = document.createElement('span');
+    span.dataset.journalFile = piece.kind;
+    span.dataset.fileUrl = piece.url;
+    span.dataset.fileName = piece.name;
+    span.dataset.pieceId = piece.id;
+    if (typeof piece.start === 'number') span.dataset.fileStart = String(piece.start);
+    if (typeof piece.duration === 'number') span.dataset.fileDuration = String(piece.duration);
+    span.contentEditable = 'false';
+    span.className = 'group relative my-2 block';
+    span.draggable = false;
+    return span;
+  }
+
   useImperativeHandle(ref, () => ({
+    insertFile(piece) {
+      const root = editorRef.current;
+      if (!root || !piece.url) return;
+      root.focus();
+      restoreCaret();
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || !selection.anchorNode || !root.contains(selection.anchorNode)) placeCaretAtEnd(root);
+      const range = window.getSelection()?.getRangeAt(0);
+      if (!range) return;
+      range.deleteContents();
+      const span = fileSpan(piece);
+      const remove = removalButton(root, span, 'Remover arquivo da descrição');
+      if (piece.kind === 'video') {
+        const video = document.createElement('video');
+        video.src = piece.url;
+        video.controls = true;
+        video.playsInline = true;
+        video.className = 'block h-auto max-h-72 w-full rounded-xl bg-black object-contain';
+        span.append(video, remove);
+      } else if (piece.kind === 'audio') {
+        const audio = document.createElement('audio');
+        audio.controls = true;
+        audio.preload = 'metadata';
+        audio.src = piece.url;
+        audio.className = 'h-8 w-full';
+        span.append(audio, remove);
+      } else {
+        const link = document.createElement('a');
+        link.href = piece.url;
+        link.target = '_blank';
+        link.rel = 'noreferrer';
+        link.textContent = piece.name || 'Arquivo';
+        link.className = 'block truncate rounded-xl bg-[#F5F7FC] px-3 py-2 pr-10 text-sm font-medium text-[#3600C2] underline';
+        span.append(link, remove);
+      }
+      range.insertNode(span);
+      placeAfter(root, span);
+    },
     insertImage(imageRef: string) {
       const root = editorRef.current;
       if (!root) return;
@@ -426,6 +534,36 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         root.append(document.createTextNode(piece.text.length ? piece.text : '\u200B'));
         return;
       }
+      if (piece.kind === 'video' || piece.kind === 'audio' || piece.kind === 'document') {
+        const span = fileSpan(piece);
+        const remove = removalButton(root, span, 'Remover arquivo da descrição');
+        if (piece.kind === 'video') {
+          const video = document.createElement('video');
+          video.src = piece.url;
+          video.controls = true;
+          video.playsInline = true;
+          video.className = 'block h-auto max-h-72 w-full rounded-xl bg-black object-contain';
+          span.append(video, remove);
+        } else if (piece.kind === 'audio') {
+          const audio = document.createElement('audio');
+          audio.controls = true;
+          audio.preload = 'metadata';
+          audio.src = piece.url;
+          audio.className = 'h-8 w-full';
+          span.append(audio, remove);
+        } else {
+          const link = document.createElement('a');
+          link.href = piece.url;
+          link.target = '_blank';
+          link.rel = 'noreferrer';
+          link.textContent = piece.name || 'Arquivo';
+          link.className = 'block truncate rounded-xl bg-[#F5F7FC] px-3 py-2 pr-10 text-sm font-medium text-[#3600C2] underline';
+          span.append(link, remove);
+        }
+        root.append(span);
+        return;
+      }
+      if (piece.kind !== 'image') return;
       const span = document.createElement('span');
       span.dataset.journalImage = piece.ref;
       span.dataset.pieceId = piece.id;
@@ -491,7 +629,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     if (event.key !== 'Backspace' && event.key !== 'Delete') return;
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) {
-      const selected = [...root.querySelectorAll<HTMLElement>('[data-journal-image]')].filter((node) => selection.containsNode(node, true));
+      const selected = [...root.querySelectorAll<HTMLElement>('[data-journal-image], [data-journal-file]')].filter((node) => selection.containsNode(node, true));
       if (!selected.length) return;
       event.preventDefault();
       const range = selection.getRangeAt(0);
@@ -529,7 +667,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   }
 
   return (
-    <div className={cn('relative rounded-2xl border-[1.5px] border-[#d9ccff] bg-[#fbf9ff] transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]', expanded && 'min-h-[52vh]')}>
+    <div className={cn('relative rounded-2xl border-[1.5px] border-[#d9ccff] bg-[#fbf9ff] transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)]', expanded && 'flex min-h-0 flex-1 flex-col')}>
       <div
         ref={editorRef}
         contentEditable
@@ -539,7 +677,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         data-placeholder="Escreva uma descrição sobre a publicação…"
         data-empty={empty ? 'true' : 'false'}
         suppressContentEditableWarning
-        className={cn('relative whitespace-pre-wrap break-words px-3.5 pt-[13px] pb-6 text-sm leading-snug text-[#1f1b2e] outline-none data-[empty=true]:before:pointer-events-none data-[empty=true]:before:float-left data-[empty=true]:before:h-0 data-[empty=true]:before:text-[#b4b0c6] data-[empty=true]:before:content-[attr(data-placeholder)]', expanded ? 'min-h-[52vh]' : cn('journal-desc', open && 'open'))}
+        className={cn('relative whitespace-pre-wrap break-words px-3.5 pt-[13px] pb-6 text-sm leading-snug text-[#1f1b2e] outline-none data-[empty=true]:before:pointer-events-none data-[empty=true]:before:float-left data-[empty=true]:before:h-0 data-[empty=true]:before:text-[#b4b0c6] data-[empty=true]:before:content-[attr(data-placeholder)]', expanded ? 'min-h-0 flex-1 overflow-y-auto' : cn('journal-desc', open && 'open'))}
         onPointerDown={() => { if (!expanded) onActivate?.(true); }}
         onFocus={() => { if (!expanded) onActivate?.(false); }}
         onKeyDown={onKeyDown}
@@ -568,13 +706,11 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
 export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }) => {
   const covers = useJournalCovers();
   const coverInput = useRef<HTMLInputElement>(null);
-  const inlineInput = useRef<HTMLInputElement>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   const videoInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const documentInput = useRef<HTMLInputElement>(null);
   const fieldEditor = useRef<DescriptionHandle>(null);
-  const modalEditor = useRef<DescriptionHandle>(null);
   const savedOnClose = useRef(false);
   const [title, setTitle] = useState('');
   const [pieces, setPieces] = useState<JournalPiece[]>([{ id: 'texto', kind: 'text', text: '' }]);
@@ -602,14 +738,18 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   const content = serializeJournalPieces(pieces);
   const plainLength = pieces.reduce((sum, piece) => sum + (piece.kind === 'text' ? piece.text.length : 0), 0);
   const canAutosave = !article || article.status === 'draft';
-  const hasBody = Boolean(journalPlainText(content).trim() || pieces.some((piece) => piece.kind === 'image'));
+  const hasBody = Boolean(journalPlainText(content).trim() || pieces.some((piece) => piece.kind !== 'text'));
+  const looseMedia = media.filter((item) => {
+    if (item.kind === 'image') return !content.includes(`{{img:${item.url}}}`);
+    return !content.includes(`{{file:${item.kind}:${item.url}}}`);
+  });
   const dirty = Boolean(title.trim() || hasBody || cover || media.length);
 
   useEffect(() => {
     if (!open) return;
     savedOnClose.current = false;
     setTitle(article?.title ?? '');
-    setPieces(parseJournalPieces(article?.content ?? ''));
+    setPieces(hydrateJournalPieces(article?.content ?? '', article?.media ?? []));
     setCategory(article?.category ?? 'social');
     setCover(article && (article.cover.startsWith('lib:') || isUserCover(article.cover)) ? article.cover : '');
     const loadedDate = article && !categoryLocksDate(article.category) ? toInputDate(article.date) : todayInput();
@@ -713,7 +853,17 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     setInlineFile(null);
     const stored = await storedImage(file, saveJournalInline);
     if (!stored) return;
-    (writing ? modalEditor : fieldEditor).current?.insertImage(stored);
+    fieldEditor.current?.insertImage(stored);
+  }
+
+  function acceptPieces(next: JournalPiece[]) {
+    const urls = new Set(next.flatMap((piece) => (piece.kind === 'video' || piece.kind === 'audio' || piece.kind === 'document' ? [`${piece.kind}:${piece.url}`] : [])));
+    setPieces(next);
+    setMedia((current) => current.filter((item) => {
+      const marked = content.includes(`{{file:${item.kind}:${item.url}}}`);
+      if (!marked) return true;
+      return urls.has(`${item.kind}:${item.url}`);
+    }));
   }
 
   async function addUpload(file: File, kind: JournalMedia['kind']) {
@@ -726,7 +876,12 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     try {
       const uploaded = await uploadMedia(file);
       const item: JournalMedia = { id: generateId(), name: uploaded.name || file.name, kind, url: uploaded.url };
+      if (kind === 'image') {
+        setMedia((current) => [...current, item].slice(0, 8));
+        return;
+      }
       setMedia((current) => [...current, item].slice(0, 8));
+      fieldEditor.current?.insertFile({ id: item.id, kind, url: item.url, name: item.name });
     } catch {
       toast.error('Não foi possível enviar o arquivo. Tente novamente.');
     } finally {
@@ -747,8 +902,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     setAttachFile(null);
     const stored = await storedImage(file, saveJournalInline);
     if (!stored) return;
-    const item: JournalMedia = { id: generateId(), name: file.name, kind: 'image', url: stored };
-    setMedia((current) => [...current, item].slice(0, 8));
+    fieldEditor.current?.insertImage(stored);
   }
 
   function onDrop(event: DragEvent<HTMLElement>) {
@@ -878,11 +1032,11 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             <div className="rounded-[22px] border border-[#E5DDF8] bg-white p-3.5 shadow-[0_10px_28px_rgba(70,0,243,0.06)]">
               <JournalCover article={previewArticle} />
               <h3 className="mt-3.5 text-[17px] font-semibold leading-snug text-[#1A1428]">{previewArticle.title}</h3>
-              <JournalRichText content={content} className="mt-2 space-y-2 text-[13px] leading-5 text-[#625C70]" />
+              <JournalRichText content={content} media={media} className="mt-2 space-y-2 text-[13px] leading-5 text-[#625C70]" />
               <p className="mt-3 text-[12.5px] text-[#948D9E]">{new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })} · {readingMinutes(content || 'texto')} min</p>
               <p className="mt-3 text-[13.5px] font-semibold text-[#3600C2]">{authorName}</p>
             </div>
-            {media.length > 0 ? <div className="mt-3 space-y-2"><AttachedMedia items={media} /></div> : null}
+            {looseMedia.length > 0 ? <div className="mt-3 space-y-2"><AttachedMedia items={looseMedia} /></div> : null}
             <button type="button" onClick={() => setPreview(false)} className="mt-4 h-10 rounded-full px-4 text-sm font-semibold text-[#3600C2] hover:bg-[#EDE7FE]">Voltar à edição</button>
           </div>
         ) : (
@@ -898,16 +1052,13 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
               <span className="mb-1.5 flex items-center text-[13.5px] font-semibold text-[#1f1b2e]">
                 Descrição
                 <span className="flex-1" />
-                <span className="flex items-center">
-                  <button type="button" aria-label="Inserir imagem na descrição" onClick={() => inlineInput.current?.click()} className="grid h-[26px] w-[26px] place-items-center rounded-lg text-[#6644e0] hover:bg-[#f6f3ff]"><ImagePlus className="h-4 w-4" /></button>
-                  <DescriptionFiles onVideo={() => videoInput.current?.click()} onAudio={() => audioInput.current?.click()} onDocument={() => documentInput.current?.click()} />
-                  <button type="button" aria-pressed={writing} aria-label="Ampliar descrição" onClick={() => setWriting(true)} className="grid h-[26px] w-[26px] place-items-center rounded-lg text-[#6644e0] hover:bg-[#f6f3ff]">
-                    <Maximize2 className="h-4 w-4" />
-                  </button>
-                </span>
+                <button type="button" aria-pressed={writing} aria-label="Ampliar descrição" onClick={() => setWriting(true)} className="grid h-[26px] w-[26px] place-items-center rounded-lg text-[#6644e0] hover:bg-[#f6f3ff]">
+                  <Maximize2 className="h-4 w-4" />
+                </button>
               </span>
-              <DescriptionBalloon ref={fieldEditor} pieces={pieces} plainLength={plainLength} open={grown === 'body'} onActivate={(fromPointer) => activateField('body', fromPointer)} onDeactivate={() => setGrown((current) => current === 'body' ? null : current)} onPieces={setPieces} onImageFile={queueInline} onAttachment={attachDescriptionFile} />
-              <input ref={inlineInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) queueInline(file); }} />
+              {writing ? <div className="h-[88px] rounded-2xl border-[1.5px] border-transparent" /> : (
+                <DescriptionBalloon ref={fieldEditor} pieces={pieces} plainLength={plainLength} open={grown === 'body'} onActivate={(fromPointer) => activateField('body', fromPointer)} onDeactivate={() => setGrown((current) => current === 'body' ? null : current)} onPieces={acceptPieces} onImageFile={queueInline} onAttachment={attachDescriptionFile} />
+              )}
             </div>
             <div className="mt-3.5 flex flex-col gap-3 sm:flex-row">
               <div className="relative min-w-0 flex-1" data-category-menu>
@@ -952,7 +1103,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
               </div>
               <input id="capa-da-noticia" ref={coverInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void onCoverFile(file); }} />
             </div>
-            {media.length > 0 ? <div className="mt-3"><AttachedMedia items={media} onRemove={(id) => setMedia((current) => current.filter((file) => file.id !== id))} /></div> : null}
+            {looseMedia.length > 0 ? <div className="mt-3"><AttachedMedia items={looseMedia} onRemove={(id) => setMedia((current) => current.filter((file) => file.id !== id))} /></div> : null}
             {sending ? <p className="text-[12px] text-[#8A7C98]">Enviando {sending === 'audio' ? 'áudio' : sending === 'video' ? 'vídeo' : 'arquivo'}...</p> : null}
           </div>
         )}
@@ -1037,6 +1188,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
               void uploadMedia(file).then((uploaded) => {
                 const item: JournalMedia = { id: generateId(), name: file.name || 'audio', kind: 'audio', url: uploaded.url, start: clip.start, duration: clip.duration };
                 setMedia((current) => [...current, item].slice(0, 8));
+                fieldEditor.current?.insertFile({ id: item.id, kind: 'audio', url: item.url, name: item.name, start: clip.start, duration: clip.duration });
               }).catch(() => {
                 toast.error('Não foi possível enviar o áudio. Tente novamente.');
               }).finally(() => setSending(''));
@@ -1056,23 +1208,16 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           <ImageCrop file={attachFile} onCancel={() => setAttachFile(null)} onConfirm={(file) => void confirmAttach(file)} />,
           document.body,
         ) : null}
-        {writing ? createPortal(
-          <div data-journal-overlay className="pointer-events-auto fixed inset-0 z-[70] grid place-items-center bg-black/50 p-4" style={{ pointerEvents: 'auto' }}>
-            <div className="pointer-events-auto flex max-h-[min(860px,calc(100dvh-2rem))] w-[min(840px,calc(100%-2rem))] flex-col rounded-[28px] bg-white p-4 shadow-[0_24px_80px_rgba(70,0,243,0.2)]" style={{ pointerEvents: 'auto' }} role="dialog" aria-label="Descrição ampliada">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <p className="text-[15px] font-semibold text-[#241B33]">Descrição</p>
-                <span className="flex items-center gap-0.5">
-                  <button type="button" aria-label="Inserir imagem na descrição" onClick={() => inlineInput.current?.click()} className="grid h-8 w-8 place-items-center rounded-full text-[#4600F3] hover:bg-[#EDE7FE]"><ImagePlus className="h-4 w-4" /></button>
-                  <DescriptionFiles large onVideo={() => videoInput.current?.click()} onAudio={() => audioInput.current?.click()} onDocument={() => documentInput.current?.click()} />
-                  <button type="button" aria-label="Reduzir descrição" onClick={() => setWriting(false)} className="grid h-8 w-8 place-items-center rounded-full text-[#3600C2] hover:bg-[#EDE7FE]"><Minimize2 className="h-4 w-4" /></button>
-                </span>
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <DescriptionBalloon ref={modalEditor} expanded pieces={pieces} plainLength={plainLength} onPieces={setPieces} onImageFile={queueInline} onAttachment={attachDescriptionFile} />
-              </div>
+        {writing ? (
+          <div className="absolute inset-x-0 top-0 bottom-[76px] z-20 flex flex-col bg-white px-[26px] py-4" role="dialog" aria-label="Descrição ampliada">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <p className="text-[15px] font-semibold text-[#241B33]">Descrição</p>
+              <button type="button" aria-label="Reduzir descrição" onClick={() => setWriting(false)} className="grid h-8 w-8 place-items-center rounded-full text-[#3600C2] hover:bg-[#EDE7FE]"><Minimize2 className="h-4 w-4" /></button>
             </div>
-          </div>,
-          document.body,
+            <div className="flex min-h-0 flex-1 flex-col">
+              <DescriptionBalloon ref={fieldEditor} expanded pieces={pieces} plainLength={plainLength} onPieces={acceptPieces} onImageFile={queueInline} onAttachment={attachDescriptionFile} />
+            </div>
+          </div>
         ) : null}
       </DialogContent>
     </Dialog>
