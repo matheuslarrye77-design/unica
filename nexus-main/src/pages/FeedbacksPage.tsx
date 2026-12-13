@@ -16,6 +16,15 @@ import { ChevronDown, ChevronRight, FileText, Filter, MessageSquare, Plus } from
 import { useEffect, useMemo, useRef, useState, type FC, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
+const DESTINATION: Record<FeedbackItem['destination'], string> = {
+  lideranca: 'Gestão',
+  plataforma: 'Suporte da plataforma',
+};
+
+function fold(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 const STATUS: Record<SuggestionStatus, { label: string; dot: string }> = {
   novo: { label: 'Novo', dot: '#d6336c' },
   analise: { label: 'Análise', dot: '#d98a14' },
@@ -119,17 +128,20 @@ export const FeedbacksPage: FC = () => {
     return () => document.removeEventListener('mousedown', close);
   }, [filtersOpen]);
 
+  const narrowed = statusFilter !== 'todos' || Boolean(authorFilter.trim()) || period !== 'todos' || Boolean(query.trim());
   const filtered = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    const author = authorFilter.trim().toLowerCase();
+    const term = fold(query.trim());
+    const author = fold(authorFilter.trim());
     const limit = period === 'todos' ? null : Date.now() - Number(period) * 86_400_000;
     return items.filter((item) => {
       if (statusFilter !== 'todos' && item.status !== statusFilter) return false;
-      if (gestao && author && !(item.anonymous ? 'anônimo' : item.authorName ?? '').toLowerCase().includes(author)) return false;
+      if (gestao && author && !fold(item.anonymous ? 'anonimo' : item.authorName ?? '').includes(author)) return false;
       if (limit !== null && new Date(item.createdAt).getTime() < limit) return false;
       if (!term) return true;
-      return `${item.title} ${item.message}`.toLowerCase().includes(term);
-    });
+      const replies = (item.replies ?? []).map((reply) => `${reply.authorName ?? 'anonimo'} ${reply.text}`).join(' ');
+      const haystack = fold(`${item.title} ${item.message} ${item.anonymous ? 'anonimo' : item.authorName ?? ''} ${DESTINATION[item.destination] ?? ''} ${replies}`);
+      return haystack.includes(term);
+    }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [items, query, statusFilter, authorFilter, period, gestao]);
 
   function clearFilters() {
@@ -156,7 +168,7 @@ export const FeedbacksPage: FC = () => {
 
   function openReply(id: string) {
     setOpenId(id);
-    window.setTimeout(() => document.getElementById(`resposta-${id}`)?.focus(), 0);
+    window.setTimeout(() => document.getElementById(`resposta-${id}`)?.querySelector('textarea')?.focus(), 40);
   }
 
   return (
@@ -176,7 +188,7 @@ export const FeedbacksPage: FC = () => {
 
         <div className="mt-5 flex justify-end px-[3px]">
           <div className="relative" ref={filterRef}>
-            <button type="button" className={cn('inline-flex h-[42px] items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', filtersOpen && 'text-[#4f33b8]')} onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} aria-haspopup="true">
+            <button type="button" className={cn('inline-flex h-[42px] items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', (filtersOpen || narrowed) && 'text-[#4f33b8]')} onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} aria-haspopup="true">
               <Filter className="h-4 w-4" />
               Filtros
               <span className="inline-flex items-center rounded-full bg-[#f6f3ff] px-3 py-1 text-[12.5px] font-semibold text-[#4f33b8]">{statusFilter === 'todos' ? 'Todos' : STATUS[statusFilter].label}</span>
@@ -222,11 +234,11 @@ export const FeedbacksPage: FC = () => {
           {failed ? <p className="rounded-2xl border border-[#F8D0E3] bg-white px-4 py-8 text-center text-sm text-[#9D174D]">Não foi possível carregar as sugestões.</p> : null}
           {!loading && !failed && filtered.length === 0 ? (
             <div className="rounded-2xl border border-[#EFE6F4] bg-white px-4 py-10 text-center">
-              <p className="text-sm text-[#8A7C98]">{items.length === 0 ? 'Nenhuma sugestão ainda.' : 'Nenhuma sugestão encontrada para esta busca.'}</p>
+              <p className="text-sm text-[#8A7C98]">{items.length === 0 ? 'Nenhuma sugestão ainda.' : 'Nenhuma sugestão encontrada com esses filtros.'}</p>
               {items.length === 0 ? (
                 <Button className="mt-4 rounded-full" onClick={() => setComposer(true)}>Criar a primeira sugestão</Button>
               ) : (
-                <button type="button" className="mt-3 text-sm font-medium text-[#4600F3]" onClick={clearFilters}>Limpar pesquisa</button>
+                <button type="button" className="mt-3 text-sm font-medium text-[#4600F3]" onClick={clearFilters}>Limpar filtros</button>
               )}
             </div>
           ) : null}
@@ -244,6 +256,7 @@ export const FeedbacksPage: FC = () => {
                     <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2">
                       <span className="text-[12.5px] text-[#8a85a0]"><b className="mr-2 font-semibold text-[#4a4560]">{name}</b>{whenLabel(item.createdAt)}</span>
                       <span className="rounded-full bg-[#f6f5fa] px-2.5 py-1 text-[12px] font-semibold text-[#4a4560]">{TYPE_LABEL[item.type] || 'Feedback'}</span>
+                      <span className="rounded-full bg-[#f6f5fa] px-2.5 py-1 text-[12px] font-semibold text-[#4a4560]">{DESTINATION[item.destination]}</span>
                       <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
                         <div className="relative">
                           {gestao ? (
@@ -290,7 +303,9 @@ export const FeedbacksPage: FC = () => {
                         </div>
                       );
                     })}
-                    <ReplyComposer item={item} onSent={(saved) => { holdList(); setItems((current) => current.map((entry) => (entry.id === item.id ? saved : entry))); }} />
+                    <div id={`resposta-${item.id}`}>
+                      <ReplyComposer item={item} onSent={(saved) => { holdList(); setItems((current) => current.map((entry) => (entry.id === item.id ? saved : entry))); }} />
+                    </div>
                   </div>
                 ) : null}
               </article>
@@ -306,7 +321,7 @@ export const FeedbacksPage: FC = () => {
           </div>
           <p className="px-6 text-sm text-[#6b6682]">{statusItem?.title || 'Escolha o novo status.'}</p>
           <div className="flex flex-col gap-2 px-6 py-5">
-            {(['analise', 'respondido'] as SuggestionStatus[]).map((status) => (
+            {(['novo', 'analise', 'respondido'] as SuggestionStatus[]).map((status) => (
               <button key={status} type="button" className={cn('flex h-11 items-center gap-2 rounded-2xl px-4 text-left text-sm font-semibold', statusItem?.status === status ? 'bg-blue-600 text-white' : 'bg-white text-[#4a4560] shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')} onClick={() => { if (statusItem) void changeStatus(statusItem, status); }}>
                 <i className="h-2 w-2 rounded-full" style={{ background: statusItem?.status === status ? '#fff' : STATUS[status].dot }} />
                 {STATUS[status].label}
@@ -320,7 +335,12 @@ export const FeedbacksPage: FC = () => {
         onOpenChange={(open) => {
           setComposer(open);
           if (!open) {
-            void loadFeedback().then((data) => setItems(data.feedback)).catch(() => undefined);
+            const ticket = ++listTicket.current;
+            void loadFeedback().then((data) => {
+              if (ticket !== listTicket.current) return;
+              setItems(data.feedback);
+              setFailed(false);
+            }).catch(() => undefined);
           }
         }}
       />

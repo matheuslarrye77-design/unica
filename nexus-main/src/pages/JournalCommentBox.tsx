@@ -52,6 +52,8 @@ export const JournalCommentBox: FC<{
   const [audioQueue, setAudioQueue] = useState<File[]>([]);
   const audioFile = audioQueue[0] ?? null;
   const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
+  const [pending, setPending] = useState(false);
+  const sending = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const caret = useRef({ id: '', start: 0, end: 0 });
@@ -288,10 +290,12 @@ export const JournalCommentBox: FC<{
 
   function send() {
     const blocks = blocksOf(pieces);
-    if (!blocks.length || busy || held) return;
+    if (!blocks.length || busy || held || pending || sending.current) return;
     const result = onSend(blocks);
     if (result instanceof Promise) {
-      void result.then(() => resetDraft()).catch(() => undefined);
+      sending.current = true;
+      setPending(true);
+      void result.then(() => resetDraft()).catch(() => undefined).finally(() => { sending.current = false; setPending(false); });
       return;
     }
     resetDraft();
@@ -445,7 +449,7 @@ export const JournalCommentBox: FC<{
           {stacked ? <span className="flex-1" /> : <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />}
           {stacked ? null : pieces.filter((piece): piece is Extract<Piece, { type: 'text' }> => piece.type === 'text').slice(0, 1).map((piece) => field(piece, false))}
           <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}><Mic className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-          <button type="button" aria-label={label} disabled={busy || held || blocksOf(pieces).length === 0} onClick={send} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
+          <button type="button" aria-label={label} disabled={busy || held || pending || blocksOf(pieces).length === 0} onClick={send} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
         </div>
       </div>
       <ComposerExtras
