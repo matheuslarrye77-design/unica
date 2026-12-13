@@ -25,6 +25,7 @@ export type CompanyDocument = {
   thumbnail: string;
   downloads: number;
   favorites: string[];
+  pinnedAt?: string;
 };
 
 export const DOCUMENT_CATEGORIES: { id: DocumentCategory; label: string }[] = [
@@ -56,6 +57,7 @@ export const DOCUMENT_THUMBNAILS = [
 const DB_NAME = 'unica-documentos';
 const STORE = 'documents';
 const VERSION_KEY = 'unica-documentos-version';
+const HIDDEN_KEY = 'unica-documentos-hidden';
 const STORAGE_VERSION = 'foto-2026-10-15';
 const SEED_IDS = new Set(['doc-pontividade', 'doc-certificados', 'doc-declaracao', 'doc-prominas', 'doc-boletim', 'doc-financeiro', 'doc-rematricula', 'doc-atendimento']);
 
@@ -99,6 +101,7 @@ function seed(): CompanyDocument[] {
       thumbnail: partial.system === 'prominas' ? '/marcas/prominas.svg' : '/marcas/pincel.svg',
       downloads: 0,
       favorites: partial.favorite ? ['1'] : [],
+      ...(partial.featured ? { pinnedAt: stamp } : {}),
     };
   };
   return [
@@ -153,7 +156,7 @@ function seed(): CompanyDocument[] {
       category: 'navegacao',
       system: 'prominas',
       author: 'Caio Mendes',
-      featured: true,
+      featured: false,
       favorite: true,
       fileName: 'acesso-prominas.txt',
       thumbnail: '/marcas/prominas.svg',
@@ -266,12 +269,51 @@ async function fetchLibrary(): Promise<CompanyDocument[]> {
   return Array.isArray(data.documents) ? data.documents.map(fromServer) : [];
 }
 
-export async function loadDocuments(): Promise<CompanyDocument[]> {
+function hiddenSeedIds() {
   try {
+    const parsed = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]') as unknown;
+    return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []);
+  } catch {
+    return new Set<string>();
+  }
+}
+
+function hideSeed(id: string) {
+  const next = hiddenSeedIds();
+  next.add(id);
+  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next])); } catch { /* a exclusão ainda sai da lista desta visita */ }
+}
+
+async function dropIds(ids: string[]) {
+  if (!ids.length) return;
+  const db = await openDb();
+  const tx = db.transaction(STORE, 'readwrite');
+  ids.forEach((id) => tx.objectStore(STORE).delete(id));
+  await txDone(tx);
+}
+
+function preferSavedSeed(base: CompanyDocument, saved: CompanyDocument): CompanyDocument {
+  const hasFile = saved.file instanceof Blob && saved.file.size > 0;
+  return {
+    ...base,
+    ...saved,
+    file: hasFile ? saved.file : base.file,
+    fileType: hasFile ? saved.fileType || base.fileType : base.fileType,
+    fileName: saved.fileName || base.fileName,
+    fileSize: saved.fileSize || (hasFile ? saved.file.size : base.fileSize),
+  };
+}
+
+export async function loadDocuments(): Promise<CompanyDocument[]> {
+  let refreshSeed = false;
+  try {
+    refreshSeed = localStorage.getItem(VERSION_KEY) !== STORAGE_VERSION;
     localStorage.setItem(VERSION_KEY, STORAGE_VERSION);
+    if (refreshSeed) localStorage.removeItem(HIDDEN_KEY);
   } catch {
     /* the list still comes from the server */
   }
+  if (refreshSeed) await dropIds([...SEED_IDS]).catch(() => undefined);
   const local = await readLocal().catch(() => [] as CompanyDocument[]);
   const remote = await fetchLibrary().catch(() => [] as CompanyDocument[]);
   const remoteIds = new Set(remote.map((item) => item.id));
@@ -284,8 +326,14 @@ export async function loadDocuments(): Promise<CompanyDocument[]> {
       uploaded.push(item);
     }
   }
+  const localById = new Map(local.map((item) => [item.id, item]));
+  const hidden = refreshSeed ? new Set<string>() : hiddenSeedIds();
   const byId = new Map<string, CompanyDocument>();
-  for (const item of seed()) byId.set(item.id, item);
+  for (const item of seed()) {
+    if (hidden.has(item.id)) continue;
+    const saved = localById.get(item.id);
+    byId.set(item.id, saved ? preferSavedSeed(item, saved) : item);
+  }
   for (const item of remote) byId.set(item.id, item);
   for (const item of uploaded) byId.set(item.id, item);
   return [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -329,6 +377,7 @@ async function syncDocument(document: CompanyDocument) {
           thumbnail: next.thumbnail,
           downloads: next.downloads,
           favorites: next.favorites,
+          ...(next.pinnedAt ? { pinnedAt: next.pinnedAt } : {}),
         },
       }),
     });
@@ -351,7 +400,10 @@ export async function deleteDocument(id: string) {
   const tx = db.transaction(STORE, 'readwrite');
   tx.objectStore(STORE).delete(id);
   await txDone(tx);
-  if (SEED_IDS.has(id)) return;
+  if (SEED_IDS.has(id)) {
+    hideSeed(id);
+    return;
+  }
   await fetch(`/api/library/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include', headers: authHeaders() }).catch(() => undefined);
 }
 
@@ -366,8 +418,11 @@ export async function toggleFavorite(document: CompanyDocument, userId: string) 
 
 export async function registerDownload(document: CompanyDocument) {
   const next = { ...document, downloads: document.downloads + 1 };
-  await put(next);
-  return next;
+  if (SEED_IDS.has(document.id) || !next.fileUrl) {
+    await put(next);
+    return next;
+  }
+  return syncDocument(next);
 }
 
 export function downloadDocument(document: CompanyDocument) {

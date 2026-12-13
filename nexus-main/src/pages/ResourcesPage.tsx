@@ -32,15 +32,25 @@ type SortMode = 'az' | 'za' | 'recent' | 'old' | 'accessed';
 type CategoryFilter = 'todos' | DocumentCategory;
 
 function fileSize(bytes: number) {
-  if (bytes < 1048576) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  if (bytes < 1024) return `${Math.max(0, bytes)} B`;
+  if (bytes < 1048576) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / 1048576).toFixed(1).replace('.', ',')} MB`;
 }
 
+function pinAge(item: CompanyDocument) {
+  return item.pinnedAt || item.publishedAt;
+}
+
 function withPinLimit(next: CompanyDocument, all: CompanyDocument[]) {
-  if (!next.featured) return [next];
-  const others = all.filter((item) => item.featured && item.id !== next.id).sort((a, b) => a.publishedAt.localeCompare(b.publishedAt));
+  if (!next.featured) return [{ ...next, pinnedAt: undefined }];
+  const marked = { ...next, pinnedAt: next.pinnedAt || new Date().toISOString() };
+  const others = all.filter((item) => item.featured && item.id !== marked.id).sort((a, b) => pinAge(a).localeCompare(pinAge(b)));
   const drop = others.slice(0, Math.max(0, others.length - 2));
-  return [next, ...drop.map((item) => ({ ...item, featured: false }))];
+  return [marked, ...drop.map((item) => ({ ...item, featured: false, pinnedAt: undefined }))];
+}
+
+function fold(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
 function formatDate(iso: string) {
@@ -74,6 +84,17 @@ export const ResourcesPage: FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!filterOpen) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-doc-filter]')) return;
+      setFilterOpen(false);
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [filterOpen]);
+
+  useEffect(() => {
     if (!selected) return;
     if (selected.fileUrl) {
       setPreviewUrl(selected.fileUrl);
@@ -95,13 +116,13 @@ export const ResourcesPage: FC = () => {
   }, [selected]);
 
   const visible = useMemo(() => {
-    const text = search.trim().toLowerCase();
+    const text = fold(search.trim());
     const list = documents.filter((document) => {
       if (!document.published) return false;
       if (category !== 'todos' && document.category !== category) return false;
       if (system !== 'todos' && document.system !== system) return false;
       if (!text) return true;
-      const haystack = `${document.title} ${document.subtitle} ${document.description} ${systemLabel(document.system)} ${categoryLabel(document.category)}`.toLowerCase();
+      const haystack = fold(`${document.title} ${document.subtitle} ${document.description} ${document.author} ${document.fileName} ${systemLabel(document.system)} ${categoryLabel(document.category)}`);
       return haystack.includes(text);
     });
     return list.sort((a, b) => {
@@ -111,9 +132,9 @@ export const ResourcesPage: FC = () => {
       if (sort === 'accessed') return b.downloads - a.downloads;
       return b.updatedAt.localeCompare(a.updatedAt);
     });
-  }, [documents, category, system, search, sort, canManage, canSend]);
+  }, [documents, category, system, search, sort]);
 
-  const featured = documents.filter((document) => document.featured && document.published && (category === 'todos' || document.category === category) && (system === 'todos' || document.system === system)).slice(0, 3);
+  const featured = documents.filter((document) => document.featured && document.published && (category === 'todos' || document.category === category) && (system === 'todos' || document.system === system)).sort((a, b) => pinAge(b).localeCompare(pinAge(a))).slice(0, 3);
   const drafts = canEdit ? documents.filter((document) => !document.published).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : [];
   const showingDrafts = canEdit && drafts.length > 0 && !search.trim() && !savedOnly && category === 'todos' && system === 'todos';
 
@@ -126,14 +147,26 @@ export const ResourcesPage: FC = () => {
   }
 
   async function favorite(document: CompanyDocument) {
-    const next = await toggleFavorite(document, currentUser.id);
-    upsert(next);
+    const previousIds = favoriteIds;
+    let next: CompanyDocument;
+    try {
+      next = await toggleFavorite(document, currentUser.id);
+    } catch {
+      toast.error('Não foi possível salvar.');
+      return;
+    }
     const ids = next.favorites.includes(currentUser.id)
       ? [...new Set([...favoriteIds, next.id])]
       : favoriteIds.filter((id) => id !== next.id);
+    upsert(next);
     setFavoriteIds(ids);
-    const response = await fetch('/api/document-favorites', { method: 'PUT', credentials: 'include', headers: authHeaders(), body: JSON.stringify({ ids }) });
-    if (!response.ok) toast.error('Não foi possível salvar.');
+    const response = await fetch('/api/document-favorites', { method: 'PUT', credentials: 'include', headers: authHeaders(), body: JSON.stringify({ ids }) }).catch(() => null);
+    if (!response?.ok) {
+      await toggleFavorite(next, currentUser.id).catch(() => undefined);
+      upsert(document);
+      setFavoriteIds(previousIds);
+      toast.error('Não foi possível salvar.');
+    }
   }
 
   function isSaved(document: CompanyDocument) {
@@ -180,11 +213,11 @@ export const ResourcesPage: FC = () => {
               <Search className="h-4 w-4 shrink-0 text-gray-400" />
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar documentos" className="h-full w-full bg-transparent text-base text-gray-800 outline-none placeholder:text-gray-400" />
             </label>
-            <button type="button" aria-expanded={filterOpen} aria-label="Filtrar documentos" onClick={() => setFilterOpen((value) => !value)} className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-2xl', filtering || filterOpen ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')}>
+            <button type="button" data-doc-filter aria-expanded={filterOpen} aria-label="Filtrar documentos" onClick={() => setFilterOpen((value) => !value)} className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-2xl', filtering || filterOpen ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')}>
               <Filter className="h-4 w-4" />
             </button>
             {filterOpen ? (
-              <div className="absolute top-12 right-0 z-20 max-h-80 w-56 overflow-y-auto rounded-2xl border border-gray-100 bg-white p-1 shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
+              <div data-doc-filter className="absolute top-12 right-0 z-20 max-h-80 w-56 overflow-y-auto rounded-2xl border border-gray-100 bg-white p-1 shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
                 <button type="button" onClick={() => { setCategory('todos'); setSystem('todos'); setSort('az'); setFilterOpen(false); }} className="block w-full rounded-xl px-3 py-2 text-left text-base font-semibold text-gray-600 hover:text-blue-600">Limpar filtros</button>
                 {ORIGIN_SYSTEMS.map((item) => (
                   <button key={item.id} type="button" onClick={() => { setSystem(item.id); setFilterOpen(false); }} className={cn('block w-full rounded-xl px-3 py-2 text-left text-base font-semibold', system === item.id ? 'bg-blue-600 text-white' : 'text-gray-600 hover:text-blue-600')}>{item.label}</button>
@@ -277,7 +310,7 @@ export const ResourcesPage: FC = () => {
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem onClick={() => openEditor(document)}>Editar</DropdownMenuItem>
                               <DropdownMenuItem onClick={() => { const saved = withPinLimit({ ...document, featured: !document.featured }, documents); void Promise.all(saved.map(saveDocument)).then(() => saved.forEach(upsert)); }}>{document.featured ? 'Desafixar' : 'Fixar'}</DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => void remove(document)}>Excluir</DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => { if (window.confirm('Excluir este documento?')) void remove(document); }}>Excluir</DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
                         ) : null}
@@ -428,7 +461,7 @@ const DocumentEditor: FC<{
       toast.error('Preencha o título e a descrição.');
       return;
     }
-    if (!document && !file) {
+    if ((!document || replacing) && !file) {
       toast.error('Envie o arquivo do documento.');
       return;
     }
@@ -436,7 +469,7 @@ const DocumentEditor: FC<{
     const next: CompanyDocument = {
       id: document?.id ?? newDocumentId(),
       title: title.trim(),
-      subtitle: document?.subtitle?.trim() || description.trim().split('\n')[0].slice(0, 120),
+      subtitle: description.trim().split('\n')[0].slice(0, 120),
       description: description.trim(),
       category,
       system,
@@ -445,6 +478,7 @@ const DocumentEditor: FC<{
       updatedAt: new Date().toISOString(),
       published,
       featured,
+      pinnedAt: featured ? (document?.featured ? document.pinnedAt || document.publishedAt : new Date().toISOString()) : undefined,
       fileName: file?.name ?? document!.fileName,
       fileType: file?.type || document?.fileType || 'application/octet-stream',
       file: storedFile,

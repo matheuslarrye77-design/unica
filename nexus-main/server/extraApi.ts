@@ -1400,6 +1400,7 @@ export function extraApi(): Connect.NextHandleFunction {
     thumbnail: string;
     downloads: number;
     favorites: string[];
+    pinnedAt?: string;
   };
 
   function cleanLibraryDocument(value: unknown): LibraryDocument | null {
@@ -1412,6 +1413,7 @@ export function extraApi(): Connect.NextHandleFunction {
     const system = row.system === 'prominas' ? 'prominas' : 'pincel';
     if (!id || !title || !/^\/api\/uploads\/up-[a-f0-9]{16}$/.test(fileUrl)) return null;
     const favorites = Array.isArray(row.favorites) ? row.favorites.filter((item): item is string => typeof item === 'string' && item.length > 0 && item.length <= 80).slice(0, 200) : [];
+    const pinnedAt = clip(row.pinnedAt, 40).trim();
     const size = Number(row.fileSize);
     const downloads = Number(row.downloads);
     return {
@@ -1433,6 +1435,7 @@ export function extraApi(): Connect.NextHandleFunction {
       thumbnail: clip(row.thumbnail, 240).trim(),
       downloads: Number.isFinite(downloads) && downloads > 0 ? Math.round(downloads) : 0,
       favorites,
+      ...( /^\d{4}-\d{2}-\d{2}T/.test(pinnedAt) ? { pinnedAt } : {}),
     };
   }
 
