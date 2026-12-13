@@ -9,6 +9,7 @@ import { PageHero } from '@/components/social/LilacWash';
 import { BirthdayTicket } from '@/components/celebrations/BirthdayTicket';
 import { EventDialog } from '@/components/calendar/EventDialog';
 import { agendaParts, birthdayAnchor, birthdayDate, deleteEvent, notifyEvents, parseAgendaDate, useAgendaEvents, type AgendaEvent } from '@/lib/events';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { toast } from 'sonner';
 import { actor } from '@/lib/session';
 import { usePageSearch } from '@/lib/pageSearch';
@@ -85,6 +86,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
   const institution = useInstitution();
   const theme = institution.settings.calendar.theme;
   const savedEvents = useAgendaEvents();
+  const roster = useTeamDirectory();
   const leader = isLeader(actor());
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<AgendaEvent | null>(null);
@@ -177,15 +179,15 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
         category: event.type === 'reuniao' ? 'Reunião' : event.type === 'ferias' ? 'Férias' : event.type === 'folga' ? 'Folga' : event.type === 'outro' ? 'Outro' : 'Evento',
         participants: event.everyone
           ? ['Todos os colaboradores']
-          : (event.participantIds ?? []).map((id) => directoryPeople.find((person) => person.id === id)?.name ?? teamRoster.find((person) => person.id === id)?.name).filter((name): name is string => Boolean(name)),
+          : (event.participantIds ?? []).map((id) => directoryPeople.find((person) => person.id === id)?.name ?? roster.find((person) => person.id === id)?.name ?? teamRoster.find((person) => person.id === id)?.name).filter((name): name is string => Boolean(name)),
       });
     }
     const knownNames = new Set(list.filter((event) => event.type === 'birthday' && event.personName).map((event) => fold(event.personName ?? '')));
     const knownIds = new Set(savedBirthdays.map((event) => event.personId).filter(Boolean));
     for (const [id, person] of Object.entries(institution.people)) {
       if (!person.birthDate || knownIds.has(id)) continue;
-      const name = directoryPeople.find((item) => item.id === id)?.name
-        ?? teamRoster.find((item) => item.id === id)?.name
+      const name = roster.find((item) => item.id === id)?.name
+        ?? directoryPeople.find((item) => item.id === id)?.name
         ?? '';
       if (!name || knownNames.has(fold(name))) continue;
       const parts = agendaParts(person.birthDate);
@@ -201,7 +203,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
       knownNames.add(fold(name));
     }
     return list;
-  }, [savedEvents, institution.people]);
+  }, [savedEvents, institution.people, roster]);
 
   const monthEvents = useMemo(() => {
     const year = currentDate.getFullYear();

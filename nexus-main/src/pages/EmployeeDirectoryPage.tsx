@@ -1,14 +1,16 @@
 import { PageHero } from '@/components/social/LilacWash';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { TEAM_FUNCOES, teamRoster, type TeamFuncao, type TeamMember } from '@/data/team';
+import { TEAM_FUNCOES, type TeamFuncao, type TeamMember } from '@/data/team';
+import { foldTeam } from '@/lib/teamDirectory';
+import { refreshTeam, useTeamDirectory } from '@/lib/useTeamDirectory';
 import { cn } from '@/lib/utils';
 import { isLeader } from '@/lib/institution';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { ChevronDown, FileText, Filter, KeyRound, LayoutGrid, List, Mail, MessageCircle, Pencil, Phone, Plus, Search, Trash2, User, UserRound } from 'lucide-react';
 import { usePageSearch } from '@/lib/pageSearch';
-import { useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 const ROLE_ICON: Record<TeamFuncao, FC<{ className?: string }>> = {
@@ -48,9 +50,7 @@ export const EmployeeDirectoryPage: FC = () => {
   const [selected, setSelected] = useState<TeamFuncao[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
-  const [colleagues, setColleagues] = useState<TeamMember[]>([]);
-  const [patches, setPatches] = useState<Record<string, Partial<TeamMember>>>({});
-  const [hidden, setHidden] = useState<string[]>([]);
+  const roster = useTeamDirectory();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TeamMember | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -76,22 +76,6 @@ export const EmployeeDirectoryPage: FC = () => {
       .catch(() => undefined);
   }, [leader]);
 
-  function applyDirectory(data: { colleagues?: TeamMember[]; patches?: Record<string, Partial<TeamMember>>; hidden?: string[] }) {
-    setColleagues(data.colleagues ?? []);
-    setPatches(data.patches ?? {});
-    setHidden(data.hidden ?? []);
-  }
-
-  async function reloadDirectory() {
-    const response = await fetch('/api/colleagues', { credentials: 'include', headers: authHeaders() });
-    if (!response.ok) return;
-    applyDirectory(await response.json() as { colleagues?: TeamMember[]; patches?: Record<string, Partial<TeamMember>>; hidden?: string[] });
-  }
-
-  useEffect(() => {
-    void reloadDirectory().catch(() => undefined);
-  }, []);
-
   useEffect(() => {
     if (!filtersOpen) return;
     const close = (event: MouseEvent) => {
@@ -101,19 +85,11 @@ export const EmployeeDirectoryPage: FC = () => {
     return () => document.removeEventListener('mousedown', close);
   }, [filtersOpen]);
 
-  const roster = useMemo(() => {
-    const gone = new Set(hidden);
-    const seeded = teamRoster
-      .filter((person) => !gone.has(person.id))
-      .map((person) => ({ ...person, ...patches[person.id], id: person.id, funcao: (patches[person.id]?.funcao ?? person.funcao) as TeamFuncao }));
-    const extra = colleagues.filter((person) => !gone.has(person.id) && !seeded.some((item) => item.email.toLowerCase() === person.email.toLowerCase()));
-    return [...extra, ...seeded];
-  }, [colleagues, patches, hidden]);
+  const needle = foldTeam(query.trim());
   const filtered = roster.filter((person) => {
     if (selected.length && !selected.includes(person.funcao)) return false;
-    const text = query.trim().toLowerCase();
-    if (!text) return true;
-    return [person.name, person.email, person.ramal, person.role, person.funcao].some((value) => value.toLowerCase().includes(text));
+    if (!needle) return true;
+    return [person.name, person.email, person.ramal, person.funcao].some((value) => foldTeam(String(value ?? '')).includes(needle));
   });
   const filterLabel = selected.length === 0 ? 'Todos' : selected.length === 1 ? selected[0] : `${selected.length} filtros`;
 
@@ -175,14 +151,15 @@ export const EmployeeDirectoryPage: FC = () => {
       body: JSON.stringify({ ...form, name, email, ramal, funcao: form.funcao, role: form.funcao }),
     });
     if (response.status === 409) {
-      toast.error('Já existe um colaborador com este e-mail.');
+      const data = await response.json().catch(() => ({})) as { error?: string };
+      toast.error(data.error === 'ramal' ? 'Já existe um colaborador com este ramal.' : 'Já existe um colaborador com este e-mail.');
       return;
     }
     if (!response.ok) {
       toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail e função.');
       return;
     }
-    await reloadDirectory();
+    await refreshTeam();
     closeForm();
     setForm(emptyForm);
     toast.success(editing ? 'Membro atualizado.' : 'Colaborador adicionado.');
@@ -199,7 +176,7 @@ export const EmployeeDirectoryPage: FC = () => {
       toast.error(response.status === 403 ? 'Somente a gestão pode excluir membros.' : 'Não foi possível excluir.');
       return;
     }
-    await reloadDirectory();
+    await refreshTeam();
     toast.success('Membro excluído.');
   }
 
@@ -347,7 +324,7 @@ export const EmployeeDirectoryPage: FC = () => {
         ) : (
           <div className={cn('px-[3px]', layout === 'grid' ? 'grid grid-cols-1 gap-[18px] md:grid-cols-2 xl:grid-cols-3' : 'flex flex-col gap-3.5')}>
             {filtered.map((person) => {
-              const Icon = ROLE_ICON[person.funcao];
+              const Icon = ROLE_ICON[person.funcao] ?? User;
               const row = layout === 'list';
               return (
                 <article key={person.id} className={cn('rounded-[26px] bg-white px-[22px] pt-5 pb-[22px] shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]', row && 'flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5')}>

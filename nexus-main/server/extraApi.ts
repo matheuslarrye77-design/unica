@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect } from 'vite';
 import { teamRoster } from '../src/data/team.js';
+import { foldTeam, mergeTeamRoster } from '../src/lib/teamDirectory.js';
 import { createFeedStore, FEED_LOAD_UNAVAILABLE, FEED_UNAVAILABLE } from './feedStore.mjs';
 import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
 import { builtinAccounts } from './auth/accounts.js';
@@ -1586,7 +1587,8 @@ export function extraApi(): Connect.NextHandleFunction {
       const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute) ? muralUser(req) : accountFrom(req);
       if (goalsRoute) {
         if (!user) return send(res, 401, { error: 'unauthorized' });
-        await handleGoals(req, res, user, dir, loadAuth().colleagues, teamRoster, send, readBody);
+        const auth = loadAuth();
+        await handleGoals(req, res, user, dir, liveRoster(auth), [], send, readBody);
         return;
       }
       if (!user) return send(res, 401, { error: 'unauthorized' });
@@ -2133,15 +2135,35 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
+      function liveRoster(auth: AuthStore) {
+        return mergeTeamRoster({ colleagues: auth.colleagues, patches: auth.rosterPatches, hidden: auth.rosterHidden });
+      }
+
       function mailUsed(auth: AuthStore, email: string, exceptId?: string) {
-        const hidden = new Set(auth.rosterHidden ?? []);
         const colleagues = Array.isArray(auth.colleagues) ? auth.colleagues : [];
         const own = exceptId
           ? String(colleagues.find((item) => item.id === exceptId)?.email ?? auth.rosterPatches?.[exceptId]?.email ?? teamRoster.find((item) => item.id === exceptId)?.email ?? '').toLowerCase()
           : '';
         if (email !== own && accounts.some((item) => item.email.toLowerCase() === email)) return true;
-        if (colleagues.some((item) => item.id !== exceptId && item.email.toLowerCase() === email)) return true;
-        return teamRoster.some((item) => item.id !== exceptId && !hidden.has(item.id) && String(auth.rosterPatches?.[item.id]?.email ?? item.email).toLowerCase() === email);
+        return liveRoster(auth).some((item) => item.id !== exceptId && item.email.toLowerCase() === email);
+      }
+
+      function ramalUsed(auth: AuthStore, ramal: string, exceptId?: string) {
+        if (!ramal) return false;
+        return liveRoster(auth).some((item) => item.id !== exceptId && item.ramal === ramal);
+      }
+
+      function renameBirthday(id: string, previous: string, name: string) {
+        if (!previous || foldTeam(previous) === foldTeam(name)) return;
+        let changed = false;
+        const events = loadEvents().map((item) => {
+          if (item.type !== 'aniversario') return item;
+          const same = item.personId === id || (!item.personId && foldTeam(item.personName) === foldTeam(previous));
+          if (!same) return item;
+          changed = true;
+          return { ...item, personName: name, title: item.title === `Aniversário de ${previous}` ? `Aniversário de ${name}` : item.title };
+        });
+        if (changed) saveEvents(events);
       }
 
       if (req.method === 'POST' && url === '/api/colleagues') {
@@ -2156,6 +2178,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const auth = loadAuth();
         if (!Array.isArray(auth.colleagues)) auth.colleagues = [];
         if (mailUsed(auth, email)) return send(res, 409, { error: 'email' });
+        if (ramalUsed(auth, ramal)) return send(res, 409, { error: 'ramal' });
         const colleague: Colleague = {
           id: `col-${Date.now()}`,
           name,
@@ -2193,6 +2216,7 @@ export function extraApi(): Connect.NextHandleFunction {
           return;
         }
         const current = stored ?? { ...seeded!, ...(auth.rosterPatches?.[id] ?? {}) };
+        const previousName = String(current.name ?? '');
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<Colleague>;
         const name = String(body.name ?? '').trim();
         const email = String(body.email ?? '').trim().toLowerCase();
@@ -2201,6 +2225,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!name || !email || !FUNCOES.includes(funcao)) return send(res, 400, { error: 'fields' });
         if (ramal && !/^\d{3,4}$/.test(ramal)) return send(res, 400, { error: 'ramal' });
         if (mailUsed(auth, email, id)) return send(res, 409, { error: 'email' });
+        if (ramalUsed(auth, ramal, id)) return send(res, 409, { error: 'ramal' });
         const next: Colleague = {
           ...current,
           id,
@@ -2216,6 +2241,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (stored) auth.colleagues = auth.colleagues.map((item) => item.id === id ? next : item);
         else auth.rosterPatches = { ...(auth.rosterPatches ?? {}), [id]: next };
         saveAuth(auth);
+        renameBirthday(id, previousName, name);
         send(res, 200, { colleague: next });
         return;
       }
@@ -2225,9 +2251,9 @@ export function extraApi(): Connect.NextHandleFunction {
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { email?: string; method?: string; forceChange?: boolean };
         const email = String(body.email ?? '').trim().toLowerCase();
         const method = body.method === 'temp' ? 'temp' : 'link';
+        const authNow = loadAuth();
         const known = accounts.some((item) => item.email.toLowerCase() === email)
-          || teamRoster.some((item) => item.email.toLowerCase() === email)
-          || (loadAuth().colleagues ?? []).some((item) => item.email.toLowerCase() === email);
+          || liveRoster(authNow).some((item) => item.email.toLowerCase() === email);
         if (!email.includes('@') || !known) return send(res, 404, { error: 'missing' });
         if (method === 'link') {
           send(res, 200, { ok: true, method: 'link' });

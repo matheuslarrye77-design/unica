@@ -1,6 +1,6 @@
 import { BIRTHDAY_STICKERS, birthdayStickerArt } from '@/data/birthdayStickers';
 import { calendarEvents, employees } from '@/data/mockData';
-import { teamRoster } from '@/data/team';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import {
   deleteBirthdayMark,
   deleteBirthdaySticker,
@@ -449,6 +449,7 @@ export const BirthdayTicket: FC = () => {
   const demo = useDemoProfile();
   const saved = useAgendaEvents();
   const institution = useInstitution();
+  const roster = useTeamDirectory();
   const [params, setParams] = useSearchParams();
   const [stickers, setStickers] = useState<BirthdaySticker[]>([]);
   const [texts, setTexts] = useState<BirthdayText[]>([]);
@@ -520,7 +521,7 @@ export const BirthdayTicket: FC = () => {
     }
     for (const [id, person] of Object.entries(institution.people)) {
       if (!person.birthDate || map.has(id)) continue;
-      const member = teamRoster.find((item) => item.id === id);
+      const member = roster.find((item) => item.id === id);
       const name = member?.name ?? directoryPeople.find((item) => item.id === id)?.name ?? '';
       if (!name || map.has(celebrationPersonId(name))) continue;
       const parts = agendaParts(person.birthDate);
@@ -528,7 +529,7 @@ export const BirthdayTicket: FC = () => {
       map.set(id, { id, name, avatar: member?.avatar ?? '', day: anchor.getDate(), month: anchor.getMonth() });
     }
     return [...map.values()].sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name, 'pt-BR'));
-  }, [saved, institution.people]);
+  }, [saved, institution.people, roster]);
 
   useEffect(() => {
     let alive = true;

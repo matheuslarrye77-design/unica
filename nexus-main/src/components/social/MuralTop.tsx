@@ -1,11 +1,11 @@
 import { NotificationDropdown } from '@/components/NotificationDropdown';
 import { MOODS } from '@/components/shell/TeamMood';
 import { calendarEvents } from '@/data/mockData';
-import { teamRoster, type TeamMember } from '@/data/team';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { CHANNEL_LABEL, STATUS_LABEL, canSeeMission, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
 import { parseAgendaDate, useAgendaEvents } from '@/lib/events';
 import { saveMood, useInstitution } from '@/lib/institution';
-import { actor, authHeaders } from '@/lib/session';
+import { actor } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -129,34 +129,8 @@ export const MuralTop: FC = () => {
   const [moodOpen, setMoodOpen] = useState(false);
   const [order, setOrder] = useState<string[]>(readOrder);
   const [avatarPage, setAvatarPage] = useState(0);
-  const [directory, setDirectory] = useState<Person[] | null>(null);
+  const directory = useTeamDirectory();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
-
-  useEffect(() => {
-    let active = true;
-    const load = () => {
-      void fetch('/api/colleagues', { credentials: 'include', headers: authHeaders() })
-        .then((response) => response.ok ? response.json() : null)
-        .then((data: { colleagues?: TeamMember[]; patches?: Record<string, Partial<TeamMember>>; hidden?: string[] } | null) => {
-          if (!active || !data) return;
-          const gone = new Set(data.hidden ?? []);
-          const seeded = teamRoster
-            .filter((person) => !gone.has(person.id))
-            .map((person) => ({ id: person.id, name: data.patches?.[person.id]?.name || person.name, avatar: data.patches?.[person.id]?.avatar ?? person.avatar, email: person.email }));
-          const extra = (data.colleagues ?? [])
-            .filter((person) => !gone.has(person.id) && !seeded.some((item) => item.id === person.id || item.email.toLowerCase() === person.email.toLowerCase()))
-            .map((person) => ({ id: person.id, name: person.name, avatar: person.avatar || '' }));
-          setDirectory([...extra, ...seeded.map(({ id, name, avatar }) => ({ id, name, avatar }))]);
-        })
-        .catch(() => undefined);
-    };
-    load();
-    window.addEventListener('focus', load);
-    return () => {
-      active = false;
-      window.removeEventListener('focus', load);
-    };
-  }, []);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => {
     const date = new Date(cursor);
@@ -200,7 +174,7 @@ export const MuralTop: FC = () => {
   }, [agenda]);
 
   const people = useMemo(() => {
-    const roster: Person[] = directory ?? teamRoster.map((person: TeamMember) => ({ id: person.id, name: person.name, avatar: person.avatar }));
+    const roster: Person[] = directory.map((person) => ({ id: person.id, name: person.name, avatar: person.avatar }));
     const others = roster.filter((person) => person.name !== user.name && person.id !== user.id);
     const ranked = [...others].sort((a, b) => {
       const ai = order.indexOf(a.id);

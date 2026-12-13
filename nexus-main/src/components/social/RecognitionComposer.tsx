@@ -1,6 +1,6 @@
 import { AttachPhotos } from '@/components/social/AttachPhotos';
 import { Button } from '@/components/ui/button';
-import { teamRoster } from '@/data/team';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { createFeedPost } from '@/lib/feed';
 import type { PostBlock } from './types';
 import { recognitionHeadline } from '@/lib/recognitionText';
@@ -34,9 +34,10 @@ export const RecognitionComposer: FC<{
   const [photos, setPhotos] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
 
-  const others = teamRoster.filter((person) => person.id !== user.id);
+  const roster = useTeamDirectory();
+  const others = roster.filter((person) => person.id !== user.id);
   const headline = (() => {
-    const person = teamRoster.find((item) => item.id === personId);
+    const person = roster.find((item) => item.id === personId);
     if (!person) return '';
     return recognitionHeadline(user.name, person.name, false);
   })();
@@ -52,7 +53,7 @@ export const RecognitionComposer: FC<{
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (sending) return;
-    const person = teamRoster.find((item) => item.id === personId);
+    const person = roster.find((item) => item.id === personId);
     const text = message.trim();
     if (!person || !text) return;
     const recognizedName = person.name;

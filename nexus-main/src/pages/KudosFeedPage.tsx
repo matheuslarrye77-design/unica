@@ -2,7 +2,8 @@ import { MuralPublishDialog } from '@/components/social/MuralPublishDialog';
 import { ZoomImage } from '@/components/social/PhotoGallery';
 import { recognitionHeadline } from '@/lib/recognitionText';
 import { PageFrame } from '@/components/shell/PageFrame';
-import { teamRoster } from '@/data/team';
+import { foldTeam } from '@/lib/teamDirectory';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { usePageSearch } from '@/lib/pageSearch';
 import { GoalsAssistant, GoalsCenter, GoalsProvider, type GoalsPayload } from '@/components/recognition/GoalsCenter';
@@ -60,8 +61,8 @@ const RECENT: Recognition[] = [
   { id: 'r4', from: 'Juliana Fernandes', to: 'Rafael Oliveira', area: 'Suporte', quote: 'Sua iniciativa e proatividade fazem toda a diferença no time!', when: '12 de out, 09:18', likes: 6 },
 ];
 
-function face(name: string) {
-  return teamRoster.find((person) => person.name === name)?.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
+function face(name: string, roster: { name: string; avatar: string }[]) {
+  return roster.find((person) => foldTeam(person.name) === foldTeam(name))?.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
 }
 
 function goalsHeaders() {
@@ -69,6 +70,7 @@ function goalsHeaders() {
 }
 
 export const KudosFeedPage: FC = () => {
+  const roster = useTeamDirectory();
   const { query } = usePageSearch();
   const [params, setParams] = useSearchParams();
   const [composer, setComposer] = useState(false);
@@ -275,7 +277,7 @@ export const KudosFeedPage: FC = () => {
                   <li key={item.id} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
                     <div className="flex items-start gap-4">
                       <div className="relative shrink-0">
-                        <img src={face(item.to)} alt="" className="h-16 w-16 rounded-full bg-[var(--ds-lavender)] ring-4 ring-[var(--ds-lavender)]" />
+                        <img src={face(item.to, roster)} alt="" className="h-16 w-16 rounded-full bg-[var(--ds-lavender)] ring-4 ring-[var(--ds-lavender)]" />
                         <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[var(--ds-purple)] px-2 py-0.5 text-[10px] font-medium text-white">Reconhecido</span>
                       </div>
                       <div className="min-w-0 flex-1">

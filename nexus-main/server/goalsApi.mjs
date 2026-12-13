@@ -29,9 +29,10 @@ function redactLabels(colleagues, aliases, teamRoster) {
 
 function directory(colleagues, aliases, teamRoster) {
   const extra = Array.isArray(colleagues) ? colleagues : [];
+  const mail = (value) => String(value ?? '').trim().toLowerCase();
   const roster = [
     ...extra,
-    ...teamRoster.filter((person) => !extra.some((item) => item.email === person.email || item.id === person.id)),
+    ...teamRoster.filter((person) => !extra.some((item) => item.id === person.id || (mail(item.email) && mail(item.email) === mail(person.email)))),
   ];
   return roster.map((person) => ({
     id: person.id,

@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { teamRoster } from '@/data/team';
+import { foldTeam } from '@/lib/teamDirectory';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { saveBirthDate } from '@/lib/institution';
 import { createEvent, notifyEvents, updateEvent, type AgendaEvent, type AgendaType } from '@/lib/events';
 import { cn } from '@/lib/utils';
@@ -93,12 +94,13 @@ export const EventDialog: FC<{
   const filterRef = useRef<HTMLDivElement>(null);
   const birthdayRef = useRef<HTMLDivElement>(null);
 
-  const people = useMemo<Person[]>(() => teamRoster.map((member) => ({
+  const roster = useTeamDirectory();
+  const people = useMemo<Person[]>(() => roster.map((member) => ({
     id: member.id,
     name: member.name,
     sector: member.funcao,
     avatar: member.avatar,
-  })), []);
+  })), [roster]);
 
   useEffect(() => {
     if (!open) return;
@@ -259,8 +261,8 @@ export const EventDialog: FC<{
     }
   }
 
-  const personMatches = people.filter((person) => person.name.toLowerCase().includes(personQuery.trim().toLowerCase()));
-  const inviteMatches = people.filter((person) => !covered(person) && !picked.includes(person.id) && person.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const personMatches = people.filter((person) => foldTeam(person.name).includes(foldTeam(personQuery.trim())));
+  const inviteMatches = people.filter((person) => !covered(person) && !picked.includes(person.id) && foldTeam(person.name).includes(foldTeam(query.trim())));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

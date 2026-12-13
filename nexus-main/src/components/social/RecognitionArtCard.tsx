@@ -1,8 +1,9 @@
-import { teamRoster } from '@/data/team';
+import { foldTeam } from '@/lib/teamDirectory';
+import { currentTeam } from '@/lib/useTeamDirectory';
 import { type FC } from 'react';
 
 export function personAvatar(name: string) {
-  const person = teamRoster.find((item) => item.name === name);
+  const person = currentTeam().find((item) => foldTeam(item.name) === foldTeam(name));
   return person?.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
 }
 

@@ -14,7 +14,8 @@ import type { RecognitionDraft } from '@/components/social/RecognitionComposer';
 import type { Attachment, PollOption, PostBlock, SocialPost } from '@/components/social/types';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { articleSummary, categoryLabel, type JournalArticle } from '@/data/journal';
-import { teamRoster } from '@/data/team';
+import { foldTeam } from '@/lib/teamDirectory';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { classifyFile, createFeedPost, uploadMedia } from '@/lib/feed';
 import { recognitionLine } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
@@ -103,7 +104,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const [progress, setProgress] = useState<number | null>(null);
   const [imageQueue, setImageQueue] = useState<File[]>([]);
 
-  const others = teamRoster.filter((person) => person.id !== user.id);
+  const roster = useTeamDirectory();
+  const others = roster.filter((person) => person.id !== user.id);
   const journal = props.source === 'journal' ? props.article : null;
   const existing = props.source === 'recognition-existing' ? props.item : null;
 
@@ -391,7 +393,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     }
   }
 
-  const person = teamRoster.find((item) => item.id === personId);
+  const person = roster.find((item) => item.id === personId);
   const received = existing ? Boolean(existing.received) : false;
   const recognizedName = existing ? existing.to : (person?.name ?? '');
   const fromName = existing ? existing.from : user.name;
@@ -413,7 +415,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const isRecognition = props.source !== 'journal';
   const headline = recognizedName ? recognitionLine(fromName, recognizedName) : '';
   const recognizedAvatar = recognizedName ? personAvatar(recognizedName) : '';
-  const authorAvatar = teamRoster.find((item) => item.name === fromName)?.avatar || user.avatar;
+  const authorAvatar = roster.find((item) => foldTeam(item.name) === foldTeam(fromName))?.avatar || user.avatar;
 
   function previewPost(): SocialPost {
     const ordered = journalBlocks();
