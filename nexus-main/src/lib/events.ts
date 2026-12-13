@@ -65,10 +65,15 @@ export function parseAgendaDate(value: string) {
   return new Date(year, (month || 1) - 1, day || 1);
 }
 
+export function birthdayDate(year: number, month: number, day: number) {
+  const last = new Date(year, month + 1, 0).getDate();
+  return new Date(year, month, Math.min(day, last));
+}
+
 export function nextOccurrence(event: AgendaEvent, from = new Date()) {
   const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   if (event.type !== 'aniversario') return parseAgendaDate(event.date);
   const birth = parseAgendaDate(event.date);
-  const thisYear = new Date(start.getFullYear(), birth.getMonth(), birth.getDate());
-  return thisYear >= start ? thisYear : new Date(start.getFullYear() + 1, birth.getMonth(), birth.getDate());
+  const thisYear = birthdayDate(start.getFullYear(), birth.getMonth(), birth.getDate());
+  return thisYear >= start ? thisYear : birthdayDate(start.getFullYear() + 1, birth.getMonth(), birth.getDate());
 }

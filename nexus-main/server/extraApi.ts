@@ -532,22 +532,45 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
+  function realDay(value: string) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) return false;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const date = new Date(year, month - 1, day);
+    return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+  }
+
+  function realClock(value: string) {
+    if (!value) return true;
+    const match = /^(\d{2}):(\d{2})$/.exec(value);
+    if (!match) return false;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    return hour < 24 && minute < 60;
+  }
+
   function readEvent(body: Partial<AgendaEvent>, current?: AgendaEvent): AgendaEvent | null {
     const type = String(body.type ?? current?.type ?? '');
     if (!EVENT_TYPES.includes(type as AgendaEvent['type'])) return null;
     const date = String(body.date ?? current?.date ?? '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    if (!realDay(date)) return null;
     const personName = String(body.personName ?? current?.personName ?? '').trim();
     const title = String(body.title ?? current?.title ?? '').trim() || (type === 'aniversario' ? `Aniversário de ${personName}` : '');
     if (!title) return null;
     if (type === 'aniversario' && !personName) return null;
+    const startTime = type === 'aniversario' ? '' : String(body.startTime ?? current?.startTime ?? '').slice(0, 5);
+    const endTime = type === 'aniversario' ? '' : String(body.endTime ?? current?.endTime ?? '').slice(0, 5);
+    if (!realClock(startTime) || !realClock(endTime)) return null;
+    if (startTime && endTime && endTime <= startTime) return null;
     return {
       id: current?.id ?? `evt-${Date.now()}`,
       title,
       type: type as AgendaEvent['type'],
       date,
-      startTime: type === 'aniversario' ? '' : String(body.startTime ?? current?.startTime ?? '').slice(0, 5),
-      endTime: type === 'aniversario' ? '' : String(body.endTime ?? current?.endTime ?? '').slice(0, 5),
+      startTime,
+      endTime,
       place: String(body.place ?? current?.place ?? '').trim(),
       description: String(body.description ?? current?.description ?? '').trim(),
       everyone: Boolean(body.everyone ?? current?.everyone),
@@ -2414,12 +2437,16 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!current) return send(res, 404, { error: 'missing' });
         if (req.method === 'DELETE') {
           saveEvents(events.filter((item) => item.id !== current.id));
+          if (current.type === 'aniversario') dropBirthday(current.personId, current.personName);
           send(res, 200, { ok: true });
           return;
         }
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<AgendaEvent>;
         const event = readEvent(body, current);
         if (!event) return send(res, 400, { error: 'fields' });
+        if (event.type === 'aniversario' && event.personId && events.some((item) => item.id !== current.id && item.type === 'aniversario' && item.personId === event.personId)) {
+          return send(res, 409, { error: 'birthday' });
+        }
         saveEvents(events.map((item) => item.id === current.id ? event : item));
         send(res, 200, { event });
         return;

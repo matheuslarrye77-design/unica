@@ -8,7 +8,8 @@ import { Calendar, Cake, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react
 import { PageHero } from '@/components/social/LilacWash';
 import { BirthdayTicket } from '@/components/celebrations/BirthdayTicket';
 import { EventDialog } from '@/components/calendar/EventDialog';
-import { deleteEvent, notifyEvents, parseAgendaDate, useAgendaEvents, type AgendaEvent } from '@/lib/events';
+import { birthdayDate, deleteEvent, notifyEvents, parseAgendaDate, useAgendaEvents, type AgendaEvent } from '@/lib/events';
+import { toast } from 'sonner';
 import { actor } from '@/lib/session';
 import { usePageSearch } from '@/lib/pageSearch';
 import { useEffect, useMemo, useRef, useState, type FC } from 'react';
@@ -49,10 +50,19 @@ function eventTone(event: CalendarEvent) {
   return 'bg-[#F8F3E4] text-[#7A6230]';
 }
 
+function fold(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 function nextBirthday(date: Date, from = new Date()) {
   const start = new Date(from.getFullYear(), from.getMonth(), from.getDate()).getTime();
-  const same = new Date(from.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  return same >= start ? same : new Date(from.getFullYear() + 1, date.getMonth(), date.getDate()).getTime();
+  const same = birthdayDate(from.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  return same >= start ? same : birthdayDate(from.getFullYear() + 1, date.getMonth(), date.getDate()).getTime();
+}
+
+function showInYear(event: CalendarEvent, year: number) {
+  if (event.type !== 'birthday') return event;
+  return { ...event, date: birthdayDate(year, event.date.getMonth(), event.date.getDate()) };
 }
 
 export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: boolean; rail?: boolean }> = ({ embedded = false, compact = false, page = false, rail = false }) => {
@@ -135,23 +145,18 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
     [],
   );
 
-  const monthEvents = useMemo(() => {
-    const year = currentDate.getFullYear();
-    const month = currentDate.getMonth();
-    const savedNames = new Set(savedEvents.filter((event) => event.type === 'aniversario').map((event) => event.personName));
-    const base = calendarEvents.filter((event) => {
-      if (event.type === 'birthday' && savedNames.has(event.personName ?? '')) return false;
-      return event.date.getFullYear() === year && event.date.getMonth() === month || event.type === 'birthday' && event.date.getMonth() === month;
-    });
-    const extra: CalendarEvent[] = [];
+  const catalog = useMemo(() => {
+    const savedBirthdays = savedEvents.filter((event) => event.type === 'aniversario' && event.personName);
+    const savedNames = new Set(savedBirthdays.map((event) => fold(event.personName)));
+    const list: CalendarEvent[] = calendarEvents.filter((event) => !(event.type === 'birthday' && event.personName && savedNames.has(fold(event.personName))));
     for (const event of savedEvents) {
       const parsed = parseAgendaDate(event.date);
       if (event.type === 'aniversario') {
-        if (parsed.getMonth() !== month) continue;
-        extra.push({
+        if (!event.personName) continue;
+        list.push({
           id: event.id,
           title: `Aniversário de ${event.personName}`,
-          date: new Date(year, month, parsed.getDate()),
+          date: parsed,
           type: 'birthday',
           personName: event.personName,
           avatar: event.avatar,
@@ -160,8 +165,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
         });
         continue;
       }
-      if (parsed.getFullYear() !== year || parsed.getMonth() !== month) continue;
-      extra.push({
+      list.push({
         id: event.id,
         title: event.title,
         date: parsed,
@@ -175,33 +179,61 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
           : (event.participantIds ?? []).map((id) => directoryPeople.find((person) => person.id === id)?.name ?? teamRoster.find((person) => person.id === id)?.name).filter((name): name is string => Boolean(name)),
       });
     }
-    const knownBirthdays = new Set([...base, ...extra].filter((event) => event.type === 'birthday').map((event) => event.personName));
-    const fromProfiles: CalendarEvent[] = [];
+    const knownNames = new Set(list.filter((event) => event.type === 'birthday' && event.personName).map((event) => fold(event.personName ?? '')));
+    const knownIds = new Set(savedBirthdays.map((event) => event.personId).filter(Boolean));
     for (const [id, person] of Object.entries(institution.people)) {
-      if (!person.birthDate) continue;
-      const parsed = parseAgendaDate(person.birthDate);
-      if (parsed.getMonth() !== month) continue;
-      const name = savedEvents.find((event) => event.personId === id)?.personName;
-      if (name && knownBirthdays.has(name)) continue;
-      if (base.some((event) => event.type === 'birthday' && event.date.getDate() === parsed.getDate())) continue;
-      fromProfiles.push({
+      if (!person.birthDate || knownIds.has(id)) continue;
+      const name = directoryPeople.find((item) => item.id === id)?.name
+        ?? teamRoster.find((item) => item.id === id)?.name
+        ?? '';
+      if (!name || knownNames.has(fold(name))) continue;
+      list.push({
         id: `perfil-${id}`,
-        title: 'Aniversário',
-        date: new Date(year, month, parsed.getDate()),
+        title: `Aniversário de ${name}`,
+        date: parseAgendaDate(person.birthDate),
         type: 'birthday',
+        personName: name,
         description: 'Data registrada no perfil.',
         category: 'Aniversário',
       });
+      knownNames.add(fold(name));
     }
-    return [...extra, ...fromProfiles, ...base];
-  }, [currentDate, savedEvents, institution.people]);
+    return list;
+  }, [savedEvents, institution.people]);
+
+  const monthEvents = useMemo(() => {
+    const year = currentDate.getFullYear();
+    const month = currentDate.getMonth();
+    return catalog.map((event) => showInYear(event, year)).filter((event) => event.date.getFullYear() === year && event.date.getMonth() === month);
+  }, [catalog, currentDate]);
 
   const visibleEvents = monthEvents.filter((event) => {
-    const text = `${event.title} ${event.description ?? ''} ${event.personName ?? ''}`.toLowerCase();
-    const matchesQuery = text.includes(query.trim().toLowerCase());
+    const text = fold(`${event.title} ${event.description ?? ''} ${event.personName ?? ''} ${event.place ?? ''} ${event.owner ?? ''} ${event.category ?? ''} ${event.time ?? ''} ${(event.participants ?? []).join(' ')}`);
+    const matchesQuery = text.includes(fold(query.trim()));
     const matchesCategory = category === 'all' || event.category === category;
     return matchesQuery && matchesCategory;
   });
+
+  useEffect(() => {
+    const text = fold(query.trim());
+    if (!text || !page) return;
+    setCurrentDate((current) => {
+      const year = current.getFullYear();
+      const month = current.getMonth();
+      const hits = catalog.flatMap((event) => {
+        const haystack = fold(`${event.title} ${event.description ?? ''} ${event.personName ?? ''} ${event.place ?? ''} ${event.owner ?? ''} ${event.category ?? ''} ${event.time ?? ''} ${(event.participants ?? []).join(' ')}`);
+        if (!haystack.includes(text) || (category !== 'all' && event.category !== category)) return [];
+        if (event.type === 'birthday') return [birthdayDate(year, event.date.getMonth(), event.date.getDate()), birthdayDate(year + 1, event.date.getMonth(), event.date.getDate())];
+        return [event.date];
+      });
+      if (hits.some((date) => date.getFullYear() === year && date.getMonth() === month)) return current;
+      const start = new Date(year, month, 1).getTime();
+      const future = hits.filter((date) => date.getTime() >= start).sort((a, b) => a.getTime() - b.getTime())[0];
+      const past = hits.filter((date) => date.getTime() < start).sort((a, b) => b.getTime() - a.getTime())[0];
+      const pick = future ?? past;
+      return pick ? new Date(pick.getFullYear(), pick.getMonth(), 1) : current;
+    });
+  }, [query, catalog, category, page]);
 
   const today = new Date();
   const birthdays = [...visibleEvents]
@@ -218,6 +250,10 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
   function eventsOn(day: number) {
     const target = new Date(currentDate.getFullYear(), currentDate.getMonth(), day);
     return visibleEvents.filter((event) => sameDay(event.date, target));
+  }
+
+  function eventsOnDate(date: Date) {
+    return catalog.map((event) => showInYear(event, date.getFullYear())).filter((event) => sameDay(event.date, date));
   }
 
   function dayReason(events: CalendarEvent[]) {
@@ -280,7 +316,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
           </div>
           <div className="mt-2 grid grid-cols-7 text-center">
             {week.map((date, index) => {
-              const dayEvents = calendarEvents.filter((event) => event.date.getFullYear() === date.getFullYear() && event.date.getMonth() === date.getMonth() && event.date.getDate() === date.getDate());
+              const dayEvents = eventsOnDate(date);
               const isCurrent = sameDay(date, today);
               return (
                 <button
@@ -479,22 +515,30 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
             {eventsOn(hoverDay.day).map((event) => {
               const open = openDetail === event.id;
               return (
-                <button key={event.id} type="button" aria-expanded={open} className="mb-2 flex w-full items-start gap-3 rounded-[20px] px-3 py-2.5 text-left shadow-[inset_3px_3px_8px_#d6deeb,inset_-3px_-3px_8px_#fff] last:mb-0" onClick={() => setOpenDetail((current) => current === event.id ? null : event.id)}>
-                  <span className={cn('mt-1 w-1 self-stretch rounded', event.type === 'birthday' ? 'bg-[#f59aa8]' : 'bg-[#4cd1d4]')} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-gray-800">{event.type === 'birthday' ? `Aniversário de ${event.personName}` : event.title}</span>
-                    {open ? (
-                      <span className="mt-1 block space-y-0.5 text-xs leading-5 text-[#8a97ad]">
-                        {event.category ? <span className="block">{event.category}</span> : null}
-                        {event.time ? <span className="block">{event.time}</span> : null}
-                        {event.place ? <span className="block">{event.place}</span> : null}
-                        {event.owner ? <span className="block">Responsável: {event.owner}</span> : null}
-                        {event.participants?.length ? <span className="block">Participantes: {event.participants.join(', ')}</span> : null}
-                        {event.description ? <span className="block">{event.description}</span> : null}
-                      </span>
-                    ) : <span className="block truncate text-xs text-[#8a97ad]">{event.type === 'birthday' ? 'Aniversário' : [event.time, event.place].filter(Boolean).join(' · ')}</span>}
-                  </span>
-                </button>
+                <div key={event.id} className="mb-2 rounded-[20px] px-3 py-2.5 shadow-[inset_3px_3px_8px_#d6deeb,inset_-3px_-3px_8px_#fff] last:mb-0">
+                  <button type="button" aria-expanded={open} className="flex w-full items-start gap-3 text-left" onClick={() => setOpenDetail((current) => current === event.id ? null : event.id)}>
+                    <span className={cn('mt-1 w-1 self-stretch rounded', event.type === 'birthday' ? 'bg-[#f59aa8]' : 'bg-[#4cd1d4]')} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-gray-800">{event.type === 'birthday' ? `Aniversário de ${event.personName}` : event.title}</span>
+                      {open ? (
+                        <span className="mt-1 block space-y-0.5 text-xs leading-5 text-[#8a97ad]">
+                          {event.category ? <span className="block">{event.category}</span> : null}
+                          {event.time ? <span className="block">{event.time}</span> : null}
+                          {event.place ? <span className="block">{event.place}</span> : null}
+                          {event.owner ? <span className="block">Responsável: {event.owner}</span> : null}
+                          {event.participants?.length ? <span className="block">Participantes: {event.participants.join(', ')}</span> : null}
+                          {event.description ? <span className="block">{event.description}</span> : null}
+                        </span>
+                      ) : <span className="block truncate text-xs text-[#8a97ad]">{event.type === 'birthday' ? 'Aniversário' : [event.time, event.place].filter(Boolean).join(' · ')}</span>}
+                    </span>
+                  </button>
+                  {open && savedEvents.some((item) => item.id === event.id) ? (
+                    <span className="mt-2 flex gap-2 pl-4">
+                      <button type="button" className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#4f33b8] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff]" onClick={() => { setEditingEvent(savedEvents.find((item) => item.id === event.id) ?? null); setPinnedDay(null); setHoverDay(null); setEditorOpen(true); }}>Editar</button>
+                      <button type="button" className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#e5484d] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff]" onClick={() => { if (!window.confirm('Excluir este evento?')) return; void deleteEvent(event.id).then(() => { notifyEvents(); setPinnedDay(null); setHoverDay(null); }).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button>
+                    </span>
+                  ) : null}
+                </div>
               );
             })}
           </div>

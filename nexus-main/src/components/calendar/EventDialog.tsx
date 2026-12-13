@@ -207,6 +207,15 @@ export const EventDialog: FC<{
       setTitleError(true);
       return;
     }
+    if (!birthday && !allDay) {
+      const clocks = perDay && multi
+        ? dates.map((date) => ({ start: dayTimes[date]?.start ?? form.startTime, end: dayTimes[date]?.end ?? form.endTime }))
+        : [{ start: form.startTime, end: form.endTime }];
+      if (clocks.some((clock) => clock.start && clock.end && clock.end <= clock.start)) {
+        toast.error('O horário final precisa ser depois do início.');
+        return;
+      }
+    }
     const everyone = mode === 'all';
     const participantIds = everyone || onlyOrganizer ? [] : invited.map((person) => person.id);
     const base = {
@@ -243,7 +252,8 @@ export const EventDialog: FC<{
       toast.success(event ? 'Evento atualizado.' : 'Evento criado.');
       onOpenChange(false);
     } catch (error) {
-      toast.error(error instanceof Error && error.message === '403' ? 'Somente a liderança pode alterar o calendário.' : 'Não foi possível salvar o evento.');
+      const code = error instanceof Error ? error.message : '';
+      toast.error(code === '403' ? 'Somente a liderança pode alterar o calendário.' : code === '409' ? 'Essa pessoa já tem um aniversário no calendário.' : 'Não foi possível salvar o evento.');
     } finally {
       setSaving(false);
     }

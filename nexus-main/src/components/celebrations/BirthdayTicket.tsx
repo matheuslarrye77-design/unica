@@ -1,5 +1,6 @@
 import { BIRTHDAY_STICKERS, birthdayStickerArt } from '@/data/birthdayStickers';
 import { calendarEvents, employees } from '@/data/mockData';
+import { teamRoster } from '@/data/team';
 import {
   deleteBirthdayMark,
   deleteBirthdaySticker,
@@ -19,7 +20,8 @@ import {
 } from '@/lib/birthdayCard';
 import { celebrationPersonId } from '@/lib/celebrations';
 import { fitPhoto, removePhotoBackground } from '@/lib/cutout';
-import { parseAgendaDate, useAgendaEvents } from '@/lib/events';
+import { birthdayDate, parseAgendaDate, useAgendaEvents } from '@/lib/events';
+import { directoryPeople, useInstitution } from '@/lib/institution';
 import { DEMO_PROFILES, useDemoProfile } from '@/lib/session';
 import { listStickers, saveSticker } from '@/lib/stickers';
 import { cn } from '@/lib/utils';
@@ -446,6 +448,7 @@ function StickerFaces({ src, message, to, author, avatar, turned }: { src: strin
 export const BirthdayTicket: FC = () => {
   const demo = useDemoProfile();
   const saved = useAgendaEvents();
+  const institution = useInstitution();
   const [params, setParams] = useSearchParams();
   const [stickers, setStickers] = useState<BirthdaySticker[]>([]);
   const [texts, setTexts] = useState<BirthdayText[]>([]);
@@ -514,8 +517,16 @@ export const BirthdayTicket: FC = () => {
       const current = map.get(id);
       map.set(id, { id, name: event.personName, avatar: event.avatar || current?.avatar || '', day: date.getDate(), month: date.getMonth() });
     }
+    for (const [id, person] of Object.entries(institution.people)) {
+      if (!person.birthDate || map.has(id)) continue;
+      const member = teamRoster.find((item) => item.id === id);
+      const name = member?.name ?? directoryPeople.find((item) => item.id === id)?.name ?? '';
+      if (!name || map.has(celebrationPersonId(name))) continue;
+      const date = parseAgendaDate(person.birthDate);
+      map.set(id, { id, name, avatar: member?.avatar ?? '', day: date.getDate(), month: date.getMonth() });
+    }
     return [...map.values()].sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name, 'pt-BR'));
-  }, [saved]);
+  }, [saved, institution.people]);
 
   useEffect(() => {
     let alive = true;
@@ -583,8 +594,17 @@ export const BirthdayTicket: FC = () => {
 
   useEffect(() => {
     if (params.get('tipo') !== 'aniversarios' || params.get('pessoa') || people.length === 0) return;
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const nextPerson = [...people].sort((a, b) => {
+      const when = (item: PersonCard) => {
+        const thisYear = birthdayDate(now.getFullYear(), item.month, item.day).getTime();
+        return thisYear >= start ? thisYear : birthdayDate(now.getFullYear() + 1, item.month, item.day).getTime();
+      };
+      return when(a) - when(b);
+    })[0];
     const next = new URLSearchParams(params);
-    next.set('pessoa', people[0].id);
+    next.set('pessoa', nextPerson.id);
     setParams(next, { replace: true });
   }, [params, people, setParams]);
 
