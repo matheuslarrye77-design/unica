@@ -44,7 +44,7 @@ export const ActivityDialog: FC<{
     setCategory(activity?.category ?? categories[0] ?? 'Geral');
     setDueDate(activity?.dueDate ?? '');
     setChannels(activity ? (missionChannels(activity).length ? missionChannels(activity) : ['chat']) : ['chat']);
-    setMissionMode(mode === 'edit' && (activity?.origin === 'leadership' || leadership));
+    setMissionMode(leadership || activity?.origin === 'leadership');
     setError('');
     setGrown(null);
   }, [open, activity, categories, mode, leadership]);

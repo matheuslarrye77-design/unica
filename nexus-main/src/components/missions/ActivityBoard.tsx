@@ -7,7 +7,6 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
-  type DragOverEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
@@ -30,9 +29,10 @@ import {
   ACTIVITY_STATUSES,
   activitiesInStatus,
   createActivity,
-  isActivityStatus,
   canSeeMission,
+  isOverdue,
   loadActivityStore,
+  localDateKey,
   moveActivity,
   removeActivity,
   saveActivityStore,
@@ -46,9 +46,8 @@ import { ActivityCardView } from './ActivityCard';
 import { ActivityColumn } from './ActivityColumn';
 import { ActivityDialog } from './ActivityDialog';
 
-function isOverdue(activity: Activity) {
-  if (activity.status === 'done' || !activity.dueDate) return false;
-  return activity.dueDate < new Date().toISOString().slice(0, 10);
+function fold(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
 export const ActivityBoard: FC = () => {
@@ -75,19 +74,18 @@ export const ActivityBoard: FC = () => {
 
   const allowed = activities.filter(canSeeMission);
   const leadershipCount = allowed.filter((activity) => activity.origin === 'leadership').length;
-  const scoped = allowed.filter((activity) => (tab === 'leadership' ? activity.origin === 'leadership' : true));
-  const scopedDone = scoped.filter((item) => item.status === 'done').length;
-  const scopedProgress = scoped.filter((item) => item.status === 'in_progress').length;
-  const scopedOverdue = scoped.filter((item) => isOverdue(item)).length;
 
   const visible = useMemo(() => {
-    const term = query.trim().toLowerCase();
+    const term = fold(query.trim());
     return allowed.filter((activity) => {
       const matchesTab = tab === 'mine' || activity.origin === 'leadership';
-      const matchesTerm = !term || activity.title.toLowerCase().includes(term) || activity.description.toLowerCase().includes(term) || activity.source.toLowerCase().includes(term);
-      return matchesTab && matchesTerm;
+      const haystack = fold(`${activity.title} ${activity.description} ${activity.source} ${activity.category} ${activity.assignee}`);
+      return matchesTab && (!term || haystack.includes(term));
     });
   }, [allowed, query, tab]);
+  const visibleDone = visible.filter((item) => item.status === 'done').length;
+  const visibleProgress = visible.filter((item) => item.status === 'in_progress').length;
+  const visibleOverdue = visible.filter((item) => isOverdue(item)).length;
 
   function columns(status: ActivityStatus) {
     return activitiesInStatus(visible, status);
@@ -105,19 +103,6 @@ export const ActivityBoard: FC = () => {
   function canMove(activity: Activity | undefined) {
     if (!activity) return false;
     return activity.origin !== 'leadership' || canSeeMission(activity);
-  }
-
-  function onDragOver(event: DragOverEvent) {
-    const overId = event.over ? String(event.over.id) : '';
-    const activeId = String(event.active.id);
-    if (!overId || activeId === overId) return;
-    setActivities((current) => {
-      const active = current.find((activity) => activity.id === activeId);
-      if (!canMove(active)) return current;
-      const overStatus = isActivityStatus(overId) ? overId : current.find((activity) => activity.id === overId)?.status;
-      if (!active || !overStatus || active.status === overStatus) return current;
-      return moveActivity(current, activeId, overId);
-    });
   }
 
   function onDragEnd(event: DragEndEvent) {
@@ -138,12 +123,12 @@ export const ActivityBoard: FC = () => {
   }
 
   function submit(draft: ActivityDraft) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateKey();
     const next: ActivityDraft = {
       ...draft,
-      source: editing?.source ?? draft.source ?? 'Pessoal',
+      source: draft.source?.trim() || editing?.source || 'Pessoal',
       origin: draft.origin ?? editing?.origin ?? 'mine',
-      completedOn: (editing?.status ?? createStatus) === 'done' ? editing?.completedOn ?? today : editing?.completedOn ?? null,
+      completedOn: (editing?.status ?? createStatus) === 'done' ? editing?.completedOn ?? today : null,
     };
     setCategories((current) => current.includes(next.category) ? current : [...current, next.category]);
     if (editing) {
@@ -169,7 +154,7 @@ export const ActivityBoard: FC = () => {
             Organize as atividades por status, acompanhe o progresso e mova o trabalho pelo quadro.
           </p>
           <p className="mt-3 text-sm text-gray-500">
-            {scoped.length} atividades · {scopedDone} concluídas · {scopedProgress} em andamento · {scopedOverdue} atrasadas
+            {visible.length === 1 ? '1 atividade' : `${visible.length} atividades`} · {visibleDone === 1 ? '1 concluída' : `${visibleDone} concluídas`} · {visibleProgress} em andamento · {visibleOverdue === 1 ? '1 atrasada' : `${visibleOverdue} atrasadas`}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -194,7 +179,7 @@ export const ActivityBoard: FC = () => {
         </div>
       </section>
 
-      <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
+      <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
         <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-3">
           {ACTIVITY_STATUSES.map((status) => (
             <ActivityColumn

@@ -89,7 +89,7 @@ export const ActivityColumn: FC<{
           ))}
         </SortableContext>
 
-        {visible.length === 0 ? (
+        {activities.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center">
             <h3 className="text-lg font-semibold text-gray-700">Nenhuma atividade</h3>
             <p className="mt-2 max-w-[220px] text-sm text-gray-500">Arraste um card para cá ou crie uma atividade.</p>

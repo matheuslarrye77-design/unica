@@ -284,6 +284,8 @@ export function loadActivityStore(): ActivityStore {
   try {
     if (localStorage.getItem(VERSION_KEY) !== STORAGE_VERSION) {
       localStorage.setItem(VERSION_KEY, STORAGE_VERSION);
+      localStorage.removeItem(STORAGE_KEY);
+      return { activities: seedActivities, categories: DEFAULT_CATEGORIES };
     }
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { activities: seedActivities, categories: DEFAULT_CATEGORIES };
@@ -315,11 +317,22 @@ export function firstName(name: string) {
   return name.split(' ')[0] ?? name;
 }
 
+export function localDateKey(date = new Date()) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 export function formatDueDate(value: string | null) {
   if (!value) return null;
-  const date = new Date(`${value}T12:00:00`);
+  const date = new Date(`${value.slice(0, 10)}T12:00:00`);
   if (Number.isNaN(date.getTime())) return null;
   return date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export function isOverdue(activity: Pick<Activity, 'status' | 'dueDate'>) {
+  if (activity.status === 'done' || !activity.dueDate) return false;
+  return activity.dueDate.slice(0, 10) < localDateKey();
 }
 
 export function activityCountLabel(count: number) {
@@ -368,7 +381,7 @@ export function moveActivity(activities: Activity[], activeId: string, overId: s
   const moved: Activity = {
     ...active,
     status: overStatus,
-    completedOn: overStatus === 'done' ? active.completedOn ?? new Date().toISOString().slice(0, 10) : active.completedOn,
+    completedOn: overStatus === 'done' ? (active.status === 'done' ? active.completedOn : localDateKey()) : null,
   };
   if (isActivityStatus(overId)) {
     destination.push(moved);
@@ -425,7 +438,7 @@ export function updateActivity(activities: Activity[], id: string, draft: Activi
           channels: draft.channels ?? null,
           assignee: draft.assignee,
           dueDate: draft.dueDate,
-          completedOn: draft.completedOn ?? item.completedOn,
+          completedOn: draft.completedOn !== undefined ? draft.completedOn : item.completedOn,
           updatedAt: new Date().toISOString(),
         }
       : item);
@@ -443,7 +456,7 @@ export function updateActivity(activities: Activity[], id: string, draft: Activi
         channels: draft.channels ?? null,
         assignee: draft.assignee,
         dueDate: draft.dueDate,
-        completedOn: draft.completedOn ?? item.completedOn,
+        completedOn: draft.completedOn !== undefined ? draft.completedOn : item.completedOn,
         updatedAt: new Date().toISOString(),
       }
     : item);

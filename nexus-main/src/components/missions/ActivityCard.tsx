@@ -15,6 +15,8 @@ import {
   ACTIVITY_STATUSES,
   CHANNEL_LABEL,
   PRIORITY_LABEL,
+  formatDueDate,
+  isOverdue,
   missionChannels,
   STATUS_LABEL,
   type Activity,
@@ -24,7 +26,7 @@ import { cn } from '@/lib/utils';
 
 const priorityStyle: Record<Activity['priority'], { pill: string; icon: string }> = {
   high: { pill: 'bg-[#FDE7F3] text-[#DB2777]', icon: 'text-[#DB2777]' },
-  medium: { pill: 'bg-[#FDE7F3] text-[#DB2777]', icon: 'text-[#DB2777]' },
+  medium: { pill: 'bg-[#FEF3C7] text-[#B45309]', icon: 'text-[#D97706]' },
   low: { pill: 'bg-[#F3E8FF] text-[#6B33F6]', icon: 'text-[#6B33F6]' },
 };
 
@@ -64,7 +66,7 @@ function textOverflows(node: HTMLElement) {
 
 function cardDate(activity: Activity) {
   const value = activity.status === 'done' ? activity.completedOn ?? activity.dueDate : activity.dueDate;
-  return value || 'Sem prazo';
+  return formatDueDate(value) || 'Sem prazo';
 }
 
 export const ActivityCardView: FC<{
@@ -190,7 +192,7 @@ export const ActivityCardView: FC<{
             <div className="flex items-center justify-between text-sm">
               <div className="flex min-w-0 items-center gap-2 text-gray-500">
                 <CalendarDays className="h-[15px] w-[15px] shrink-0" />
-                <span className="truncate">{cardDate(activity)}</span>
+                <span className={cn('truncate', isOverdue(activity) && 'font-semibold text-[#DB2777]')}>{cardDate(activity)}</span>
               </div>
               <span className="font-semibold text-gray-700">{progress}%</span>
             </div>
