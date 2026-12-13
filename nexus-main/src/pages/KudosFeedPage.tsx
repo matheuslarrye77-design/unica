@@ -37,7 +37,6 @@ type Recognition = {
 
 const EXTRA_KEY = 'unica-recognition-list';
 const LIKE_KEY = 'unica-recognition-likes';
-const MURAL_KEY = 'unica-recognition-mural';
 const LIKE_MIGRATED_KEY = 'unica-recognition-likes-migrated';
 
 function areaFromTag(tag: string): Area {
@@ -76,14 +75,6 @@ export const KudosFeedPage: FC = () => {
   const [muralTarget, setMuralTarget] = useState<Recognition | null>(null);
   const [extra, setExtra] = useState<Recognition[]>(readExtra);
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)); }, [extra]);
-  const [posted, setPosted] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = localStorage.getItem(MURAL_KEY) ?? sessionStorage.getItem(MURAL_KEY);
-      const parsed = JSON.parse(saved ?? '{}') as Record<string, boolean>;
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch { return {}; }
-  });
-  useEffect(() => { localStorage.setItem(MURAL_KEY, JSON.stringify(posted)); }, [posted]);
   const me = actor().id;
   const [hearts, setHearts] = useState<Record<string, string[]>>(() => {
     try {
@@ -279,7 +270,6 @@ export const KudosFeedPage: FC = () => {
               <ul className="mt-5 grid gap-3">
                 {items.length === 0 ? <li className="rounded-2xl border border-gray-100 bg-white px-4 py-10 text-center text-sm text-gray-500">Nenhum reconhecimento encontrado.</li> : null}
                 {items.map((item) => {
-                  const shared = Boolean(posted[item.id]);
                   const headline = item.received ? recognitionHeadline(item.from, item.to, true) : `${item.from.split(/\s+/)[0] || item.from} reconheceu ${item.to.split(/\s+/)[0] || item.to}`;
                   return (
                   <li key={item.id} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
@@ -300,12 +290,10 @@ export const KudosFeedPage: FC = () => {
                             </button>
                             <button
                               type="button"
-                              aria-label={shared ? 'Já está no mural' : 'Postar no mural'}
-                              title={shared ? 'Já está no mural' : 'Postar no mural'}
-                              aria-pressed={shared}
-                              disabled={shared}
-                              onClick={() => { if (!shared) setMuralTarget(item); }}
-                              className={`grid h-11 w-11 place-items-center rounded-2xl bg-white shadow-[0_8px_24px_rgba(15,23,42,0.06)] ${shared ? 'text-blue-600' : 'text-gray-600 hover:text-blue-600'}`}
+                              aria-label="Postar no mural"
+                              title="Postar no mural"
+                              onClick={() => setMuralTarget(item)}
+                              className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600"
                             >
                               <Megaphone className="h-4 w-4" />
                             </button>
@@ -346,7 +334,7 @@ export const KudosFeedPage: FC = () => {
         open={composer}
         onOpenChange={setComposer}
         source="recognition-new"
-        onCreated={(created, published) => {
+        onCreated={(created) => {
           const id = `novo-${Date.now()}`;
           setExtra((current) => [{
             id,
@@ -362,7 +350,6 @@ export const KudosFeedPage: FC = () => {
             photos: created.photos,
             blocks: created.blocks,
           }, ...current]);
-          if (published) setPosted((current) => ({ ...current, [id]: true }));
           setComposer(false);
         }}
       />
@@ -384,8 +371,6 @@ export const KudosFeedPage: FC = () => {
             blocks: muralTarget.blocks,
           }}
           onPublished={() => {
-            const id = muralTarget.id;
-            setPosted((current) => ({ ...current, [id]: true }));
             setMuralTarget(null);
           }}
         />
