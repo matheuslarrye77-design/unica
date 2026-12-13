@@ -14,9 +14,9 @@ function nextBirthday(month: number, day: number, from = new Date()) {
 
 export const BirthdayRail: FC = () => {
   const saved = useAgendaEvents();
-  const savedNames = new Set(saved.filter((event) => event.type === 'aniversario').map((event) => event.personName));
+  const savedNames = new Set(saved.filter((event) => event.type === 'aniversario' && event.personName).map((event) => event.personName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()));
   const fromCalendar = calendarEvents
-    .filter((event) => event.type === 'birthday' && event.personName && !savedNames.has(event.personName))
+    .filter((event) => event.type === 'birthday' && event.personName && !savedNames.has(event.personName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()))
     .map((event) => ({
       id: celebrationPersonId(event.personName ?? ''),
       name: event.personName ?? 'Aniversariante',

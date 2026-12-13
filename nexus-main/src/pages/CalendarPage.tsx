@@ -8,7 +8,7 @@ import { Calendar, Cake, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react
 import { PageHero } from '@/components/social/LilacWash';
 import { BirthdayTicket } from '@/components/celebrations/BirthdayTicket';
 import { EventDialog } from '@/components/calendar/EventDialog';
-import { birthdayDate, deleteEvent, notifyEvents, parseAgendaDate, useAgendaEvents, type AgendaEvent } from '@/lib/events';
+import { agendaParts, birthdayAnchor, birthdayDate, deleteEvent, notifyEvents, parseAgendaDate, useAgendaEvents, type AgendaEvent } from '@/lib/events';
 import { toast } from 'sonner';
 import { actor } from '@/lib/session';
 import { usePageSearch } from '@/lib/pageSearch';
@@ -153,10 +153,11 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
       const parsed = parseAgendaDate(event.date);
       if (event.type === 'aniversario') {
         if (!event.personName) continue;
+        const parts = agendaParts(event.date);
         list.push({
           id: event.id,
           title: `Aniversário de ${event.personName}`,
-          date: parsed,
+          date: birthdayAnchor(parts.month, parts.day),
           type: 'birthday',
           personName: event.personName,
           avatar: event.avatar,
@@ -187,10 +188,11 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
         ?? teamRoster.find((item) => item.id === id)?.name
         ?? '';
       if (!name || knownNames.has(fold(name))) continue;
+      const parts = agendaParts(person.birthDate);
       list.push({
         id: `perfil-${id}`,
         title: `Aniversário de ${name}`,
-        date: parseAgendaDate(person.birthDate),
+        date: birthdayAnchor(parts.month, parts.day),
         type: 'birthday',
         personName: name,
         description: 'Data registrada no perfil.',
@@ -274,6 +276,9 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
   function shiftMonth(direction: -1 | 1) {
     setCurrentDate((current) => new Date(current.getFullYear(), current.getMonth() + direction, 1));
     setSelectedDay(null);
+    setPinnedDay(null);
+    setHoverDay(null);
+    setOpenDetail(null);
     setActive(null);
   }
 

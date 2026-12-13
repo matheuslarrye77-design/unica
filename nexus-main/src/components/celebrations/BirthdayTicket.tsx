@@ -20,7 +20,7 @@ import {
 } from '@/lib/birthdayCard';
 import { celebrationPersonId } from '@/lib/celebrations';
 import { fitPhoto, removePhotoBackground } from '@/lib/cutout';
-import { birthdayDate, parseAgendaDate, useAgendaEvents } from '@/lib/events';
+import { agendaParts, birthdayAnchor, birthdayDate, useAgendaEvents } from '@/lib/events';
 import { directoryPeople, useInstitution } from '@/lib/institution';
 import { DEMO_PROFILES, useDemoProfile } from '@/lib/session';
 import { listStickers, saveSticker } from '@/lib/stickers';
@@ -513,17 +513,19 @@ export const BirthdayTicket: FC = () => {
     for (const event of saved) {
       if (event.type !== 'aniversario' || !event.personName) continue;
       const id = event.personId || celebrationPersonId(event.personName);
-      const date = parseAgendaDate(event.date);
+      const parts = agendaParts(event.date);
+      const anchor = birthdayAnchor(parts.month, parts.day);
       const current = map.get(id);
-      map.set(id, { id, name: event.personName, avatar: event.avatar || current?.avatar || '', day: date.getDate(), month: date.getMonth() });
+      map.set(id, { id, name: event.personName, avatar: event.avatar || current?.avatar || '', day: anchor.getDate(), month: anchor.getMonth() });
     }
     for (const [id, person] of Object.entries(institution.people)) {
       if (!person.birthDate || map.has(id)) continue;
       const member = teamRoster.find((item) => item.id === id);
       const name = member?.name ?? directoryPeople.find((item) => item.id === id)?.name ?? '';
       if (!name || map.has(celebrationPersonId(name))) continue;
-      const date = parseAgendaDate(person.birthDate);
-      map.set(id, { id, name, avatar: member?.avatar ?? '', day: date.getDate(), month: date.getMonth() });
+      const parts = agendaParts(person.birthDate);
+      const anchor = birthdayAnchor(parts.month, parts.day);
+      map.set(id, { id, name, avatar: member?.avatar ?? '', day: anchor.getDate(), month: anchor.getMonth() });
     }
     return [...map.values()].sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name, 'pt-BR'));
   }, [saved, institution.people]);
@@ -593,7 +595,8 @@ export const BirthdayTicket: FC = () => {
   }
 
   useEffect(() => {
-    if (params.get('tipo') !== 'aniversarios' || params.get('pessoa') || people.length === 0) return;
+    const asked = params.get('pessoa');
+    if (params.get('tipo') !== 'aniversarios' || people.length === 0 || (asked && people.some((item) => item.id === asked))) return;
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const nextPerson = [...people].sort((a, b) => {

@@ -65,6 +65,17 @@ export function parseAgendaDate(value: string) {
   return new Date(year, (month || 1) - 1, day || 1);
 }
 
+export function agendaParts(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match) return { year: 1970, month: 0, day: 1 };
+  return { year: Number(match[1]), month: Math.min(11, Math.max(0, Number(match[2]) - 1)), day: Math.min(31, Math.max(1, Number(match[3]))) };
+}
+
+export function birthdayAnchor(month: number, day: number) {
+  const last = new Date(2000, month + 1, 0).getDate();
+  return new Date(2000, month, Math.min(day, last));
+}
+
 export function birthdayDate(year: number, month: number, day: number) {
   const last = new Date(year, month + 1, 0).getDate();
   return new Date(year, month, Math.min(day, last));
