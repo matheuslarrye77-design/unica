@@ -939,7 +939,11 @@ export function extraApi(): Connect.NextHandleFunction {
 
   function cleanFlags(row: Record<string, unknown>) {
     const closes = clip(row.pollClosesAt, 40).trim();
-    const close = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(closes) ? closes.slice(0, 16) : '';
+    const zoned = /[zZ]|[+-]\d{2}:\d{2}$/.test(closes);
+    const parsed = Date.parse(closes);
+    const close = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(closes)
+      ? (zoned && Number.isFinite(parsed) ? new Date(parsed).toISOString() : closes.slice(0, 16))
+      : '';
     return {
       ...(row.pollMultiple === true ? { pollMultiple: true as const } : {}),
       ...(row.pollShowVoters === true ? { pollShowVoters: true as const } : {}),
@@ -1075,17 +1079,30 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
+  function mergeReactions(incoming: Record<string, string[]>, stored: Record<string, string[]> | undefined, userName: string) {
+    const out: Record<string, string[]> = {};
+    const keys = new Set([...Object.keys(stored || {}), ...Object.keys(incoming || {})]);
+    for (const emoji of keys) {
+      const others = ((stored && stored[emoji]) || []).filter((name) => name !== userName);
+      const mine = (incoming[emoji] || []).includes(userName) ? [userName] : [];
+      const names = [...others, ...mine];
+      if (names.length) out[emoji] = names;
+    }
+    return out;
+  }
+
   function mergeReplyList(incoming: ChatReply[], stored: ChatReply[], user: Account, removed: Set<string>): ChatReply[] {
     const previous = new Map(stored.map((item) => [item.id, item]));
     const seen = new Set<string>();
     const merged: ChatReply[] = incoming.map((item): ChatReply => {
       seen.add(item.id);
       const old = previous.get(item.id);
-      if (!old) return { ...item, authorId: user.id, a: user.name };
-      if (old.authorId !== user.id) return { ...old, rx: item.rx, kids: mergeReplyList(item.kids, old.kids, user, removed) };
+      const rx = mergeReactions(item.rx, old?.rx, user.name);
+      if (!old) return { ...item, authorId: user.id, a: user.name, rx };
+      if (old.authorId !== user.id) return { ...old, rx, kids: mergeReplyList(item.kids, old.kids, user, removed) };
       const poll = mergePoll(item.poll, old.poll, user.name, true);
       return attachPoll(
-        { ...item, authorId: old.authorId, a: old.a, kids: mergeReplyList(item.kids, old.kids, user, removed) },
+        { ...item, authorId: old.authorId, a: old.a, rx, kids: mergeReplyList(item.kids, old.kids, user, removed) },
         { poll, pollMultiple: item.pollMultiple, pollShowVoters: item.pollShowVoters, pollClosesAt: item.pollClosesAt },
       );
     });
@@ -2292,14 +2309,15 @@ export function extraApi(): Connect.NextHandleFunction {
         const merged = incoming.map((item) => {
           seen.add(item.id);
           const old = previous.get(item.id);
-          if (!old) return { ...item, authorId: user.id, a: user.name };
+          if (!old) return { ...item, authorId: user.id, a: user.name, rx: mergeReactions(item.rx, undefined, user.name) };
           const owner = old.authorId === user.id;
           const closed = !owner && pollIsClosed(old.pollClosesAt);
           const poll = closed ? old.poll : mergePoll(item.poll, old.poll, user.name, owner);
           const flags = owner ? item : old;
+          const rx = mergeReactions(item.rx, old.rx, user.name);
           const next = owner
-            ? { ...item, authorId: old.authorId, a: old.a, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) }
-            : { ...old, rx: item.rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) };
+            ? { ...item, authorId: old.authorId, a: old.a, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) }
+            : { ...old, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) };
           return attachPoll(next, { poll, pollMultiple: flags.pollMultiple, pollShowVoters: flags.pollShowVoters, pollClosesAt: flags.pollClosesAt });
         });
         for (const item of current.messages) {
