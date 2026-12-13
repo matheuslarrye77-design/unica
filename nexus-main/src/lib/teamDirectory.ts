@@ -1,4 +1,4 @@
-import { TEAM_FUNCOES, teamRoster, type TeamFuncao, type TeamMember } from '../data/team';
+import { TEAM_FUNCOES, teamRoster, type TeamFuncao, type TeamMember } from '../data/team.js';
 
 export type RosterPerson = {
   id?: string;

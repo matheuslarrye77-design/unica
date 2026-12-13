@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils';
 
 const priorityStyle: Record<Activity['priority'], { pill: string; icon: string }> = {
   high: { pill: 'bg-[#FDE7F3] text-[#DB2777]', icon: 'text-[#DB2777]' },
-  medium: { pill: 'bg-[#FEF3C7] text-[#B45309]', icon: 'text-[#D97706]' },
+  medium: { pill: 'bg-[#FDE7F3] text-[#DB2777]', icon: 'text-[#DB2777]' },
   low: { pill: 'bg-[#F3E8FF] text-[#6B33F6]', icon: 'text-[#6B33F6]' },
 };
 
