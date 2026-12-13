@@ -253,6 +253,7 @@ export const FeedbacksPage: FC = () => {
                   <div className="min-w-0 flex-1">
                     <h3 className="text-[15px] font-semibold break-words text-[#1f1b2e]">{item.title || item.message}</h3>
                     <p className="mt-1 text-[13px] leading-[1.45] break-words whitespace-pre-wrap text-[#5f5a78]">{item.message}</p>
+                    {item.images?.length ? <div className="mt-2 grid gap-2">{item.images.filter((file) => file.kind === 'image').map((file) => <img key={file.url} src={file.url} alt={file.name || 'Imagem'} className="block h-auto w-full rounded-xl" />)}</div> : null}
                     <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2">
                       <span className="text-[12.5px] text-[#8a85a0]"><b className="mr-2 font-semibold text-[#4a4560]">{name}</b>{whenLabel(item.createdAt)}</span>
                       <span className="rounded-full bg-[#f6f5fa] px-2.5 py-1 text-[12px] font-semibold text-[#4a4560]">{TYPE_LABEL[item.type] || 'Feedback'}</span>
@@ -370,8 +371,9 @@ function ReplyBlocks({ blocks }: { blocks: SuggestionBlock[] }) {
     }
     flush();
     if (block.type === 'text') {
+      const previous = blocks[index - 1];
       const next = blocks[index + 1];
-      const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+      const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'), Boolean(previous && previous.type !== 'text'));
       if (!shown.trim()) {
         const blanks = shown.match(/\n/g)?.length ?? 0;
         if (blanks) rows.push(<div key={`quebra-${index}`} style={{ height: blanks * 22 }} />);

@@ -1,4 +1,4 @@
-import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
+import { AudioLines, FileText, ImagePlay, ImagePlus, Mic, Plus, Send, Smile, Sticker, Video, X } from 'lucide-react';
 import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { WaveAudio } from './WaveAudio';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './CommentThread';
@@ -107,6 +107,7 @@ export const Comments: FC<{
   const [blocks, setBlocks] = useState<Piece[]>(blocksRef.current);
   const [recording, setRecording] = useState(false);
   const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
   const [reply, setReply] = useState<{ id: string; name: string } | null>(null);
   const [reveal, setReveal] = useState<{ id: string; tick: number } | null>(null);
 
@@ -393,7 +394,7 @@ export const Comments: FC<{
   function bindField(id: string, node: HTMLTextAreaElement | null, beforeMedia = false) {
     fields.current[id] = node;
     if (!node) return;
-    fitComposerField(node, beforeMedia, 112);
+    fitComposerField(node, beforeMedia, 4000);
   }
 
   function textField(piece: Piece & { type: 'text' }, index: number, alone: boolean, beforeMedia = false) {
@@ -408,7 +409,7 @@ export const Comments: FC<{
         rows={1}
         onChange={(event) => {
           write(piece.id, event.target.value);
-          fitComposerField(event.target, beforeMedia, 112);
+          fitComposerField(event.target, beforeMedia, 4000);
           mark(event.target);
         }}
         onSelect={(event) => mark(event.currentTarget)}
@@ -417,8 +418,8 @@ export const Comments: FC<{
         onKeyDown={(event) => onKey(event, index)}
         placeholder={empty && !blocks.some((item) => item.type !== 'text') && index === blocks.findIndex((item) => item.type === 'text') ? 'Escreva um comentário…' : ''}
         className={alone
-          ? 'max-h-28 min-h-[38px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'
-          : 'max-h-28 min-h-[32px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'}
+          ? 'min-h-[38px] min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'
+          : 'min-h-[32px] w-full resize-none overflow-hidden border-0 bg-transparent px-1 py-1 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'}
       />
     );
   }
@@ -478,7 +479,7 @@ export const Comments: FC<{
           onKeyUp={(event) => mark(event.currentTarget)}
           onPaste={onPaste}
           onKeyDown={(event) => onKey(event, index)}
-          className="absolute inset-0 h-full w-full resize-none border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
+          className="absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
         />
       </div>
     );
@@ -522,12 +523,29 @@ export const Comments: FC<{
     return nodes;
   }
 
+  function pickFiles(accept: string) {
+    const input = document.getElementById(`${inputId}-arquivo`);
+    if (!(input instanceof HTMLInputElement)) return;
+    input.accept = accept;
+    input.click();
+  }
+
+  const fileChoice = 'flex h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]';
+
   const tools = (
-    <div className="flex shrink-0 items-center gap-0.5">
-      <button type="button" data-comment-tool aria-label="Anexar arquivo" onMouseDown={() => { const id = place.current.id; const field = fields.current[id]; if (field) mark(field); }} onClick={() => document.getElementById(`${inputId}-arquivo`)?.click()} className={commentTool(false)}><Paperclip className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-      <button type="button" data-comment-tool aria-label="Emoji" aria-expanded={panel === 'emoji'} onClick={() => setPanel((current) => current === 'emoji' ? null : 'emoji')} className={commentTool(panel === 'emoji')}><Smile className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-      <button type="button" data-comment-tool aria-label="Figurinha" aria-expanded={panel === 'sticker'} onClick={() => setPanel((current) => current === 'sticker' ? null : 'sticker')} className={commentTool(panel === 'sticker')}><Sticker className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-      <button type="button" data-comment-tool aria-label="GIF ou imagem" aria-expanded={panel === 'gif'} onClick={() => setPanel((current) => current === 'gif' ? null : 'gif')} className={commentTool(panel === 'gif')}><ImagePlay className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+    <div className="relative flex shrink-0 items-center gap-0.5">
+      <button type="button" data-comment-tool aria-label="Adicionar conteúdo" aria-expanded={addOpen} onMouseDown={() => { const id = place.current.id; const field = fields.current[id]; if (field) mark(field); }} onClick={() => { setAddOpen((open) => !open); setPanel(null); }} className={commentTool(addOpen)}><Plus className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      {addOpen ? (
+        <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-12 left-0 z-30 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('emoji'); }}><Smile className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Emojis</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('sticker'); }}><Sticker className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Figurinhas</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('gif'); }}><ImagePlay className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />GIFs</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); pickFiles('image/jpeg,image/png,image/webp,image/gif'); }}><ImagePlus className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Foto</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); pickFiles('video/*'); }}><Video className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Vídeo</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); pickFiles('audio/*'); }}><AudioLines className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Áudio</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); pickFiles('.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt'); }}><FileText className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Documento</button>
+        </div>
+      ) : null}
     </div>
   );
 
@@ -548,7 +566,7 @@ export const Comments: FC<{
       <form data-comment-chat onSubmit={submit} className="mt-2">
         {reply ? <ReplyChip name={reply.name} onCancel={cancelReply} /> : null}
         <label className="sr-only" htmlFor={inputId}>Comentário</label>
-        <input type="file" multiple className="hidden" id={`${inputId}-arquivo`} accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.slice(0, 8).forEach((file) => onFile?.(file)); }} />
+        <input type="file" multiple className="hidden" id={`${inputId}-arquivo`} accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => onFile?.(file)); }} />
         {recording ? (
           <div className="flex flex-col gap-2">
             <RecordingBar onDiscard={discardRecording} onStop={() => void toggleRecord()} />

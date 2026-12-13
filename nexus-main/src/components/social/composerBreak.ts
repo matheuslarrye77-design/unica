@@ -9,8 +9,11 @@ export function breakHeight(text: string, last: boolean) {
   return blanks * 22 + (last ? 22 : 14);
 }
 
-export function shownBesideMedia(text: string, beforeMedia: boolean) {
-  return beforeMedia ? text.replace(/\n$/, '') : text;
+export function shownBesideMedia(text: string, beforeMedia: boolean, afterMedia = false) {
+  let next = text;
+  if (afterMedia) next = next.replace(/^\n/, '');
+  if (beforeMedia) next = next.replace(/\n$/, '');
+  return next;
 }
 
 export function fitComposerField(node: HTMLTextAreaElement, beforeMedia: boolean, max = 160) {
@@ -26,14 +29,11 @@ export function fitComposerField(node: HTMLTextAreaElement, beforeMedia: boolean
   node.style.height = `${height}px`;
 }
 
-/** Enter beside a file lands on the next line. An empty visible row is already that line. */
+/** The text block already sits on its own line beside the file. */
 export function enterBeside(current: string, visible: boolean, side: 'before' | 'after') {
   if (visible && current === '') return { text: '', offset: 0 };
-  if (side === 'before') {
-    const text = `${current}\n`;
-    return { text, offset: text.length };
-  }
-  return { text: `\n${current}`, offset: 1 };
+  if (side === 'before') return { text: current, offset: current.length };
+  return { text: current, offset: 0 };
 }
 
 export function textRowVisible(text: string, index: number, lastIndex: number) {

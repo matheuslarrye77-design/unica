@@ -1,8 +1,9 @@
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { submitFeedback, type FeedbackItem } from '@/lib/institution';
-import { MessageSquare } from 'lucide-react';
-import { useState, type FC } from 'react';
+import { uploadMedia } from '@/lib/feed';
+import { submitFeedback, type FeedbackItem, type SuggestionAttachment } from '@/lib/institution';
+import { ImagePlus, MessageSquare, X } from 'lucide-react';
+import { useRef, useState, type FC } from 'react';
 import { toast } from 'sonner';
 
 const MESSAGE_LIMIT = 10000;
@@ -25,8 +26,11 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [anonymous, setAnonymous] = useState(false);
+  const [images, setImages] = useState<SuggestionAttachment[]>([]);
+  const [progress, setProgress] = useState<number | null>(null);
   const [preview, setPreview] = useState(false);
   const [sending, setSending] = useState(false);
+  const imageRef = useRef<HTMLInputElement>(null);
   const ready = Boolean(title.trim() && message.trim());
 
   function close(next: boolean) {
@@ -40,10 +44,11 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
   async function send() {
     setSending(true);
     try {
-      await submitFeedback({ destination, type, title: title.trim(), message: message.trim(), anonymous });
+      await submitFeedback({ destination, type, title: title.trim(), message: message.trim(), anonymous, images });
       toast.success('Sugestão enviada.');
       setTitle('');
       setMessage('');
+      setImages([]);
       setAnonymous(false);
       setDestination('lideranca');
       setType('feedback');
@@ -53,6 +58,25 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
       toast.error('Não foi possível enviar a sugestão.');
     } finally {
       setSending(false);
+    }
+  }
+
+  async function addImages(list: File[]) {
+    const photos = list.filter((file) => file.type.startsWith('image/') && file.type !== 'image/svg+xml');
+    if (!photos.length) {
+      toast.error('Anexe somente imagens.');
+      return;
+    }
+    for (const file of photos) {
+      try {
+        setProgress(0);
+        const uploaded = await uploadMedia(file, setProgress);
+        if (uploaded.url) setImages((current) => [...current, { kind: 'image', url: uploaded.url, name: uploaded.name || file.name }]);
+      } catch {
+        toast.error('Não foi possível enviar a imagem.');
+      } finally {
+        setProgress(null);
+      }
     }
   }
 
@@ -80,6 +104,7 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
               </div>
               <h3 className="mb-1.5 text-base font-semibold break-words text-[#1f1b2e]">{title.trim()}</h3>
               <p className="text-[13.5px] leading-normal break-words whitespace-pre-wrap text-[#4a4560]">{message.trim()}</p>
+              {images.length ? <div className="mt-3 grid gap-2">{images.map((item) => <img key={item.url} src={item.url} alt={item.name || 'Imagem'} className="block h-auto w-full rounded-xl" />)}</div> : null}
               <small className="mt-3 block text-xs text-[#8a85a0]">{anonymous ? 'Será enviado anonimamente' : 'Será enviado com o seu nome'}</small>
             </div>
           ) : (
@@ -112,7 +137,23 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
               </div>
               <div>
                 <label htmlFor="feedback-mensagem" className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Mensagem</label>
-                <textarea id="feedback-mensagem" value={message} maxLength={MESSAGE_LIMIT} onChange={(event) => setMessage(event.target.value.slice(0, MESSAGE_LIMIT))} placeholder="Escreva sua mensagem" className={`grow-note short overflow-y-auto py-[11px] leading-normal ${field}`} />
+                <textarea id="feedback-mensagem" value={message} maxLength={MESSAGE_LIMIT} rows={3} onChange={(event) => { setMessage(event.target.value.slice(0, MESSAGE_LIMIT)); const node = event.target; node.style.height = 'auto'; node.style.height = `${node.scrollHeight}px`; }} placeholder="Escreva sua mensagem" className={`min-h-[88px] resize-none overflow-hidden py-[11px] leading-normal ${field}`} />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {images.map((item) => (
+                    <span key={item.url} className="relative">
+                      <img src={item.url} alt={item.name || 'Imagem'} className="h-16 w-16 rounded-xl object-cover" />
+                      <button type="button" aria-label="Remover imagem" onClick={() => setImages((current) => current.filter((image) => image.url !== item.url))} className="absolute -top-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e] shadow"><X className="h-3 w-3" /></button>
+                    </span>
+                  ))}
+                </div>
+                <input ref={imageRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files); }} />
+                <button type="button" onClick={() => imageRef.current?.click()} className="mt-2 inline-flex items-center gap-2 text-[13px] font-semibold text-[#6644e0]"><ImagePlus className="h-4 w-4" />Anexar imagem</button>
+                {progress !== null ? (
+                  <div className="mt-2">
+                    <p className="mb-1 text-xs text-[#8a85a0]">{progress <= 0 ? 'Preparando...' : `Enviando ${Math.round(progress * 100)}%`}</p>
+                    <div className="h-1 overflow-hidden rounded-full bg-[#ece6ff]"><div className="h-full bg-[#6644e0]" style={{ width: `${Math.round(progress * 100)}%` }} /></div>
+                  </div>
+                ) : null}
                 <p className="mt-1 text-right text-[11.5px] text-[#8a85a0]">{message.length}/{MESSAGE_LIMIT}</p>
               </div>
               <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[#4a4560] select-none">

@@ -52,8 +52,9 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
       <div className="mt-3">
         {sequence.map((block, index) => {
           if (block.type === 'text') {
+            const previous = sequence[index - 1];
             const next = sequence[index + 1];
-            const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+            const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'), Boolean(previous && previous.type !== 'text'));
             if (!shown.trim()) {
               const blanks = shown.match(/\n/g)?.length ?? 0;
               if (!block.text.includes('\n')) return null;

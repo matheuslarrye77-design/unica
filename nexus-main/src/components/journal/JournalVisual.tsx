@@ -89,10 +89,11 @@ export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; clas
           if (!breaks) return null;
           return <div key={piece.id} style={{ height: breaks * 22 }} />;
         }
+        const previous = pieces[index - 1];
         const next = pieces[index + 1];
-        const shown = shownBesideMedia(piece.text, Boolean(next && next.kind !== 'text'));
+        const shown = shownBesideMedia(piece.text, Boolean(next && next.kind !== 'text'), Boolean(previous && previous.kind !== 'text'));
         if (!shown) return null;
-        return <p key={piece.id} className="whitespace-pre-wrap">{shown}</p>;
+        return <p key={piece.id} className="max-w-[70ch] whitespace-pre-wrap">{shown}</p>;
       })}
     </div>
   );

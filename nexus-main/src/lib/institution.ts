@@ -43,6 +43,7 @@ export type FeedbackItem = {
   type: 'feedback' | 'sugestao';
   title: string;
   message: string;
+  images?: SuggestionAttachment[];
   anonymous: boolean;
   authorName: string | null;
   createdAt: string;
@@ -184,7 +185,7 @@ export async function assertPermission(action: 'recognition' | 'documents') {
   await request(`/api/permissions/${action}`, { method: 'POST' });
 }
 
-export async function submitFeedback(input: { destination: FeedbackItem['destination']; type: FeedbackItem['type']; title: string; message: string; anonymous: boolean }) {
+export async function submitFeedback(input: { destination: FeedbackItem['destination']; type: FeedbackItem['type']; title: string; message: string; anonymous: boolean; images?: SuggestionAttachment[] }) {
   return request<{ feedback: FeedbackItem }>('/api/feedback', { method: 'POST', body: JSON.stringify(input) });
 }
 

@@ -37,8 +37,9 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
   };
   blocks.forEach((block, index) => {
     if (block.type === 'text') {
+      const previous = blocks[index - 1];
       const next = blocks[index + 1];
-      const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+      const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'), Boolean(previous && previous.type !== 'text'));
       if (!shown.trim()) {
         const breaks = shown.match(/\n/g)?.length ?? 0;
         flush();
@@ -46,7 +47,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
         return;
       }
       flush();
-      pieces.push(<ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={shown} className="ml-[62px] text-[14.5px] leading-relaxed text-[#3a3552] max-[520px]:ml-0" />);
+      pieces.push(<ReadMore key={`${domId}-texto-${index}`} id={`${domId}-texto-${index}`} text={shown} className="text-[14.5px] leading-relaxed text-[#3a3552]" />);
       return;
     }
     if (block.type === 'image' && (block.display === 'sticker' || block.display === 'gif')) {

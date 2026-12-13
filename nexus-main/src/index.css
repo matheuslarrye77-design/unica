@@ -486,11 +486,13 @@ textarea.journal-share {
   transition: height .32s cubic-bezier(.3, 1, .4, 1), min-height .32s cubic-bezier(.3, 1, .4, 1);
 }
 .journal-title { height: 62px; min-height: 62px; }
-.journal-desc { height: 88px; min-height: 88px; }
+.journal-desc { height: auto; min-height: 88px; overflow: hidden; }
 .journal-title.open,
 .journal-title.open:focus { height: 140px; min-height: 140px; }
 .journal-desc.open,
-.journal-desc.open:focus { height: 200px; min-height: 200px; }
+.journal-desc.open:focus { height: auto; min-height: 200px; overflow: hidden; }
+.journal-desc video,
+.journal-desc audio { display: block; width: 100%; min-height: 180px; }
 .journal-sheet {
   overflow-x: hidden;
   overflow-y: auto;
@@ -1004,6 +1006,10 @@ html button[class*="bg-[#4600F3]"]:disabled {
 }
 html .peer:checked ~ [class*="peer-checked:bg-[#7c5cf5]"] {
   background-color: var(--unica-brand);
+}
+
+html .love-mark {
+  background-color: #7c3aed;
 }
 
 .sticker-cut {

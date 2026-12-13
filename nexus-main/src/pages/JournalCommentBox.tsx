@@ -8,7 +8,7 @@ import { RecordingBar } from '@/components/social/RecordingBar';
 import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, textRowVisible } from '@/components/social/composerBreak';
 import { classifyFile, uploadMedia } from '@/lib/feed';
 import { generateId } from '@/lib/utils';
-import { FileText, ImagePlay, Mic, Paperclip, Send, Smile, Sticker, X } from 'lucide-react';
+import { AudioLines, FileText, ImagePlay, ImagePlus, Mic, Plus, Send, Smile, Sticker, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FC, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -52,6 +52,7 @@ export const JournalCommentBox: FC<{
   const [audioQueue, setAudioQueue] = useState<File[]>([]);
   const audioFile = audioQueue[0] ?? null;
   const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const sending = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -301,13 +302,30 @@ export const JournalCommentBox: FC<{
     resetDraft();
   }
 
+  function pickFiles(accept: string) {
+    const input = fileRef.current;
+    if (!input) return;
+    input.accept = accept;
+    input.click();
+  }
+
+  const fileChoice = 'flex h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]';
+
   const tools = (
-    <>
-      <button type="button" aria-label="Anexar arquivo" onClick={() => fileRef.current?.click()} className={commentTool(false)}><Paperclip className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-      <button type="button" aria-label="Emoji" aria-expanded={panel === 'emoji'} onClick={() => setPanel((current) => current === 'emoji' ? null : 'emoji')} className={commentTool(panel === 'emoji')}><Smile className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-      <button type="button" aria-label="Figurinha" aria-expanded={panel === 'sticker'} onClick={() => setPanel((current) => current === 'sticker' ? null : 'sticker')} className={commentTool(panel === 'sticker')}><Sticker className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-      <button type="button" aria-label="GIF ou imagem" aria-expanded={panel === 'gif'} onClick={() => setPanel((current) => current === 'gif' ? null : 'gif')} className={commentTool(panel === 'gif')}><ImagePlay className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-    </>
+    <div className="relative flex shrink-0 items-center">
+      <button type="button" aria-label="Adicionar conteúdo" aria-expanded={addOpen} onClick={() => { setAddOpen((open) => !open); setPanel(null); }} className={commentTool(addOpen)}><Plus className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      {addOpen ? (
+        <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-12 left-0 z-30 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('emoji'); }}><Smile className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Emojis</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('sticker'); }}><Sticker className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Figurinhas</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('gif'); }}><ImagePlay className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />GIFs</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); pickFiles('image/jpeg,image/png,image/webp,image/gif'); }}><ImagePlus className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Foto</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); pickFiles('video/*'); }}><Video className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Vídeo</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); pickFiles('audio/*'); }}><AudioLines className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Áudio</button>
+          <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); pickFiles('.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt'); }}><FileText className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Documento</button>
+        </div>
+      ) : null}
+    </div>
   );
 
   function field(piece: Extract<Piece, { type: 'text' }>, roomy: boolean, beforeMedia = false) {
@@ -332,7 +350,6 @@ export const JournalCommentBox: FC<{
           const start = node.selectionStart ?? node.value.length;
           const end = node.selectionEnd ?? start;
           const next = `${node.value.slice(0, start)}\n${node.value.slice(end)}`;
-          if (!onlyNewlines(next)) return;
           event.preventDefault();
           updateText(piece.id, next);
           caret.current = { id: piece.id, start: start + 1, end: start + 1 };

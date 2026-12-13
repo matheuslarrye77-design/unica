@@ -12,7 +12,7 @@ function LikeMark({ selected = false }: { selected?: boolean }) {
 
 function LoveMark() {
   return (
-    <span className="grid h-8 w-8 place-items-center rounded-full bg-[#4600F3] text-white ring-2 ring-white">
+    <span className="love-mark grid h-8 w-8 place-items-center rounded-full text-white ring-2 ring-white">
       <Heart className="h-4 w-4" fill="currentColor" />
     </span>
   );
@@ -21,7 +21,7 @@ function LoveMark() {
 function MiniReaction({ kind }: { kind: 'like' | 'love' }) {
   const Icon = kind === 'love' ? Heart : ThumbsUp;
   return (
-    <span className={`grid h-[18px] w-[18px] place-items-center rounded-full text-white ring-2 ring-card ${kind === 'love' ? 'bg-[#4600F3]' : 'bg-[#1877F2]'}`}>
+    <span className={`grid h-[18px] w-[18px] place-items-center rounded-full text-white ring-2 ring-card ${kind === 'love' ? 'love-mark' : 'bg-[#1877F2]'}`}>
       <Icon className="h-2.5 w-2.5" fill="currentColor" />
     </span>
   );

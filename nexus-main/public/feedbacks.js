@@ -528,10 +528,14 @@ function flowHTML(item, path){
   const blocks=blocksOf(item);
   let html='', row=[];
   const flush=()=>{if(!row.length)return; html+=`<div class="srow">${row.map(piece=>`<span class="stile"><img src="${esc(piece.url)}" alt="${piece.display==='gif'?'GIF':'Figurinha'}"></span>`).join('')}</div>`; row=[]};
-  blocks.forEach(block=>{
+  blocks.forEach((block, index)=>{
     if(block.type==='text'){
-      if(!String(block.text||'').trim()){const breaks=(String(block.text||'').match(/\n/g)||[]).length; flush(); if(breaks) html+=`<div class="flowgap" style="height:${breaks*22}px"></div>`; return}
-      flush(); html+=`<p class="tx">${FMT(block.text)}</p>`; return;
+      const previous=blocks[index-1], next=blocks[index+1];
+      let text=String(block.text||'');
+      if(previous&&previous.type!=='text') text=text.replace(/^\n/, '');
+      if(next&&next.type!=='text') text=text.replace(/\n$/, '');
+      if(!text.trim()){const breaks=(text.match(/\n/g)||[]).length; flush(); if(breaks) html+=`<div class="flowgap" style="height:${breaks*22}px"></div>`; return}
+      flush(); html+=`<p class="tx">${FMT(text)}</p>`; return;
     }
     if(block.type==='image'&&(block.display==='sticker'||block.display==='gif')){row.push(block); return}
     if(block.type==='emoji'){flush(); html+=`<div class="stk">${emojiImg(block.emoji)}</div>`; return}

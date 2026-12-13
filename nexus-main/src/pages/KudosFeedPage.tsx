@@ -303,8 +303,9 @@ export const KudosFeedPage: FC = () => {
                         </div>
                         {item.blocks?.some((block) => block.type !== 'text' && block.type !== 'poll') ? item.blocks.map((block, index) => {
                           if (block.type === 'text') {
+                            const previous = item.blocks?.[index - 1];
                             const next = item.blocks?.[index + 1];
-                            const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+                            const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'), Boolean(previous && previous.type !== 'text'));
                             if (!shown.trim()) {
                               const blanks = shown.match(/\n/g)?.length ?? 0;
                               return blanks ? <div key={`quebra-${index}`} style={{ height: blanks * 22 }} /> : null;

@@ -75,6 +75,7 @@ type Feedback = {
   createdAt: string;
   status: 'novo' | 'analise' | 'resolvido' | 'respondido';
   replies?: FeedbackReply[];
+  images?: FeedbackAttachment[];
 };
 
 type Store = {
@@ -192,6 +193,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       type: item.type,
       title: item.title ?? '',
       message: item.message,
+      images: cleanAttachments(item.images).filter((file) => file.kind === 'image'),
       anonymous: item.anonymous,
       authorName: item.anonymous ? null : item.authorName,
       createdAt: item.createdAt,
@@ -413,6 +415,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         const { user } = feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<Feedback>;
+        const images = cleanAttachments(body.images).filter((file) => file.kind === 'image');
         const message = String(body.message ?? '').trim();
         const title = String(body.title ?? '').trim();
         if (!title || title.length > 140) return send(res, 400, { error: 'title' });
@@ -433,6 +436,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
           createdAt: new Date().toISOString(),
           status: 'novo',
           replies: [],
+          images,
         };
         store.feedback.unshift(item);
         save(store);

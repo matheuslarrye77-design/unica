@@ -78,6 +78,7 @@ export async function listStickers() {
     const body = await readJson(response);
     if (!response.ok) throw new Error(body.error || 'unavailable');
     const remote = Array.isArray(body.stickers) ? body.stickers : [];
+    if (remote.length === 0 && local.length > 0) return local;
     const merged = orderedStickers([...remote, ...local.filter((item) => !remote.some((entry) => entry.url === item.url))]);
     writeShelf(merged);
     return merged;

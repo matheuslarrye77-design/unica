@@ -13,13 +13,13 @@ import { personAvatar, RecognitionArtCard } from '@/components/social/Recognitio
 import type { RecognitionDraft } from '@/components/social/RecognitionComposer';
 import type { Attachment, PollOption, PostBlock, SocialPost } from '@/components/social/types';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { articleSummary, categoryLabel, type JournalArticle } from '@/data/journal';
+import { articleSummary, categoryLabel, resolveJournalAsset, type JournalArticle } from '@/data/journal';
 import { foldTeam } from '@/lib/teamDirectory';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { classifyFile, createFeedPost, uploadMedia } from '@/lib/feed';
 import { recognitionLine } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
-import { ChevronDown, Eye, FileText, ImagePlay, ListChecks, Loader2, Mic, Paperclip, Send, Smile, Sparkles, Sticker, X } from 'lucide-react';
+import { AudioLines, ChevronDown, Eye, FileText, ImagePlay, ImagePlus, ListChecks, Loader2, Mic, Plus, Send, Smile, Sparkles, Sticker, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -209,20 +209,21 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   }
 
   function placeFlow(piece: FlowPiece) {
+    let keep = piece.id;
     setFlow((current) => {
-      if (current.filter((item) => item.type !== 'text').length >= 10) return current;
       const place = flowHost(current);
       const row = current[place.index];
       if (!row || row.type !== 'text') return [...current, piece, { id: `texto-${Date.now()}`, type: 'text', text: '' }];
       const before = row.text.slice(0, place.start);
       const after = row.text.slice(place.end);
       const next = { id: `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`, type: 'text' as const, text: after };
-      flowCaret.current = { id: next.id, start: 0, end: 0 };
+      flowCaret.current = { id: before.trim() ? row.id : next.id, start: before.trim() ? before.length : 0, end: before.trim() ? before.length : 0 };
+      if (before.trim()) keep = row.id;
       const copy = [...current];
       copy.splice(place.index, 1, { ...row, text: before }, piece, next);
       return copy;
     });
-    if (piece.type !== 'text') revealPiece(piece.id);
+    if (piece.type !== 'text') revealPiece(keep);
   }
 
   function removeFlow(id: string) {
@@ -268,10 +269,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   }
 
   function addPiece(setter: (value: Piece[] | ((current: Piece[]) => Piece[])) => void, url: string, display?: 'sticker' | 'gif') {
-    if (flow.filter((piece) => piece.type !== 'text').length >= 10) {
-      toast.error('É possível enviar até 10 arquivos.');
-      return;
-    }
     void setter;
     placeFlow({ id: `${display ?? 'foto'}-${Date.now()}-${Math.random().toString(16).slice(2)}`, type: display === 'gif' ? 'gif' : display === 'sticker' ? 'sticker' : 'image', url });
   }
@@ -285,10 +282,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     try {
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
-      if (flow.filter((piece) => piece.type !== 'text').length >= 10) {
-        toast.error('É possível enviar até 10 arquivos.');
-        return;
-      }
       placeFlow({ id: `${type}-${Date.now()}-${Math.random().toString(16).slice(2)}`, type, url: uploaded.url, name: type === 'audio' ? 'Áudio' : (uploaded.name || file.name), start: clip?.start, duration: clip?.duration });
     } catch {
       toast.error('Não foi possível enviar o arquivo.');
@@ -542,6 +535,13 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       if (props.source === 'journal') {
         const article = props.article;
         const ordered = journalBlocks();
+        const articleFiles = article.media.flatMap((item): PostBlock[] => {
+          if (item.kind !== 'video' && item.kind !== 'audio') return [];
+          const url = resolveJournalAsset(item.url);
+          if (!url) return [];
+          return [{ type: item.kind, url, name: item.name || 'Arquivo', ...(typeof item.start === 'number' ? { start: item.start } : {}), ...(typeof item.duration === 'number' ? { duration: item.duration } : {}) }];
+        }).filter((item) => item.type !== 'text' && !flow.some((piece) => piece.type === item.type && piece.url === item.url));
+        const shared = [...(ordered ?? []), ...articleFiles];
         const flowImages = flow.flatMap((piece) => (piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? [piece.url] : []));
         const flowFiles = flow.flatMap((piece) => (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document' ? [{ type: piece.type, name: piece.name || 'Arquivo', url: piece.url, start: piece.start, duration: piece.duration }] : []));
         await createFeedPost({
@@ -549,8 +549,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           kind: 'announcement',
           bannerTitle: article.title,
           journalHref: `/announcements/${article.id}`,
-          images: ordered ? undefined : flowImages,
-          blocks: ordered,
+          images: shared.length ? undefined : flowImages,
+          blocks: shared.length ? shared : ordered,
           attachment: flowFiles[0],
           attachments: flowFiles,
           ...pollMeta,
@@ -713,7 +713,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           shiftFlow(piece.id, before, text);
         }} />
         {piece.type === 'audio' ? <WaveAudio url={piece.url} start={piece.start} duration={piece.duration} onRemove={() => removeFlow(piece.id)} /> : null}
-        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
+        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block h-auto min-h-[180px] max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
         {piece.type === 'image' ? <img src={piece.url} alt="" className="block h-auto w-full rounded-xl" /> : null}
         {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
         {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-2 rounded-xl border border-border px-3 py-2 pr-8 text-sm"><FileText className="h-4 w-4 text-primary" />{piece.name || 'Arquivo'}</span> : null}
@@ -799,7 +799,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               const start = node.selectionStart ?? node.value.length;
               const end = node.selectionEnd ?? start;
               const next = `${node.value.slice(0, start)}\n${node.value.slice(end)}`;
-              if (!onlyNewlines(next)) return;
               event.preventDefault();
               typeFlow(piece.id, next, start + 1);
             }}
@@ -895,9 +894,21 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                 {recording ? <RecordingBar onDiscard={discardRecording} onStop={() => void toggleRecord()} /> : (
                   <div className={isRecognition ? 'relative overflow-visible rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative overflow-visible rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
                     {flowNodes()}
+                    {pollOpen ? (
+                      <div className="mt-3">
+                        <span className="relative inline-flex max-w-[280px] items-center gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
+                          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
+                          <button type="button" onClick={openPoll} className="min-w-0 text-left">
+                            <span className="block max-w-[170px] truncate">{pollQuestion}</span>
+                            <small className="block text-[11px] font-medium text-[#8a85a0]">Enquete · {options.length} opções</small>
+                          </button>
+                          <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
+                        </span>
+                      </div>
+                    ) : null}
                     {journal ? (
                       <div className="mt-2">
-                        <JournalNewsCard title={journal.title} category={categoryLabel(journal.category)} excerpt={articleSummary(journal.content)} href={`/announcements/${journal.id}`} />
+                        <JournalNewsCard title={journal.title} category={categoryLabel(journal.category)} excerpt={articleSummary(journal.content)} href={`/announcements/${journal.id}`} media={journal.media} />
                       </div>
                     ) : null}
                     {isRecognition && recognizedName ? (
@@ -964,26 +975,13 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   </div>
                 ))}
 
-                {pollOpen ? (
-                  <div className="mt-3">
-                    <span className="relative inline-flex max-w-[280px] items-center gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
-                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
-                      <button type="button" onClick={openPoll} className="min-w-0 text-left">
-                        <span className="block max-w-[170px] truncate">{pollQuestion}</span>
-                        <small className="block text-[11px] font-medium text-[#8a85a0]">Enquete · {options.length} opções</small>
-                      </button>
-                      <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
-                    </span>
-                  </div>
-                ) : null}
-
               </>
             )}
           </div>
 
           <div data-share-tools className="relative flex flex-wrap items-center gap-3 border-t border-gray-100 px-5 py-4">
             {panel ? (
-              <div className="absolute bottom-full left-4 z-30 mb-2 max-h-64 w-[min(360px,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg">
+              <div className="absolute bottom-full left-4 z-30 mb-2 flex h-[min(360px,50vh)] w-[min(360px,calc(100%-2rem))] flex-col overflow-hidden rounded-2xl border border-[#EFE6F4] bg-white p-2 shadow-lg">
                 <ComposerExtras
                   embedded={panel}
                   onEmoji={insertEmoji}
@@ -994,18 +992,22 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               </div>
             ) : null}
             <input ref={fileRef} type="file" multiple className="hidden" onChange={onFiles} />
-            <button type="button" aria-label="Anexar arquivo" title="Anexar arquivo" onClick={() => fileRef.current?.click()} className={tool}><Paperclip className="h-4 w-4" /></button>
+            <button type="button" aria-label="Adicionar conteúdo" aria-expanded={menu} title="Adicionar conteúdo" onClick={() => { setMenu((value) => !value); setPanel(null); setPreview(false); }} className={`${tool} ${menu ? 'ring-2 ring-[#7c5cf5]/30' : ''}`}><Plus className="h-4 w-4" /></button>
             <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`${tool} ${recording ? 'bg-blue-600 text-white hover:text-white' : ''}`}><Mic className="h-4 w-4" /></button>
             <button type="button" aria-label="Conteúdo interativo" aria-expanded={menu} title="Figurinhas, GIFs, enquetes e emojis" onClick={() => { setMenu((value) => !value); setPreview(false); }} className={`${face} ${menu || panel || pollOpen ? 'ring-2 ring-blue-600/20' : ''}`}>
               <Smile className="h-[18px] w-[18px]" />
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
             {menu ? (
-              <div role="menu" aria-label="Conteúdo interativo" className="absolute bottom-16 left-4 z-20 w-48 rounded-2xl border border-[#EFE6F4] bg-white p-1 shadow-lg">
+              <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-16 left-4 z-20 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+                <MenuItem icon={Smile} label="Emojis" onClick={() => { setPanel('emoji'); setMenu(false); setPreview(false); }} />
                 <MenuItem icon={Sticker} label="Figurinhas" onClick={() => { setPanel('sticker'); setMenu(false); setPreview(false); }} />
                 <MenuItem icon={ImagePlay} label="GIFs" onClick={() => { setPanel('gif'); setMenu(false); setPreview(false); }} />
-                <MenuItem icon={ListChecks} label="Enquetes" onClick={openPoll} />
-                <MenuItem icon={Smile} label="Emojis" onClick={() => { setPanel('emoji'); setMenu(false); setPreview(false); }} />
+                <MenuItem icon={ListChecks} label="Enquete" onClick={openPoll} />
+                <MenuItem icon={ImagePlus} label="Foto" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'image/jpeg,image/png,image/webp,image/gif'; input.click(); }} />
+                <MenuItem icon={Video} label="Vídeo" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'video/*'; input.click(); }} />
+                <MenuItem icon={AudioLines} label="Áudio" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'audio/*'; input.click(); }} />
+                <MenuItem icon={FileText} label="Documento" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt'; input.click(); }} />
               </div>
             ) : null}
             <div className="ml-auto flex items-center gap-2">
@@ -1041,8 +1043,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 };
 
 const MenuItem: FC<{ icon: FC<{ className?: string }>; label: string; onClick: () => void }> = ({ icon: Icon, label, onClick }) => (
-  <button type="button" role="menuitem" onClick={onClick} className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-[13.5px] text-[#3C3952] hover:bg-[#F5F1FF]">
-    <Icon className="h-4 w-4 text-[#4600F3]" />
+  <button type="button" role="menuitem" onClick={onClick} className="flex h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
+    <Icon className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />
     {label}
   </button>
 );

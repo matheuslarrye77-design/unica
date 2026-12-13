@@ -1,4 +1,4 @@
-import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Send, Smile, Users, Video, X } from 'lucide-react';
+import { AudioLines, FileText, ImagePlay, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Send, Smile, Sticker, Users, Video, X } from 'lucide-react';
 import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FC, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -1133,8 +1133,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
     const below = window.innerHeight - rect.bottom - 8;
     const above = rect.top - 8;
-    const openAbove = below < 320 && above > below;
-    const maxHeight = Math.min(360, Math.max(0, openAbove ? above : below));
+    const need = next === 'add' ? 460 : 320;
+    const openAbove = below < need && above > below;
+    const maxHeight = Math.min(next === 'add' ? 480 : 360, Math.max(0, openAbove ? above : below));
     setAnchor({
       top: openAbove ? undefined : rect.bottom + 8,
       bottom: openAbove ? window.innerHeight - rect.top + 8 : undefined,
@@ -1283,8 +1284,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
                   ))}
                 </div>
                 {faceTab === 'emoji' ? <div className="min-h-0 flex-1"><ComposerExtras embedded="emoji" onEmoji={insertEmoji} /></div> : null}
-                {faceTab === 'gif' ? <div className="min-h-0 flex-1"><ComposerExtras embedded="gif" onEmoji={insertEmoji} onGif={(url) => { if (blocks.filter((block) => block.type === 'image').length < 10) placeImage(url, 'gif'); }} onPicked={() => setMenu(null)} /></div> : null}
-                {faceTab === 'sticker' ? <ComposerExtras embedded="sticker" onEmoji={insertEmoji} onSticker={(url) => { if (blocks.filter((block) => block.type === 'image').length < 10) placeImage(url, 'sticker'); }} onPicked={() => setMenu(null)} /> : null}
+                {faceTab === 'gif' ? <div className="min-h-0 flex-1"><ComposerExtras embedded="gif" onEmoji={insertEmoji} onGif={(url) => placeImage(url, 'gif')} onPicked={() => setMenu(null)} /></div> : null}
+                {faceTab === 'sticker' ? <ComposerExtras embedded="sticker" onEmoji={insertEmoji} onSticker={(url) => placeImage(url, 'sticker')} onPicked={() => setMenu(null)} /> : null}
                 {faceTab === 'mood' ? (
                   <div>
                     <div role="listbox" aria-label="Humor" className="flex flex-col gap-2">
@@ -1328,11 +1329,14 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
             ) : null}
             {menu === 'add' ? (
               <div role="menu" aria-label="Adicionar conteúdo" className="flex flex-col gap-[7px]">
+                <MenuAction icon={Smile} label="Emojis" onClick={() => { setFaceTab('emoji'); setMenu('face'); }} />
+                <MenuAction icon={Sticker} label="Figurinhas" onClick={() => { setFaceTab('sticker'); setMenu('face'); }} />
+                <MenuAction icon={ImagePlay} label="GIFs" onClick={() => { setFaceTab('gif'); setMenu('face'); }} />
+                <MenuAction icon={ListChecks} label="Enquete" onClick={openPoll} />
                 <MenuAction icon={ImagePlus} label="Foto" onClick={() => { setMenu(null); photoRef.current?.click(); }} />
                 <MenuAction icon={Video} label="Vídeo" onClick={() => { setMenu(null); videoRef.current?.click(); }} />
                 <MenuAction icon={AudioLines} label="Áudio" onClick={() => { setMenu(null); audioRef.current?.click(); }} />
                 <MenuAction icon={FileText} label="Documento" onClick={() => { setMenu(null); fileRef.current?.click(); }} />
-                <MenuAction icon={ListChecks} label="Enquete" onClick={openPoll} />
               </div>
             ) : null}
           </div>,

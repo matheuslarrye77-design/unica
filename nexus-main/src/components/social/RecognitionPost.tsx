@@ -19,7 +19,11 @@ function groupedRecognition(sequence: SocialPost['blocks']) {
     pack = [];
     rows.push(
       <div key={`figuras-${rows.length}`} className="mt-3 flex w-full flex-wrap gap-2">
-        {items.map((block, index) => block.type === 'image' ? <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null)}
+        {items.map((block, index) => block.type === 'image' ? (
+          <span key={`${block.url}-${index}`} className="inline-grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F5F1FF]">
+            <ZoomImage src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" />
+          </span>
+        ) : null)}
       </div>,
     );
   };
@@ -30,8 +34,9 @@ function groupedRecognition(sequence: SocialPost['blocks']) {
     }
     flush();
     if (block.type === 'text') {
+      const previous = blocks[index - 1];
       const next = blocks[index + 1];
-      const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+      const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'), Boolean(previous && previous.type !== 'text'));
       if (!shown.trim()) {
         const blanks = shown.match(/\n/g)?.length ?? 0;
         if (blanks) rows.push(<div key={`quebra-${index}`} style={{ height: blanks * 22 }} />);
@@ -96,7 +101,11 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
       {audios.map((item, index) => item.url ? <div key={`audio-${index}`} className="mt-3"><WaveAudio url={item.url} start={item.start} duration={item.duration} /></div> : null)}
       {stickers.length ? (
         <div className="mt-3 flex w-full flex-wrap gap-2">
-          {stickers.map((block, index) => block.type === 'image' ? <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null)}
+          {stickers.map((block, index) => block.type === 'image' ? (
+            <span key={`${block.url}-${index}`} className="inline-grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F5F1FF]">
+              <ZoomImage src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" />
+            </span>
+          ) : null)}
         </div>
       ) : null}
       {photos.length ? (

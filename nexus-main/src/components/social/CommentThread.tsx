@@ -186,8 +186,9 @@ function CommentContent({ comment }: { comment: ThreadComment }) {
       }
       flush();
       if (block.type === 'text') {
+        const previous = comment.blocks?.[index - 1];
         const next = comment.blocks?.[index + 1];
-        const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'));
+        const shown = shownBesideMedia(block.text, Boolean(next && next.type !== 'text'), Boolean(previous && previous.type !== 'text'));
         if (!shown.trim()) {
           const blanks = shown.match(/\n/g)?.length ?? 0;
           if (blanks) rows.push(<div key={`quebra-${index}`} style={{ height: blanks * 22 }} />);

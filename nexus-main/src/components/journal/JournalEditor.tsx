@@ -864,7 +864,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       toast.error('A imagem passa de 5 MB.');
       return;
     }
-    setInlineQueue((current) => [...current, file].slice(0, 8));
+    setInlineQueue((current) => [...current, file]);
   }
 
   function attachDescriptionFile(file: File) {
@@ -897,7 +897,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
         toast.error('O áudio passa de 80 MB.');
         return;
       }
-      setAudioQueue((current) => [...current, file].slice(0, 8));
+      setAudioQueue((current) => [...current, file]);
       return;
     }
     if (kind === 'image') {
@@ -958,10 +958,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       const uploaded = await uploadMedia(file, (ratio) => setUpload({ label, ratio }));
       const item: JournalMedia = { id: generateId(), name: uploaded.name || file.name, kind, url: uploaded.url };
       if (kind === 'image') {
-        setMedia((current) => [...current, item].slice(0, 8));
+        setMedia((current) => [...current, item]);
         return;
       }
-      setMedia((current) => [...current, item].slice(0, 8));
+      setMedia((current) => [...current, item]);
       fieldEditor.current?.insertFile({ id: item.id, kind, url: item.url, name: item.name });
     } catch {
       toast.error('Não foi possível enviar o arquivo. Tente novamente.');
@@ -976,7 +976,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       toast.error('Use uma imagem JPG, PNG ou WEBP.');
       return;
     }
-    setAttachQueue((current) => [...current, file].slice(0, 8));
+    setAttachQueue((current) => [...current, file]);
   }
 
   async function confirmAttach(file: File) {
@@ -1226,7 +1226,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                 <Send className="h-[17px] w-[17px]" /> Publicar
               </button>
             </div>
-            <input ref={audioInput} type="file" multiple accept="audio/*" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => { if (file.size > AUDIO_MAX) { toast.error('O áudio passa de 80 MB.'); return; } setAudioQueue((current) => [...current, file].slice(0, 8)); }); }} />
+            <input ref={audioInput} type="file" multiple accept="audio/*" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => { if (file.size > AUDIO_MAX) { toast.error('O áudio passa de 80 MB.'); return; } setAudioQueue((current) => [...current, file]); }); }} />
             <input ref={videoInput} type="file" multiple accept="video/*" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => { if (classifyFile(file) === 'video') attachDescriptionFile(file); else toast.error('Escolha um arquivo de vídeo.'); }); }} />
             <input ref={imageInput} type="file" multiple accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => addImageAttachment(file)); }} />
             <input ref={documentInput} type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; files.forEach((file) => attachDescriptionFile(file)); }} />
@@ -1273,7 +1273,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
               beginUpload('áudio');
               void uploadMedia(file, (ratio) => setUpload({ label: 'áudio', ratio })).then((uploaded) => {
                 const item: JournalMedia = { id: generateId(), name: file.name || 'audio', kind: 'audio', url: uploaded.url, start: clip.start, duration: clip.duration };
-                setMedia((current) => [...current, item].slice(0, 8));
+                setMedia((current) => [...current, item]);
                 fieldEditor.current?.insertFile({ id: item.id, kind: 'audio', url: item.url, name: item.name, start: clip.start, duration: clip.duration });
               }).catch(() => {
                 toast.error('Não foi possível enviar o áudio. Tente novamente.');
