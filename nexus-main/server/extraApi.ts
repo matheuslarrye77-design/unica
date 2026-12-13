@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect } from 'vite';
 import { teamRoster } from '../src/data/team.js';
-import { foldTeam, mergeTeamRoster } from '../src/lib/teamDirectory.js';
+import { foldTeam, mergeTeamRoster } from './teamRoster.mjs';
 import { createFeedStore, FEED_LOAD_UNAVAILABLE, FEED_UNAVAILABLE } from './feedStore.mjs';
 import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
 import { builtinAccounts } from './auth/accounts.js';
@@ -2136,7 +2136,7 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       function liveRoster(auth: AuthStore) {
-        return mergeTeamRoster({ colleagues: auth.colleagues, patches: auth.rosterPatches, hidden: auth.rosterHidden });
+        return mergeTeamRoster({ colleagues: auth.colleagues, patches: auth.rosterPatches, hidden: auth.rosterHidden }, teamRoster);
       }
 
       function mailUsed(auth: AuthStore, email: string, exceptId?: string) {
