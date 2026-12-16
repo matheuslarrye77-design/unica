@@ -56,7 +56,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
     }
     flush();
     if (block.type === 'image') {
-      pieces.push(<ZoomImage key={`${postId}-imagem-${index}`} src={block.url} className="block h-auto w-full min-w-0 rounded-[12px]" />);
+      pieces.push(<ZoomImage key={`${postId}-imagem-${index}`} src={block.url} className="feed-photo rounded-[12px]" />);
       return;
     }
     if (block.type === 'video') {
@@ -206,7 +206,7 @@ export const PostCard: FC<{
       ) : (
         <>
           {plain && post.body ? <div className="mt-3.5 ml-[62px] max-[520px]:ml-0"><ReadMore id={`${domId}-texto`} text={post.body} className="text-[14.5px] leading-relaxed text-[#3a3552]" /></div> : null}
-          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="mt-3 h-auto w-full rounded-[12px]" /> : null}
+          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="feed-photo mt-3 rounded-[12px]" /> : null}
         </>
       )}
       {editing ? null : (

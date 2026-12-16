@@ -73,7 +73,7 @@ export const PhotoGallery: FC<{ images: string[] }> = ({ images }) => {
       <div className={`mt-3 grid gap-1 ${images.length === 1 ? 'grid-cols-1' : 'grid-cols-2 overflow-hidden rounded-[12px]'}`}>
         {images.map((src, index) => (
           <button key={`${src}-${index}`} type="button" aria-label="Ampliar imagem" className={images.length === 1 ? 'block w-full' : 'relative h-40 w-full overflow-hidden bg-[#F6F4FC]'} onClick={() => setOpen(index)}>
-            <img src={src} alt="" className={images.length === 1 ? 'block h-auto w-full min-w-0 rounded-[12px]' : 'h-full w-full object-cover'} />
+            <img src={src} alt="" className={images.length === 1 ? 'feed-photo rounded-[12px]' : 'h-full w-full object-cover'} />
           </button>
         ))}
       </div>

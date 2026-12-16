@@ -1037,7 +1037,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     return (
       <div key={block.id} className={inline ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
         {edgeRims(block.id)}
-        <img src={block.url} alt={block.display === 'sticker' ? 'Figurinha' : block.display === 'gif' ? 'GIF' : ''} className={inline ? 'block h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'block h-auto w-full rounded-xl'} />
+        <img src={block.url} alt={block.display === 'sticker' ? 'Figurinha' : block.display === 'gif' ? 'GIF' : ''} className={inline ? 'block h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'feed-photo rounded-xl'} />
         <button type="button" onClick={() => removeBlock(block.id)} className="absolute right-1 top-1 z-20 rounded-full bg-background/90 p-1" aria-label={block.display === 'gif' ? 'Remover GIF' : block.display === 'sticker' ? 'Remover figurinha' : 'Remover foto'}>
           <X className="h-3.5 w-3.5" />
         </button>
