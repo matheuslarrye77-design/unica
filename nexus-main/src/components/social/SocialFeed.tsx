@@ -12,6 +12,7 @@ import { articleCover, articleSummary, getJournalArticles } from '@/data/journal
 import { useSearchParams } from 'react-router-dom';
 import { ExpandProvider } from './ReadMore';
 import { FeedPreview } from './FeedPreview';
+import { previewVote, sameVote } from './PollPost';
 import { PostCard } from './PostCard';
 import type { CommentSlot } from './Comments';
 import { SharePostDialog } from './SharePostDialog';
@@ -35,6 +36,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const [commentCrops, setCommentCrops] = useState<{ id: string; postId: string; file: File }[]>([]);
   const [commentAudios, setCommentAudios] = useState<{ id: string; postId: string; file: File }[]>([]);
   const feedTicket = useRef(0);
+  const voteHold = useRef(new Map<string, SocialPost>());
   const feedWarned = useRef(false);
   const newsId = mode === 'mural' ? params.get('noticia') : null;
   const news = newsId ? getJournalArticles().find((item) => item.id === newsId && item.status === 'published') : undefined;
@@ -124,6 +126,9 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
         setFeedError(false);
         setPosts((current) => feed.posts.map((post) => {
           const previous = current.find((item) => item.id === post.id);
+          const held = voteHold.current.get(post.id);
+          if (held && !sameVote(held, post)) return { ...held, commentsOpen: previous?.commentsOpen ?? held.commentsOpen };
+          if (held) voteHold.current.delete(post.id);
           return previous ? { ...post, commentsOpen: previous.commentsOpen } : post;
         }));
         setReposts(feed.reposts);
@@ -292,7 +297,20 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
             queued.forEach((item) => slot.add(item));
           }}
           onLikeComment={(commentId) => void likeFeedComment(post.id, commentId).then((result) => replace({ ...result.post, commentsOpen: true })).catch(() => toast.error('Não foi possível curtir o comentário.'))}
-          onVote={(optionId) => { holdFeed(); void voteFeedPost(post.id, optionId).then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar o voto.')); }}
+          onVote={(optionId) => {
+            const optimistic = previewVote(post, optionId);
+            voteHold.current.set(post.id, optimistic);
+            holdFeed();
+            replace(optimistic);
+            return voteFeedPost(post.id, optionId).then((result) => {
+              voteHold.current.set(post.id, result.post);
+              replace(result.post);
+            }).catch(() => {
+              voteHold.current.delete(post.id);
+              replace(post);
+              toast.error('Não foi possível registrar o voto.');
+            });
+          }}
           onDelete={!repost && canRemove(post) ? () => void removePost(post) : undefined}
           onSaveEdit={mode === 'mural' && !repost && canRemove(post) && post.kind !== 'recognition' ? async (draft) => {
             try {

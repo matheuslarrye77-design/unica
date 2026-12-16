@@ -4,7 +4,8 @@ import { useEffect, useState, type FC, type ReactNode } from 'react';
 import { forgetSticker, keepSticker, stickerIsSaved } from '@/lib/stickers';
 import { WaveAudio } from './WaveAudio';
 import { shownBesideMedia } from './composerBreak';
-import { ZoomImage } from './PhotoGallery';
+import { FrameVideo, ZoomImage } from './PhotoGallery';
+import { StickerImage } from './StickerImage';
 import type { CommentBlock, CommentMedia } from './types';
 
 export type ThreadComment = {
@@ -171,7 +172,7 @@ function CommentContent({ comment }: { comment: ThreadComment }) {
           {items.map((block, index) => block.type === 'text' ? null : (
             <div key={`${block.url}-${index}`} className="relative">
               <span className="inline-block h-24 w-24 overflow-hidden rounded-xl bg-[#ece6ff]">
-                <ZoomImage src={block.url} alt={block.type === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" />
+                {block.type === 'gif' ? <ZoomImage src={block.url} alt="GIF" className="h-24 w-24 object-contain" /> : <StickerImage url={block.url} alt="Figurinha" className="h-24 w-24 object-contain" />}
               </span>
               {block.type === 'sticker' && comment.saveStickers ? <SaveSticker url={block.url} /> : null}
             </div>
@@ -237,7 +238,7 @@ function CommentMediaBlock({ media, saveStickers }: { media?: CommentMedia[]; sa
           {visuals.filter((item) => item.kind === 'sticker' || item.kind === 'gif').map((item, index) => (
             <div key={`${item.url}-${index}`} className="relative inline-block">
               <span className="inline-block h-24 w-24 overflow-hidden rounded-xl bg-[#ece6ff]">
-                <ZoomImage src={item.url} alt={item.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 object-contain" />
+                {item.kind === 'gif' ? <ZoomImage src={item.url} alt="GIF" className="h-24 w-24 object-contain" /> : <StickerImage url={item.url} alt="Figurinha" className="h-24 w-24 object-contain" />}
               </span>
               {item.kind === 'sticker' && saveStickers ? <SaveSticker url={item.url} /> : null}
             </div>
@@ -247,14 +248,14 @@ function CommentMediaBlock({ media, saveStickers }: { media?: CommentMedia[]; sa
       {visuals.some((item) => item.kind === 'image') ? (
         <div className="mt-1.5 flex w-full flex-col gap-2">
           {visuals.filter((item) => item.kind === 'image').map((item, index) => (
-            <ZoomImage key={`${item.url}-${index}`} src={item.url} alt="Foto" className="block h-auto max-h-[420px] w-full rounded-xl" />
+            <ZoomImage natural key={`${item.url}-${index}`} src={item.url} alt="Foto" className="block h-auto w-full max-w-full rounded-xl" />
           ))}
         </div>
       ) : null}
       {visuals.some((item) => item.kind === 'video') ? (
         <div className="mt-1.5 flex w-full flex-col gap-2">
           {visuals.filter((item) => item.kind === 'video').map((item, index) => (
-            <video key={`${item.url}-${index}`} src={item.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />
+            <FrameVideo key={`${item.url}-${index}`} src={item.url} />
           ))}
         </div>
       ) : null}

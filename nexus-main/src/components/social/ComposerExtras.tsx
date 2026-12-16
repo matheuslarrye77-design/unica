@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { MURAL_FIGURINES } from '@/data/muralStickers';
 import { fitSticker } from '@/lib/cutout';
 import { forgetSticker, listStickers, prioritizeSticker, saveSticker, subscribeStickerLibrary, useSticker, type SavedSticker } from '@/lib/stickers';
+import { StickerImage } from './StickerImage';
 import { EMOJI_LIBRARY } from '@/data/emojiLibrary';
 import { GifPicker } from './GifPicker';
 
@@ -224,7 +225,7 @@ export const ComposerExtras: FC<{
             </button>
             {savedStickers.map((item) => (
               <div key={item.id} className="relative h-14 w-14 rounded-xl bg-[#FBF7FD] p-1">
-                <img src={item.url} alt="" className="pointer-events-none h-12 w-12 rounded-lg object-contain" draggable={false} />
+                <StickerImage url={item.url} className="pointer-events-none h-12 w-12 rounded-lg object-contain" />
                 {editing ? (
                   <button type="button" aria-label="Colocar figurinha em primeiro" className="absolute left-0.5 top-0.5 z-20 grid h-5 w-5 place-items-center rounded-full bg-white text-[#4600F3] shadow" onClick={() => { void prioritizeSticker(item.url).catch(() => setUploadError('Não foi possível priorizar a figurinha.')); }}>
                     <ArrowUp className="h-3 w-3" />

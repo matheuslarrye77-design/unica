@@ -1,6 +1,7 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { AudioTrim } from '@/components/social/AudioTrim';
 import { ComposerExtras } from '@/components/social/ComposerExtras';
+import { FrameVideo, NaturalImage } from '@/components/social/PhotoGallery';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { type JournalCommentBlock, type JournalCommentMedia } from '@/data/journal';
 import { EdgeCarets } from '@/components/social/EdgeCarets';
@@ -371,8 +372,8 @@ export const JournalCommentBox: FC<{
           shiftText(piece.id, before, text);
         }} />
         {piece.type === 'audio' ? <WaveAudio url={piece.url} onRemove={() => drop(piece.id)} /> : null}
-        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
-        {piece.type === 'image' ? <img src={piece.url} alt="" className="block h-auto w-full rounded-xl" /> : null}
+        {piece.type === 'video' ? <FrameVideo src={piece.url} /> : null}
+        {piece.type === 'image' ? <NaturalImage src={piece.url} alt="" /> : null}
         {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
         {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs"><FileText className="h-3.5 w-3.5" />{piece.name || 'Arquivo'}</span> : null}
         {piece.type === 'audio' ? null : <button type="button" aria-label="Remover arquivo" className="absolute right-1 top-1 z-20 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e]" onClick={() => drop(piece.id)}><X className="h-3 w-3" /></button>}

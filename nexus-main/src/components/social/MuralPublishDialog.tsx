@@ -97,6 +97,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const [options, setOptions] = useState(['', '']);
   const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
   const [menu, setMenu] = useState(false);
+  const [faceMenu, setFaceMenu] = useState(false);
   const [pick, setPick] = useState<'person' | null>(null);
   const [preview, setPreview] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -111,6 +112,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 
   function resetFromProps() {
     setMenu(false);
+    setFaceMenu(false);
     setPick(null);
     setPanel(null);
     setPreview(false);
@@ -162,16 +164,17 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   }
 
   useEffect(() => {
-    if (!panel && !menu) return;
+    if (!panel && !menu && !faceMenu) return;
     function outside(event: MouseEvent) {
       const target = event.target instanceof Element ? event.target : null;
       if (!target || target.closest('[data-share-tools]')) return;
       setPanel(null);
       setMenu(false);
+      setFaceMenu(false);
     }
     document.addEventListener('mousedown', outside);
     return () => document.removeEventListener('mousedown', outside);
-  }, [panel, menu]);
+  }, [panel, menu, faceMenu]);
 
   useEffect(() => {
     if (!open) {
@@ -455,6 +458,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 
   function openPoll() {
     setMenu(false);
+    setFaceMenu(false);
     setPanel(null);
     setPreview(false);
     setPollTried(false);
@@ -992,17 +996,21 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               </div>
             ) : null}
             <input ref={fileRef} type="file" multiple className="hidden" onChange={onFiles} />
-            <button type="button" aria-label="Adicionar conteúdo" aria-expanded={menu} title="Adicionar conteúdo" onClick={() => { setMenu((value) => !value); setPanel(null); setPreview(false); }} className={`${tool} ${menu ? 'ring-2 ring-[#7c5cf5]/30' : ''}`}><Plus className="h-4 w-4" /></button>
+            <button type="button" aria-label="Adicionar conteúdo" aria-expanded={menu} title="Adicionar conteúdo" onClick={() => { setMenu((value) => !value); setFaceMenu(false); setPanel(null); setPreview(false); }} className={`${tool} ${menu ? 'ring-2 ring-[#7c5cf5]/30' : ''}`}><Plus className="h-4 w-4" /></button>
             <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`${tool} ${recording ? 'bg-blue-600 text-white hover:text-white' : ''}`}><Mic className="h-4 w-4" /></button>
-            <button type="button" aria-label="Conteúdo interativo" aria-expanded={menu} title="Figurinhas, GIFs, enquetes e emojis" onClick={() => { setMenu((value) => !value); setPreview(false); }} className={`${face} ${menu || panel || pollOpen ? 'ring-2 ring-blue-600/20' : ''}`}>
+            <button type="button" aria-label="Emojis, GIFs e figurinhas" aria-expanded={faceMenu || Boolean(panel)} title="Emojis, GIFs e figurinhas" onClick={() => { setFaceMenu((value) => !value); setMenu(false); setPreview(false); }} className={`${face} ${faceMenu || panel ? 'ring-2 ring-blue-600/20' : ''}`}>
               <Smile className="h-[18px] w-[18px]" />
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
+            {faceMenu ? (
+              <div role="menu" aria-label="Emojis, GIFs e figurinhas" className="absolute bottom-16 left-16 z-20 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+                <MenuItem icon={Smile} label="Emojis" onClick={() => { setPanel('emoji'); setFaceMenu(false); setPreview(false); }} />
+                <MenuItem icon={Sticker} label="Figurinhas" onClick={() => { setPanel('sticker'); setFaceMenu(false); setPreview(false); }} />
+                <MenuItem icon={ImagePlay} label="GIFs" onClick={() => { setPanel('gif'); setFaceMenu(false); setPreview(false); }} />
+              </div>
+            ) : null}
             {menu ? (
               <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-16 left-4 z-20 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
-                <MenuItem icon={Smile} label="Emojis" onClick={() => { setPanel('emoji'); setMenu(false); setPreview(false); }} />
-                <MenuItem icon={Sticker} label="Figurinhas" onClick={() => { setPanel('sticker'); setMenu(false); setPreview(false); }} />
-                <MenuItem icon={ImagePlay} label="GIFs" onClick={() => { setPanel('gif'); setMenu(false); setPreview(false); }} />
                 <MenuItem icon={ListChecks} label="Enquete" onClick={openPoll} />
                 <MenuItem icon={ImagePlus} label="Foto" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'image/jpeg,image/png,image/webp,image/gif'; input.click(); }} />
                 <MenuItem icon={Video} label="Vídeo" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'video/*'; input.click(); }} />
@@ -1016,7 +1024,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   Cancelar
                 </button>
               ) : (
-                <button type="button" aria-label="Pré-visualizar publicação" aria-pressed={preview} title="Pré-visualizar publicação" onClick={() => { setPreview((value) => !value); setMenu(false); }} className={`${tool} ${preview ? 'ring-2 ring-blue-600/30' : ''}`}>
+                <button type="button" aria-label="Pré-visualizar publicação" aria-pressed={preview} title="Pré-visualizar publicação" onClick={() => { setPreview((value) => !value); setMenu(false); setFaceMenu(false); }} className={`${tool} ${preview ? 'ring-2 ring-blue-600/30' : ''}`}>
                   <Eye className="h-4 w-4" />
                 </button>
               )}

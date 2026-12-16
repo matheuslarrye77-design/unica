@@ -1,7 +1,41 @@
 import { ListChecks } from 'lucide-react';
-import { useEffect, useRef, useState, type FC, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type FC, type KeyboardEvent, type MouseEvent } from 'react';
 import { ReadMore } from './ReadMore';
 import type { SocialPost } from './types';
+
+export function previewVote(post: SocialPost, optionId: string): SocialPost {
+  if (post.pollClosed || !post.poll?.some((option) => option.id === optionId)) return post;
+  const poll = post.poll.map((option) => ({ ...option }));
+  const current = new Set(post.votedIds?.length ? post.votedIds : post.votedId ? [post.votedId] : []);
+  const chosen = poll.find((option) => option.id === optionId);
+  if (!chosen) return post;
+  if (post.pollMultiple) {
+    if (current.has(optionId)) {
+      current.delete(optionId);
+      chosen.votes = Math.max(0, chosen.votes - 1);
+    } else {
+      current.add(optionId);
+      chosen.votes += 1;
+    }
+  } else if (current.has(optionId)) {
+    current.delete(optionId);
+    chosen.votes = Math.max(0, chosen.votes - 1);
+  } else {
+    for (const option of poll) {
+      if (current.has(option.id)) option.votes = Math.max(0, option.votes - 1);
+    }
+    current.clear();
+    current.add(optionId);
+    chosen.votes += 1;
+  }
+  const votedIds = [...current];
+  return { ...post, poll, votedIds, votedId: post.pollMultiple ? (votedIds[0] ?? null) : (votedIds[0] ?? null) };
+}
+
+export function sameVote(left: SocialPost, right: SocialPost) {
+  const ids = (post: SocialPost) => [...(post.votedIds?.length ? post.votedIds : post.votedId ? [post.votedId] : [])].sort().join('|');
+  return ids(left) === ids(right);
+}
 
 const FACE = ['#f6d7b8', '#f6c9d8', '#d9ccff', '#c9e4f6', '#d7f0d4', '#f8e3b0'];
 
@@ -62,7 +96,18 @@ const VoterFaces: FC<{ people: { name: string; avatar?: string }[] }> = ({ peopl
   );
 };
 
-export const PollPost: FC<{ post: SocialPost; onVote: (optionId: string) => void; expandId?: string; optionsOnly?: boolean }> = ({ post, onVote, expandId, optionsOnly = false }) => {
+export const PollPost: FC<{ post: SocialPost; onVote: (optionId: string) => void | Promise<unknown>; expandId?: string; optionsOnly?: boolean }> = ({ post, onVote, expandId, optionsOnly = false }) => {
+  const busy = useRef(false);
+  function choose(optionId: string) {
+    if (busy.current || post.pollClosed) return;
+    busy.current = true;
+    void Promise.resolve(onVote(optionId)).finally(() => { busy.current = false; });
+  }
+  function onKey(event: KeyboardEvent<HTMLDivElement>, optionId: string) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    choose(optionId);
+  }
   const total = (post.poll ?? []).reduce((sum, option) => sum + option.votes, 0);
   const picked = new Set(post.votedIds?.length ? post.votedIds : post.votedId ? [post.votedId] : []);
   const revealed = picked.size > 0 || post.pollClosed;
@@ -87,11 +132,11 @@ export const PollPost: FC<{ post: SocialPost; onVote: (optionId: string) => void
           const selected = picked.has(option.id);
           return (
             <li key={option.id}>
-              <div className={`relative mb-2 flex w-full items-center gap-2.5 overflow-visible rounded-xl bg-[#f6f5fa] py-[11px] pl-3.5 text-left text-[13px] font-medium ${selected ? 'font-semibold text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'hover:shadow-[0_0_0_1.5px_#d9ccff]'}`}>
+              <div role="button" tabIndex={post.pollClosed ? -1 : 0} aria-pressed={selected} aria-disabled={post.pollClosed} onClick={() => choose(option.id)} onKeyDown={(event) => onKey(event, option.id)} className={`relative mb-2 flex w-full cursor-pointer items-center gap-2.5 overflow-visible rounded-xl bg-[#f6f5fa] py-[11px] pl-3.5 text-left text-[13px] font-medium ${post.pollClosed ? 'cursor-default' : ''} ${selected ? 'font-semibold text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]' : 'hover:shadow-[0_0_0_1.5px_#d9ccff]'}`}>
                 <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
                   <i className="absolute inset-y-0 left-0 bg-[#ece6ff] transition-[width] duration-300" style={{ width: `${revealed ? percent : 0}%` }} />
                 </span>
-                <button type="button" disabled={post.pollClosed} onClick={() => onVote(option.id)} className="relative min-w-0 flex-1 truncate text-left disabled:cursor-default">{option.label}</button>
+                <span className="relative min-w-0 flex-1 truncate text-left">{option.label}</span>
                 <span className="relative flex shrink-0 items-center gap-2 pr-3.5">
                   {post.pollShowVoters ? <VoterFaces people={(post.pollVoters ?? []).filter((voter) => voter.optionId === option.id)} /> : null}
                   {revealed ? <em className="shrink-0 text-[12px] font-semibold text-[#8a85a0] not-italic">{option.votes}</em> : null}

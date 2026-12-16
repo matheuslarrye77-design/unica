@@ -1,4 +1,4 @@
-import { AudioLines, FileText, ImagePlay, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Send, Smile, Sticker, Users, Video, X } from 'lucide-react';
+import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Send, Smile, Users, Video, X } from 'lucide-react';
 import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FC, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -1329,9 +1329,6 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
             ) : null}
             {menu === 'add' ? (
               <div role="menu" aria-label="Adicionar conteúdo" className="flex flex-col gap-[7px]">
-                <MenuAction icon={Smile} label="Emojis" onClick={() => { setFaceTab('emoji'); setMenu('face'); }} />
-                <MenuAction icon={Sticker} label="Figurinhas" onClick={() => { setFaceTab('sticker'); setMenu('face'); }} />
-                <MenuAction icon={ImagePlay} label="GIFs" onClick={() => { setFaceTab('gif'); setMenu('face'); }} />
                 <MenuAction icon={ListChecks} label="Enquete" onClick={openPoll} />
                 <MenuAction icon={ImagePlus} label="Foto" onClick={() => { setMenu(null); photoRef.current?.click(); }} />
                 <MenuAction icon={Video} label="Vídeo" onClick={() => { setMenu(null); videoRef.current?.click(); }} />

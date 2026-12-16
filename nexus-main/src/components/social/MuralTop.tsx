@@ -7,7 +7,7 @@ import { parseAgendaDate, useAgendaEvents } from '@/lib/events';
 import { saveMood, useInstitution } from '@/lib/institution';
 import { actor } from '@/lib/session';
 import { cn } from '@/lib/utils';
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
@@ -98,7 +98,8 @@ const SortableFace: FC<{ person: Person; mood?: string; birthday?: boolean; pick
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      style={{ transform: CSS.Transform.toString(transform), transition, width: 'calc((100% - 6rem) / 13)', flex: '0 0 auto' }}
+      data-face={person.id}
       className="min-w-0 cursor-grab active:cursor-grabbing"
       onMouseEnter={(event) => onEnter?.(event.currentTarget)}
       onMouseLeave={() => onLeave?.()}
@@ -128,7 +129,10 @@ export const MuralTop: FC = () => {
   const hideCard = useRef<number | null>(null);
   const [moodOpen, setMoodOpen] = useState(false);
   const [order, setOrder] = useState<string[]>(readOrder);
-  const [avatarPage, setAvatarPage] = useState(0);
+  const [avatarEdges, setAvatarEdges] = useState({ left: false, right: false });
+  const stripRef = useRef<HTMLDivElement>(null);
+  const draggingFace = useRef(false);
+  const pointer = useRef({ x: 0, y: 0 });
   const directory = useTeamDirectory();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
@@ -199,14 +203,90 @@ export const MuralTop: FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  useEffect(() => {
+    const node = stripRef.current;
+    if (!node) return;
+    syncAvatarEdges();
+    const observer = new ResizeObserver(syncAvatarEdges);
+    observer.observe(node);
+    node.addEventListener('scroll', syncAvatarEdges, { passive: true });
+    return () => {
+      observer.disconnect();
+      node.removeEventListener('scroll', syncAvatarEdges);
+    };
+  }, [people.length]);
+
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      const node = stripRef.current;
+      if (!draggingFace.current || !node) return;
+      const rect = node.getBoundingClientRect();
+      const x = pointer.current.x;
+      const edge = 48;
+      if (x < rect.left + edge) node.scrollLeft -= 12;
+      else if (x > rect.right - edge) node.scrollLeft += 12;
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  function syncAvatarEdges() {
+    const node = stripRef.current;
+    if (!node) return;
+    setAvatarEdges({
+      left: node.scrollLeft > 2,
+      right: node.scrollLeft + node.clientWidth < node.scrollWidth - 2,
+    });
+  }
+
+  function scrollFaces(direction: -1 | 1) {
+    const node = stripRef.current;
+    if (!node) return;
+    const slot = node.clientWidth / 13;
+    node.scrollBy({ left: direction * slot * 4, behavior: 'smooth' });
+  }
+
+  function trackPointer(event: DragMoveEvent) {
+    const initial = event.activatorEvent;
+    if (initial instanceof MouseEvent) {
+      pointer.current = { x: initial.clientX + event.delta.x, y: initial.clientY + event.delta.y };
+      return;
+    }
+    const translated = event.active.rect.current.translated;
+    if (!translated) return;
+    pointer.current = { x: translated.left + translated.width / 2, y: translated.top + translated.height / 2 };
+  }
+
+  function closestFace(activeId: string) {
+    const nodes = stripRef.current?.querySelectorAll('[data-face]') ?? [];
+    let best = '';
+    let bestDistance = Number.POSITIVE_INFINITY;
+    nodes.forEach((node) => {
+      const id = node.getAttribute('data-face') ?? '';
+      if (!id || id === activeId) return;
+      const rect = node.getBoundingClientRect();
+      const dx = pointer.current.x - (rect.left + rect.width / 2);
+      const dy = pointer.current.y - (rect.top + rect.height / 2);
+      const distance = dx * dx + dy * dy;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = id;
+      }
+    });
+    return best;
+  }
+
   function onDragEnd(event: DragEndEvent) {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    setOrder((current) => {
+    const overId = closestFace(String(active.id)) || (over ? String(over.id) : '');
+    if (!overId || active.id === overId) return;
+    setOrder(() => {
       const ids = people.map((person) => person.id);
-      const base = current.length ? ids : ids;
+      const base = ids;
       const from = base.indexOf(String(active.id));
-      const to = base.indexOf(String(over.id));
+      const to = base.indexOf(overId);
       if (from < 0 || to < 0) return base;
       return arrayMove(base, from, to);
     });
@@ -254,11 +334,6 @@ export const MuralTop: FC = () => {
     if (hideCard.current) window.clearTimeout(hideCard.current);
     hideCard.current = window.setTimeout(() => setCard(null), 160);
   }
-
-  const pageSize = 13;
-  const pageCount = Math.max(1, Math.ceil(people.length / pageSize));
-  const page = Math.min(avatarPage, pageCount - 1);
-  const visiblePeople = people.slice(page * pageSize, page * pageSize + pageSize);
 
   return (
     <section className="flex flex-col gap-4">
@@ -312,12 +387,20 @@ export const MuralTop: FC = () => {
       </div>
 
       <div className="relative">
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          autoScroll={false}
+          onDragStart={() => { draggingFace.current = true; }}
+          onDragCancel={() => { draggingFace.current = false; }}
+          onDragMove={(event) => { trackPointer(event); }}
+          onDragEnd={(event) => { draggingFace.current = false; onDragEnd(event); }}
+        >
           <div className="flex w-full items-center gap-3 px-1 pt-6 pb-1">
-            <button type="button" aria-label="Perfis anteriores" disabled={page === 0} onClick={() => setAvatarPage((value) => Math.max(0, value - 1))} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#8A7C98] hover:bg-white disabled:opacity-30">
+            <button type="button" aria-label="Perfis anteriores" disabled={!avatarEdges.left} onClick={() => scrollFaces(-1)} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#8A7C98] hover:bg-white disabled:opacity-30">
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <div className="grid min-w-0 flex-1 items-center gap-2" style={{ gridTemplateColumns: 'repeat(14, minmax(0, 1fr))' }}>
+            <div className="grid min-w-0 flex-1 items-center gap-2" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 13fr)' }}>
               <div
                 onMouseEnter={(event) => showCard({ id: user.id, name: user.name, avatar: user.avatar }, event.currentTarget)}
                 onMouseLeave={scheduleHide}
@@ -326,22 +409,24 @@ export const MuralTop: FC = () => {
               >
                 <Face person={{ id: user.id, name: user.name, avatar: user.avatar }} self mood={mine} birthday={celebrates({ id: user.id, name: user.name, avatar: user.avatar })} picked={activeFace === user.id} onMood={() => { setActiveFace(user.id); setMoodOpen((value) => !value); }} />
               </div>
-              <SortableContext items={visiblePeople.map((person) => person.id)} strategy={horizontalListSortingStrategy}>
-                {visiblePeople.map((person) => (
-                  <SortableFace
-                    key={person.id}
-                    person={person}
-                    mood={moodOf(person)}
-                    birthday={celebrates(person)}
-                    picked={activeFace === person.id}
-                    onPick={() => setActiveFace(person.id)}
-                    onEnter={(element) => showCard(person, element)}
-                    onLeave={scheduleHide}
-                  />
-                ))}
-              </SortableContext>
+              <div ref={stripRef} className="avatar-strip flex min-w-0 gap-2 overflow-x-auto">
+                <SortableContext items={people.map((person) => person.id)} strategy={horizontalListSortingStrategy}>
+                  {people.map((person) => (
+                    <SortableFace
+                      key={person.id}
+                      person={person}
+                      mood={moodOf(person)}
+                      birthday={celebrates(person)}
+                      picked={activeFace === person.id}
+                      onPick={() => setActiveFace(person.id)}
+                      onEnter={(element) => showCard(person, element)}
+                      onLeave={scheduleHide}
+                    />
+                  ))}
+                </SortableContext>
+              </div>
             </div>
-            <button type="button" aria-label="Próximos perfis" disabled={page >= pageCount - 1} onClick={() => setAvatarPage((value) => Math.min(pageCount - 1, value + 1))} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#8A7C98] hover:bg-white disabled:opacity-30">
+            <button type="button" aria-label="Próximos perfis" disabled={!avatarEdges.right} onClick={() => scrollFaces(1)} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#8A7C98] hover:bg-white disabled:opacity-30">
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>

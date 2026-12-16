@@ -164,6 +164,18 @@ function byteSpan(header: string | undefined, size: number) {
   return { start, end };
 }
 
+function playableMime(bytes: Buffer, mime: string) {
+  const clean = (mime || '').split(';')[0].trim().toLowerCase();
+  if (clean.startsWith('image/') || clean.startsWith('video/') || clean.startsWith('audio/') || clean === 'application/pdf' || clean.startsWith('text/') || clean.startsWith('application/vnd.') || clean === 'application/msword') return clean;
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes.toString('ascii', 1, 4) === 'PNG') return 'image/png';
+  if (bytes.length >= 6 && bytes.toString('ascii', 0, 3) === 'GIF') return 'image/gif';
+  if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (bytes.length >= 12 && looksLikeIso(bytes)) return 'video/mp4';
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45) return 'video/webm';
+  return clean || 'application/octet-stream';
+}
+
 function sendMedia(req: IncomingMessage, res: ServerResponse, mime: string, name: string, size: number, read: (start: number, end: number) => Buffer | fs.ReadStream) {
   res.setHeader('Content-Type', mime || 'application/octet-stream');
   res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(name)}"`);
@@ -309,7 +321,11 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
   if (req.method === 'GET') {
     if (meta?.done && fs.existsSync(dataFile)) {
       const size = fs.statSync(dataFile).size;
-      sendMedia(req, res, meta.mime, meta.name, size, (start, end) => fs.createReadStream(dataFile, { start, end }));
+      const sample = Buffer.alloc(Math.min(size, 64));
+      const fd = fs.openSync(dataFile, 'r');
+      fs.readSync(fd, sample, 0, sample.length, 0);
+      fs.closeSync(fd);
+      sendMedia(req, res, playableMime(sample, meta.mime), meta.name, size, (start, end) => fs.createReadStream(dataFile, { start, end }));
       return;
     }
     const stored = await readUploadFile(id);
@@ -317,7 +333,7 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
       send(res, 404, { error: 'missing' });
       return;
     }
-    sendMedia(req, res, stored.mime, stored.name, stored.bytes.length, (start, end) => stored.bytes.subarray(start, end + 1));
+    sendMedia(req, res, playableMime(stored.bytes, stored.mime), stored.name, stored.bytes.length, (start, end) => Buffer.from(stored.bytes.subarray(start, end + 1)));
     return;
   }
 

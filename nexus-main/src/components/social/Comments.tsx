@@ -1,5 +1,6 @@
 import { AudioLines, FileText, ImagePlay, ImagePlus, Mic, Plus, Send, Smile, Sticker, Video, X } from 'lucide-react';
 import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { FrameVideo, NaturalImage } from './PhotoGallery';
 import { WaveAudio } from './WaveAudio';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './CommentThread';
 import { ComposerExtras } from './ComposerExtras';
@@ -448,8 +449,8 @@ export const Comments: FC<{
           shiftText(piece.id, before, text);
         }} />
         {piece.type === 'audio' ? <WaveAudio url={piece.url} onRemove={() => remove(piece.id)} /> : null}
-        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
-        {piece.type === 'image' ? <img src={piece.url} alt="" className="block h-auto w-full rounded-xl" /> : null}
+        {piece.type === 'video' ? <FrameVideo src={piece.url} /> : null}
+        {piece.type === 'image' ? <NaturalImage src={piece.url} alt="" /> : null}
         {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
         {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs text-[#4a4560]"><FileText className="h-3.5 w-3.5" />{piece.name || 'Arquivo'}</span> : null}
         {piece.type === 'audio' ? null : (

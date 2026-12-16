@@ -246,13 +246,26 @@ export async function writeStickerLibrary(items, gifs = []) {
   return { mode: 'blob', ok: await writeBlob('stickers', { items, gifs }) };
 }
 
+function looksLikeImage(bytes) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 12) return false;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return true;
+  if (bytes[0] === 0x89 && bytes.toString('ascii', 1, 4) === 'PNG') return true;
+  if (bytes.toString('ascii', 0, 6) === 'GIF87a' || bytes.toString('ascii', 0, 6) === 'GIF89a') return true;
+  if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return true;
+  return false;
+}
+
+function mediaBlob(bytes, contentType) {
+  const payload = Buffer.from(bytes);
+  return new Blob([payload], { type: contentType || 'application/octet-stream' });
+}
+
 async function writeSupabaseSticker(id, bytes, contentType) {
   if (!STICKER_FILE.test(id) || supabaseConfigError()) return false;
   try {
     const db = supabaseClient();
     await db.storage.createBucket(MURAL_BUCKET, { public: false, fileSizeLimit: '209715200' }).catch(() => undefined);
-    const body = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
-    const file = await db.storage.from(MURAL_BUCKET).upload(`stickers/${id}`, body, { contentType, upsert: true });
+    const file = await db.storage.from(MURAL_BUCKET).upload(`stickers/${id}`, mediaBlob(bytes, contentType), { contentType, upsert: true });
     if (file.error) {
       console.error('[unica] sticker write', file.error.message || 'supabase');
       return false;
@@ -278,12 +291,17 @@ async function readSupabaseSticker(id) {
 
 export async function readStickerFile(id) {
   if (!STICKER_FILE.test(id)) return { ok: false, bytes: null, type: '' };
+  const options = [];
+  if (blobToken()) {
+    const file = await getPrivate(`unica/stickers/${id}`);
+    if (file?.bytes?.length && looksLikeImage(file.bytes)) options.push(file);
+  }
   const stored = await readSupabaseSticker(id);
-  if (stored?.bytes?.length) return { mode: 'blob', ok: true, bytes: stored.bytes, type: stored.type };
-  if (!blobToken()) return { mode: 'local', ok: false, bytes: null, type: '' };
-  const file = await getPrivate(`unica/stickers/${id}`);
-  if (!file) return { mode: 'blob', ok: false, bytes: null, type: '' };
-  return { mode: 'blob', ok: true, bytes: file.bytes, type: file.type };
+  if (stored?.bytes?.length && looksLikeImage(stored.bytes)) options.push({ bytes: stored.bytes, type: stored.type || '' });
+  options.sort((a, b) => b.bytes.length - a.bytes.length);
+  const best = options[0];
+  if (!best) return { mode: 'local', ok: false, bytes: null, type: '' };
+  return { mode: 'blob', ok: true, bytes: best.bytes, type: best.type || '' };
 }
 
 const PRIVATE_FILE = /^unica\/(?:stickers\/stk-[a-f0-9]{16}|uploads\/up-[a-f0-9]{16}(?:\.json)?)$/;
@@ -317,13 +335,13 @@ async function writeSupabaseUpload(id, bytes, contentType, meta) {
   try {
     const db = supabaseClient();
     await db.storage.createBucket(MURAL_BUCKET, { public: false, fileSizeLimit: '209715200' }).catch(() => undefined);
-    const body = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
-    const file = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}`, body, { contentType, upsert: true });
-    const info = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}.json`, Buffer.from(JSON.stringify({
+    const payload = Buffer.from(bytes);
+    const file = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}`, mediaBlob(payload, contentType), { contentType, upsert: true });
+    const info = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}.json`, mediaBlob(Buffer.from(JSON.stringify({
       name: String(meta?.name || 'arquivo').slice(0, 180),
       mime: contentType,
-      size: body.length,
-    })), { contentType: 'application/json', upsert: true });
+      size: payload.length,
+    })), 'application/json'), { contentType: 'application/json', upsert: true });
     if (file.error) {
       console.error('[unica] media write', file.error.message || 'supabase');
       return false;
@@ -370,17 +388,21 @@ export async function writeUploadFile(id, bytes, contentType, meta) {
 export async function readUploadFile(id) {
   if (!UPLOAD_FILE.test(id)) return null;
   const stored = await readSupabaseUpload(id);
-  if (stored) return stored;
-  if (!blobToken()) return null;
-  const info = await getPrivate(`unica/uploads/${id}.json`);
-  const file = await getPrivate(`unica/uploads/${id}`);
-  if (!info || !file) return null;
-  try {
-    const meta = JSON.parse(info.bytes.toString('utf8'));
-    return { bytes: file.bytes, mime: String(meta.mime || file.type || 'application/octet-stream'), name: String(meta.name || 'arquivo') };
-  } catch {
-    return { bytes: file.bytes, mime: file.type || 'application/octet-stream', name: 'arquivo' };
+  let remote = null;
+  if (blobToken()) {
+    const info = await getPrivate(`unica/uploads/${id}.json`);
+    const file = await getPrivate(`unica/uploads/${id}`);
+    if (info && file?.bytes?.length) {
+      try {
+        const meta = JSON.parse(info.bytes.toString('utf8'));
+        remote = { bytes: file.bytes, mime: String(meta.mime || file.type || 'application/octet-stream'), name: String(meta.name || 'arquivo') };
+      } catch {
+        remote = { bytes: file.bytes, mime: file.type || 'application/octet-stream', name: 'arquivo' };
+      }
+    }
   }
+  if (remote && stored) return remote.bytes.length >= stored.bytes.length ? remote : stored;
+  return remote || stored;
 }
 
 export async function openDocuments(dir) {

@@ -112,6 +112,7 @@ export async function saveSticker(file: File) {
     const payload = await postSticker({ data: await fileBase64(file) });
     if (!payload.sticker?.url) throw new Error('file');
     const sticker: SavedSticker = { ...payload.sticker, uses: 0, priority: Date.now(), usedAt: new Date().toISOString() };
+    await keepStickerFile(sticker.url, file);
     writeShelf([sticker, ...readShelf().filter((item) => item.url !== sticker.url)]);
     return sticker;
   } catch (error) {
@@ -126,6 +127,7 @@ export async function saveSticker(file: File) {
       priority: Date.now(),
       usedAt: new Date().toISOString(),
     };
+    await keepStickerFile(sticker.url, file);
     writeShelf([sticker, ...readShelf().filter((item) => item.url !== sticker.url)]);
     return sticker;
   }
@@ -229,8 +231,95 @@ export function prioritizeSticker(url: string) {
 export async function forgetSticker(url: string) {
   const id = stickerId(url);
   if (id) await postSticker({ forget: id }).catch(() => undefined);
+  await dropStickerFile(url);
   writeShelf(readShelf().filter((item) => item.url !== url));
   rememberSticker(url, false);
+}
+
+const FILE_DB = 'unica-sticker-files';
+const FILE_STORE = 'files';
+
+function fileKey(url: string) {
+  return /^\/api\/(?:stickers|uploads)\/((?:stk|up)-[a-f0-9]{16})$/.exec(url)?.[1] ?? '';
+}
+
+function openFiles() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(FILE_DB, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(FILE_STORE)) db.createObjectStore(FILE_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('file'));
+  });
+}
+
+export async function keepStickerFile(url: string, file: Blob) {
+  const key = fileKey(url);
+  if (!key || file.size < 32) return;
+  try {
+    const db = await openFiles();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(FILE_STORE, 'readwrite');
+      tx.objectStore(FILE_STORE).put(file, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('file'));
+    });
+    db.close();
+  } catch {
+    /* a cópia local é só reserva; a figurinha continua no servidor */
+  }
+}
+
+export async function stickerFileUrl(url: string) {
+  const key = fileKey(url);
+  if (!key) return '';
+  const db = await openFiles();
+  const file = await new Promise<Blob | null>((resolve, reject) => {
+    const tx = db.transaction(FILE_STORE, 'readonly');
+    const request = tx.objectStore(FILE_STORE).get(key);
+    request.onsuccess = () => resolve(request.result instanceof Blob ? request.result : null);
+    request.onerror = () => reject(request.error ?? new Error('file'));
+  });
+  db.close();
+  return file && file.size > 32 ? URL.createObjectURL(file) : '';
+}
+
+async function dropStickerFile(url: string) {
+  const key = fileKey(url);
+  if (!key) return;
+  const db = await openFiles().catch(() => null);
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(FILE_STORE, 'readwrite');
+    tx.objectStore(FILE_STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+  db.close();
+}
+
+async function hasStickerFile(url: string) {
+  const key = fileKey(url);
+  if (!key) return false;
+  const db = await openFiles();
+  const found = await new Promise<boolean>((resolve, reject) => {
+    const request = db.transaction(FILE_STORE, 'readonly').objectStore(FILE_STORE).get(key);
+    request.onsuccess = () => resolve(request.result instanceof Blob && request.result.size > 32);
+    request.onerror = () => reject(request.error ?? new Error('file'));
+  });
+  db.close();
+  return found;
+}
+
+export async function cacheStickerUrl(url: string) {
+  if (await hasStickerFile(url)) return;
+  const response = await fetch(url, { credentials: 'include' });
+  if (!response.ok) return;
+  const blob = await response.blob();
+  if (blob.size < 1000 || !blob.type.startsWith('image/')) return;
+  await keepStickerFile(url, blob);
 }
 
 export async function saveGif(url: string, title: string) {
