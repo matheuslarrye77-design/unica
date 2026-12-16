@@ -1,3 +1,4 @@
+import { uploadMedia } from '@/lib/feed';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { authHeaders, getDemoId } from '@/lib/session';
 import { generateId } from '@/lib/utils';
@@ -148,12 +149,38 @@ export function resolveJournalAsset(value: string) {
     ?? '';
 }
 
+function writeCovers(next: JournalCoverAsset[]) {
+  localStorage.setItem(COVERS_KEY, JSON.stringify(next.slice(0, 40)));
+  notify();
+}
+
 export function saveJournalCover(url: string) {
   const asset: JournalCoverAsset = { id: generateId(), url, createdAt: new Date().toISOString() };
-  const next = [asset, ...journalCovers()].slice(0, 40);
-  localStorage.setItem(COVERS_KEY, JSON.stringify(next));
-  notify();
+  writeCovers([asset, ...journalCovers()]);
+  pushJournal();
   return asset;
+}
+
+function replaceCoverUrl(id: string, url: string) {
+  writeCovers(journalCovers().map((item) => (item.id === id ? { ...item, url } : item)));
+}
+
+function durableCover(url: string) {
+  return url.startsWith('/api/') || url.startsWith('/jornal/') || url.startsWith('https://') || url.startsWith('http://');
+}
+
+function shareableCovers() {
+  return journalCovers().filter((item) => durableCover(item.url));
+}
+
+function adoptRemoteCovers(remote: JournalCoverAsset[]) {
+  const map = new Map<string, JournalCoverAsset>();
+  [...journalCovers(), ...remote].forEach((item) => {
+    if (!item.id || !item.url) return;
+    const current = map.get(item.id);
+    if (!current || (!durableCover(current.url) && durableCover(item.url))) map.set(item.id, item);
+  });
+  writeCovers([...map.values()].sort((left, right) => right.createdAt.localeCompare(left.createdAt)));
 }
 
 export function saveJournalInline(url: string) {
@@ -165,8 +192,8 @@ export function saveJournalInline(url: string) {
 }
 
 export function deleteJournalCover(id: string) {
-  localStorage.setItem(COVERS_KEY, JSON.stringify(journalCovers().filter((item) => item.id !== id)));
-  notify();
+  writeCovers(journalCovers().filter((item) => item.id !== id));
+  pushJournal();
 }
 
 export function isUserCover(cover: string) {
@@ -843,6 +870,7 @@ export function toggleJournalCommentLike(articleId: string, commentId: string, n
 }
 
 let remoteReady = false;
+let coversReady = false;
 let dirty = false;
 let pushing = false;
 let pushTries = 0;
@@ -871,7 +899,7 @@ function pushJournal() {
     method: 'PUT',
     credentials: 'include',
     headers: journalHeaders(),
-    body: JSON.stringify({ articles: snapshot, deletedIds }),
+    body: JSON.stringify({ articles: snapshot, deletedIds, ...(coversReady ? { covers: shareableCovers() } : {}) }),
   }).then((response) => {
     pushing = false;
     if (!response.ok) {
@@ -909,7 +937,7 @@ async function hydrateJournal() {
   try {
     const response = await fetch('/api/journal', { credentials: 'include', headers: journalHeaders() });
     if (!response.ok) return;
-    const data = await response.json() as { initialized?: boolean; articles?: unknown[]; deletedIds?: unknown[]; savedIds?: unknown[] };
+    const data = await response.json() as { initialized?: boolean; articles?: unknown[]; deletedIds?: unknown[]; savedIds?: unknown[]; covers?: unknown[] };
     const remoteSaved = Array.isArray(data.savedIds) ? data.savedIds.filter((id): id is string => typeof id === 'string') : [];
     const localSaved = readSavedIds();
     if (!remoteSaved.length && localSaved.length) pushSaved(localSaved);
@@ -918,6 +946,17 @@ async function hydrateJournal() {
       const merged = writeSaved([...localSaved, ...remoteSaved]);
       pushSaved(merged);
     }
+    const remoteCovers = Array.isArray(data.covers) ? data.covers.flatMap((item) => {
+      if (!item || typeof item !== 'object') return [];
+      const row = item as { id?: unknown; url?: unknown; createdAt?: unknown };
+      const id = typeof row.id === 'string' ? row.id : '';
+      const url = typeof row.url === 'string' ? row.url : '';
+      const createdAt = typeof row.createdAt === 'string' ? row.createdAt : '';
+      if (!id || !durableCover(url)) return [];
+      return [{ id, url, createdAt }];
+    }) : [];
+    adoptRemoteCovers(remoteCovers);
+    coversReady = true;
     const remoteDeleted = Array.isArray(data.deletedIds) ? data.deletedIds.filter((id): id is string => typeof id === 'string') : [];
     const localIds = new Set(articles.map((article) => article.id));
     const trackDeletions = localStorage.getItem(STORAGE_KEY) !== null || localStorage.getItem(READY_KEY) === '1';
@@ -938,13 +977,33 @@ async function hydrateJournal() {
       adoptJournal(merged);
       remoteReady = true;
       if (dirty || extras.length || deleted.length !== remoteDeleted.length) pushJournal();
+      void promoteLocalCovers();
       return;
     }
     remoteReady = true;
     pushJournal();
+    void promoteLocalCovers();
   } catch {
     /* keep the copy already on this browser */
   }
+}
+
+async function promoteLocalCovers() {
+  const pending = journalCovers().filter((item) => item.url.startsWith('data:image/'));
+  let changed = false;
+  for (const item of pending) {
+    try {
+      const blob = await (await fetch(item.url)).blob();
+      const file = new File([blob], 'capa.jpg', { type: blob.type || 'image/jpeg' });
+      const uploaded = await uploadMedia(file);
+      if (!uploaded.url) continue;
+      replaceCoverUrl(item.id, uploaded.url);
+      changed = true;
+    } catch {
+      /* a cópia local continua até a próxima visita */
+    }
+  }
+  if (changed) pushJournal();
 }
 
 if (typeof window !== 'undefined') void hydrateJournal();

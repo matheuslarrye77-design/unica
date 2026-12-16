@@ -412,22 +412,46 @@ export function extraApi(): Connect.NextHandleFunction {
 
   function loadJournal() {
     try {
-      const parsed = JSON.parse(fs.readFileSync(journalFile, 'utf8')) as { initialized?: boolean; articles?: unknown; deletedIds?: unknown; saved?: unknown; documentSaved?: unknown };
+      const parsed = JSON.parse(fs.readFileSync(journalFile, 'utf8')) as { initialized?: boolean; articles?: unknown; deletedIds?: unknown; saved?: unknown; documentSaved?: unknown; covers?: unknown };
       return {
         initialized: Boolean(parsed.initialized),
         articles: Array.isArray(parsed.articles) ? parsed.articles : [],
         deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds.filter((id): id is string => typeof id === 'string') : [],
         saved: readSavedMap(parsed.saved),
         documentSaved: readSavedMap(parsed.documentSaved),
+        covers: readCovers(parsed.covers),
       };
     } catch {
-      return { initialized: false, articles: [] as unknown[], deletedIds: [] as string[], saved: {} as Record<string, string[]>, documentSaved: {} as Record<string, string[]> };
+      return { initialized: false, articles: [] as unknown[], deletedIds: [] as string[], saved: {} as Record<string, string[]>, documentSaved: {} as Record<string, string[]>, covers: [] as { id: string; url: string; createdAt: string }[] };
     }
   }
 
-  function saveJournal(store: { initialized: boolean; articles: unknown[]; deletedIds: string[]; saved?: Record<string, string[]>; documentSaved?: Record<string, string[]> }) {
+  function readCovers(value: unknown) {
+    if (!Array.isArray(value)) return [] as { id: string; url: string; createdAt: string }[];
+    return value.flatMap((entry) => {
+      if (!entry || typeof entry !== 'object') return [];
+      const row = entry as Record<string, unknown>;
+      const id = clip(row.id, 80).trim();
+      const url = clip(row.url, 2000).trim();
+      const createdAt = clip(row.createdAt, 40);
+      if (!id || !url) return [];
+      if (!url.startsWith('/api/') && !url.startsWith('/jornal/') && !url.startsWith('https://') && !url.startsWith('http://')) return [];
+      return [{ id, url, createdAt }];
+    }).slice(0, 40);
+  }
+
+  function keptCovers() {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(journalFile, 'utf8')) as { covers?: unknown };
+      return readCovers(parsed.covers);
+    } catch {
+      return [] as { id: string; url: string; createdAt: string }[];
+    }
+  }
+
+  function saveJournal(store: { initialized: boolean; articles: unknown[]; deletedIds: string[]; saved?: Record<string, string[]>; documentSaved?: Record<string, string[]>; covers?: { id: string; url: string; createdAt: string }[] }) {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(journalFile, JSON.stringify({ ...store, saved: store.saved ?? {}, documentSaved: store.documentSaved ?? {} }));
+    fs.writeFileSync(journalFile, JSON.stringify({ ...store, covers: store.covers ?? keptCovers(), saved: store.saved ?? {}, documentSaved: store.documentSaved ?? {} }));
   }
 
   function presentJournal(store: { initialized: boolean; articles: unknown[]; deletedIds: string[] }) {
@@ -2395,7 +2419,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (current.initialized && (next.articles.length !== current.articles.length || next.deletedIds.length !== current.deletedIds.length)) {
           saveJournal({ initialized: true, articles: next.articles as Record<string, unknown>[], deletedIds: next.deletedIds, saved: current.saved, documentSaved: current.documentSaved });
         }
-        send(res, 200, { ...next, savedIds: current.saved[user.id] ?? [] });
+        send(res, 200, { ...next, covers: current.covers, savedIds: current.saved[user.id] ?? [] });
         return;
       }
 
@@ -2411,7 +2435,7 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'PUT' && url === '/api/journal') {
         if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as { articles?: unknown; deletedIds?: unknown };
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { articles?: unknown; deletedIds?: unknown; covers?: unknown };
         const current = loadJournal();
         const deletedIds = [...new Set([
           ...current.deletedIds,
@@ -2423,7 +2447,8 @@ export function extraApi(): Connect.NextHandleFunction {
           .slice(0, 400)
           .map((item) => cleanJournalArticle(item))
           .filter((article): article is NonNullable<ReturnType<typeof cleanJournalArticle>> => article !== null && !blocked.has(article.id));
-        const next = { initialized: true, articles, deletedIds, saved: current.saved, documentSaved: current.documentSaved };
+        const covers = Array.isArray(body.covers) ? readCovers(body.covers) : current.covers;
+        const next = { initialized: true, articles, deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers };
         saveJournal(next);
         send(res, 200, next);
         return;

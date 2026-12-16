@@ -130,7 +130,7 @@ export const JournalArticlePage: FC = () => {
                 {article.status === 'draft' ? ' · Rascunho' : ''}
                 {article.status === 'removed' ? ' · Na lixeira' : ''}
               </p>
-              {articleCover(article) ? <ZoomImage src={articleCover(article) ?? ''} className="mb-[22px] aspect-[16/8] w-full rounded-2xl object-cover" /> : null}
+              {articleCover(article) ? <ZoomImage natural src={articleCover(article) ?? ''} className="mb-[22px] block w-full rounded-2xl" /> : null}
               <JournalRichText content={article.content} media={article.media} className="space-y-[22px] text-base leading-[1.75]" />
               {article.media.some((item) => (item.kind === 'image' ? !article.content.includes(`{{img:${item.url}}}`) : !article.content.includes(`{{file:${item.kind}:${item.url}}}`))) ? (
                 <div className="mt-[22px] space-y-4">

@@ -77,9 +77,9 @@ export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; clas
             return <video key={piece.id} controls playsInline preload="auto" src={resolveJournalAsset(piece.url)} className="my-3 block h-auto max-h-[420px] w-full rounded-2xl bg-black object-contain" />;
           }
           return (
-            <a key={piece.id} href={resolveJournalAsset(piece.url)} download={name} className="my-3 inline-flex w-fit max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 text-xs text-[#4a4560]">
-              <FileText className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{name}</span>
+            <a key={piece.id} href={resolveJournalAsset(piece.url)} download={name} className="my-3 flex w-full items-center gap-2 rounded-xl border border-[#e7e3f2] bg-white px-3 py-2 text-sm text-[#1f1b2e]">
+              <FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />
+              <span className="min-w-0 truncate">{name}</span>
             </a>
           );
         }

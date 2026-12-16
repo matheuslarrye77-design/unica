@@ -375,8 +375,13 @@ export const JournalCommentBox: FC<{
         {piece.type === 'video' ? <FrameVideo src={piece.url} /> : null}
         {piece.type === 'image' ? <NaturalImage src={piece.url} alt="" /> : null}
         {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
-        {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs"><FileText className="h-3.5 w-3.5" />{piece.name || 'Arquivo'}</span> : null}
-        {piece.type === 'audio' ? null : <button type="button" aria-label="Remover arquivo" className="absolute right-1 top-1 z-20 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e]" onClick={() => drop(piece.id)}><X className="h-3 w-3" /></button>}
+        {piece.type === 'document' ? (
+          <span className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#e7e3f2] bg-white px-3 py-2 text-sm text-[#1f1b2e]">
+            <span className="flex min-w-0 items-center gap-2"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" /><span className="min-w-0 truncate">{piece.name || 'Arquivo'}</span></span>
+            <button type="button" aria-label="Remover arquivo" className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[#9D174D] hover:bg-[#fff1f1]" onClick={() => drop(piece.id)}><X className="h-4 w-4" /></button>
+          </span>
+        ) : null}
+        {piece.type === 'audio' || piece.type === 'document' ? null : <button type="button" aria-label="Remover arquivo" className="absolute right-1 top-1 z-20 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e]" onClick={() => drop(piece.id)}><X className="h-3 w-3" /></button>}
       </div>
     );
   }

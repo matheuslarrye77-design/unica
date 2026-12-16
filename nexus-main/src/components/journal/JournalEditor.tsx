@@ -2,7 +2,6 @@ import { ImageCrop } from '@/components/journal/ImageCrop';
 import { AudioTrim } from '@/components/social/AudioTrim';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { JournalCover, JournalRichText, categoryTone } from '@/components/journal/JournalVisual';
 import { useJournalCovers } from '@/components/journal/useJournal';
 import {
@@ -29,7 +28,7 @@ import {
 } from '@/data/journal';
 import { classifyFile, uploadMedia } from '@/lib/feed';
 import { cn, generateId } from '@/lib/utils';
-import { Calendar, ChevronDown, Eye, Image as ImageIcon, Maximize2, Minimize2, Paperclip, Pin, Search, Send, Trash2, Upload, X } from 'lucide-react';
+import { AudioLines, Calendar, ChevronDown, Eye, FileText, Image as ImageIcon, ImagePlus, Maximize2, Minimize2, Paperclip, Pin, Search, Send, Trash2, Upload, Video, X } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type FC, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
@@ -318,7 +317,7 @@ const AttachedMedia: FC<{ items: JournalMedia[]; onRemove?: (id: string) => void
           {item.kind === 'audio' ? <WaveAudio url={resolveJournalAsset(item.url)} start={item.start} duration={item.duration} /> : null}
           {item.kind === 'video' ? <video controls playsInline src={resolveJournalAsset(item.url)} className="block h-auto max-h-[420px] w-full rounded-lg bg-black object-contain" /> : null}
           {item.kind === 'image' ? <img src={resolveJournalAsset(item.url)} alt="" className="max-h-28 rounded-lg object-contain" /> : null}
-          {item.kind === 'document' ? <a href={resolveJournalAsset(item.url)} target="_blank" rel="noreferrer" className="block truncate text-[13px] font-medium text-[#3600C2] underline">{item.name}</a> : null}
+          {item.kind === 'document' ? <a href={resolveJournalAsset(item.url)} target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium text-[#1f1b2e]"><span className="grid h-4 w-4 shrink-0 text-[#6644e0]"><FileText className="h-4 w-4" /></span><span className="truncate">{item.name}</span></a> : null}
         </span>
         {onRemove ? <button type="button" aria-label="Remover anexo" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#9D174D] hover:bg-white" onClick={() => onRemove(item.id)}><X className="h-4 w-4" /></button> : null}
       </li>
@@ -481,14 +480,23 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       span.append(video, remove);
       return;
     }
-    span.className = 'group relative my-1 inline-flex max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs text-[#4a4560]';
+    span.className = 'group relative my-2 block w-full';
+    span.style.display = 'block';
+    span.style.width = '100%';
+    const row = document.createElement('span');
+    row.className = 'flex w-full items-center justify-between gap-3 rounded-xl border border-[#e7e3f2] bg-white px-3 py-2 text-sm text-[#1f1b2e]';
+    const left = document.createElement('span');
+    left.className = 'flex min-w-0 items-center gap-2';
     const icon = document.createElement('span');
-    icon.className = 'grid h-3.5 w-3.5 shrink-0 text-[#4a4560]';
-    icon.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>';
+    icon.className = 'grid h-4 w-4 shrink-0 text-[#6644e0]';
+    icon.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>';
     const name = document.createElement('span');
     name.className = 'min-w-0 truncate';
     name.textContent = piece.name || 'Arquivo';
-    span.append(icon, name, remove);
+    left.append(icon, name);
+    remove.className = 'grid h-7 w-7 shrink-0 place-items-center rounded-full text-[16px] leading-none text-[#9D174D] hover:bg-[#fff1f1]';
+    row.append(left, remove);
+    span.append(row);
   }
 
   function fileSpan(piece: Extract<JournalPiece, { kind: 'video' | 'audio' | 'document' }>) {
@@ -759,6 +767,8 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   const videoInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const documentInput = useRef<HTMLInputElement>(null);
+  const filesButton = useRef<HTMLButtonElement>(null);
+  const [filesMenu, setFilesMenu] = useState<{ bottom: number; left: number; width: number } | null>(null);
   const fieldEditor = useRef<DescriptionHandle>(null);
   const savedOnClose = useRef(false);
   const [title, setTitle] = useState('');
@@ -824,6 +834,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     setInlineQueue([]);
     setAttachQueue([]);
     setCategoryOpen(false);
+    setFilesMenu(null);
   }, [open, article, author]);
 
   useEffect(() => {
@@ -831,6 +842,17 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     const timer = window.setTimeout(() => { allowGrow.current = true; }, 450);
     return () => window.clearTimeout(timer);
   }, [open]);
+
+  useEffect(() => {
+    if (!filesMenu) return;
+    function close(event: PointerEvent) {
+      const target = event.target;
+      if (target instanceof Element && target.closest('[data-journal-files], [data-composer-menu]')) return;
+      setFilesMenu(null);
+    }
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [filesMenu]);
 
   useEffect(() => {
     if (dateLocked) setDate(todayInput());
@@ -922,11 +944,38 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
 
   async function confirmCover(file: File) {
     setCoverFile(null);
-    const stored = await storedImage(file, saveJournalCover);
-    if (stored) {
-      setCover(stored);
+    beginUpload('capa');
+    try {
+      const uploaded = await uploadMedia(file, (ratio) => setUpload({ label: 'capa', ratio }));
+      const asset = saveJournalCover(uploaded.url);
+      setCover(`lib:${asset.id}`);
       setLibrary(false);
+    } catch {
+      const stored = await storedImage(file, saveJournalCover);
+      if (stored) {
+        setCover(stored);
+        setLibrary(false);
+      }
+    } finally {
+      finishUpload();
     }
+  }
+
+  function placeFilesMenu() {
+    const node = filesButton.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    const width = Math.min(230, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    setFilesMenu({ bottom: window.innerHeight - rect.top + 8, left, width });
+  }
+
+  function toggleFilesMenu() {
+    if (filesMenu) {
+      setFilesMenu(null);
+      return;
+    }
+    placeFilesMenu();
   }
 
   async function confirmInline(file: File) {
@@ -1077,8 +1126,14 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
         onPointerDown={(event) => {
           const target = event.target as HTMLElement | null;
           if (categoryOpen && !target?.closest('[data-category-menu]')) setCategoryOpen(false);
+          if (filesMenu && !target?.closest('[data-journal-files], [data-composer-menu]')) setFilesMenu(null);
         }}
         onEscapeKeyDown={(event) => {
+          if (filesMenu) {
+            event.preventDefault();
+            setFilesMenu(null);
+            return;
+          }
           if (library) {
             event.preventDefault();
             setLibrary(false);
@@ -1196,17 +1251,9 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
         {preview ? null : (
           <>
             <div className="flex shrink-0 items-center gap-2.5 border-t border-[#e8e4f4] bg-white px-[26px] py-3.5 pb-[18px]">
-              <DropdownMenu>
-                <DropdownMenuTrigger className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[#4a4560] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#4f33b8]">
-                  <Paperclip className="h-[17px] w-[17px]" /> Arquivos <ChevronDown className="h-3.5 w-3.5" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="z-[80] rounded-2xl">
-                  <DropdownMenuItem onSelect={() => openFile(audioInput.current)}>Enviar áudio</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => openFile(videoInput.current)}>Enviar vídeo</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => openFile(imageInput.current)}>Enviar imagem</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => openFile(documentInput.current)}>Enviar documentos</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <button type="button" ref={filesButton} data-journal-files aria-label="Adicionar conteúdo" aria-expanded={Boolean(filesMenu)} onClick={toggleFilesMenu} className={cn('inline-flex h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[#4a4560] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#4f33b8]', filesMenu && 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]')}>
+                <Paperclip className="h-[17px] w-[17px]" /> Arquivos
+              </button>
               {canAutosave ? <button type="button" onClick={() => publish('draft')} className="h-11 rounded-full px-3.5 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Rascunho</button> : null}
               <span className="flex-1" />
               <span className="group relative">
@@ -1219,7 +1266,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                   <span className="absolute top-full right-[11px] border-[7px] border-transparent border-t-[#1f1b2e]" />
                 </span>
               </span>
-              <button type="button" aria-label="Pré-visualizar" onClick={() => setPreview(true)} className="grid h-11 w-11 place-items-center rounded-full bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#6644e0]">
+              <button type="button" aria-label="Pré-visualizar" onClick={() => { setWriting(false); setGrown(null); setFilesMenu(null); setPreview(true); }} className="grid h-11 w-11 place-items-center rounded-full bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#6644e0]">
                 <Eye className="h-[18px] w-[18px]" />
               </button>
               <button type="button" onClick={() => publish('published')} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#2b62e8] px-[22px] text-[15px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(43,98,232,0.8)] transition hover:brightness-110">
@@ -1294,7 +1341,16 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           <ImageCrop key={`${attachFile.name}-${attachFile.size}-${attachFile.lastModified}-${attachQueue.length}`} file={attachFile} onCancel={() => setAttachQueue((current) => current.slice(1))} onConfirm={(file) => void confirmAttach(file)} />,
           document.body,
         ) : null}
-        {writing ? (
+        {filesMenu ? createPortal(
+          <div data-composer-menu role="menu" aria-label="Adicionar conteúdo" className="fixed z-[80] flex flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ bottom: filesMenu.bottom, left: filesMenu.left, width: filesMenu.width }}>
+            <FileChoice icon={ImagePlus} label="Foto" onClick={() => { setFilesMenu(null); openFile(imageInput.current); }} />
+            <FileChoice icon={Video} label="Vídeo" onClick={() => { setFilesMenu(null); openFile(videoInput.current); }} />
+            <FileChoice icon={AudioLines} label="Áudio" onClick={() => { setFilesMenu(null); openFile(audioInput.current); }} />
+            <FileChoice icon={FileText} label="Documento" onClick={() => { setFilesMenu(null); openFile(documentInput.current); }} />
+          </div>,
+          document.body,
+        ) : null}
+        {writing && !preview ? (
           <div className="absolute inset-x-0 top-0 bottom-[76px] z-20 flex flex-col bg-white px-[26px] py-4" role="dialog" aria-label="Descrição ampliada">
             <div className="mb-3 flex items-center justify-between gap-3">
               <p className="text-[15px] font-semibold text-[#241B33]">Descrição</p>
@@ -1315,3 +1371,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     </Dialog>
   );
 };
+
+const FileChoice: FC<{ icon: FC<{ className?: string }>; label: string; onClick: () => void }> = ({ icon: Icon, label, onClick }) => (
+  <button type="button" role="menuitem" onClick={onClick} className="flex h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
+    <Icon className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />
+    {label}
+  </button>
+);

@@ -230,7 +230,7 @@ function CommentMediaBlock({ media, saveStickers }: { media?: CommentMedia[]; sa
         <div className="mt-1.5 flex w-full flex-col gap-1.5">
           {files.map((item, index) => item.kind === 'audio'
             ? <WaveAudio key={`${item.url}-${index}`} url={item.url} />
-            : <a key={`${item.url}-${index}`} href={item.url} download={item.name} className="inline-flex w-fit max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm text-[#4a4560] shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{item.name || 'Arquivo'}</a>)}
+            : <a key={`${item.url}-${index}`} href={item.url} download={item.name} className="flex w-full items-center gap-2 rounded-xl border border-[#e7e3f2] bg-white px-3 py-2 text-sm text-[#1f1b2e]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" /><span className="min-w-0 truncate">{item.name || 'Arquivo'}</span></a>)}
         </div>
       ) : null}
       {visuals.some((item) => item.kind === 'sticker' || item.kind === 'gif') ? (
