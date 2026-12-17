@@ -19,6 +19,12 @@ function restoreNestedPath(req: IncomingMessage) {
   req.url = `${restored}${query ? `?${query}` : ''}`;
 }
 
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
+
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   restoreNestedPath(req);
   const raw = req.url ?? '/';

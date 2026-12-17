@@ -104,6 +104,17 @@ function sniff(buf: Buffer, mime: string) {
 }
 
 function readBody(req: IncomingMessage, max: number) {
+  const preset = (req as IncomingMessage & { body?: unknown }).body;
+  if (Buffer.isBuffer(preset)) {
+    if (preset.length > max) return Promise.reject(new Error('size'));
+    return Promise.resolve(preset);
+  }
+  if (typeof preset === 'string') {
+    const body = Buffer.from(preset);
+    if (body.length > max) return Promise.reject(new Error('size'));
+    return Promise.resolve(body);
+  }
+  if (req.readableEnded) return Promise.resolve(Buffer.alloc(0));
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -123,15 +134,23 @@ function readBody(req: IncomingMessage, max: number) {
 
 const DIRECT_CAP = 4 * 1024 * 1024;
 
+function normalizeMime(mime: string) {
+  const clean = mime.split(';')[0].trim().toLowerCase();
+  if (clean === 'image/jpg' || clean === 'image/pjpeg' || clean === 'image/x-citrix-jpeg') return 'image/jpeg';
+  if (clean === 'image/x-png') return 'image/png';
+  return clean;
+}
+
 async function finishUpload(meta: Meta, dataFile: string, metaFile: string) {
   const sample = Buffer.alloc(256 * 1024);
   const fd = fs.openSync(dataFile, 'r');
   const read = fs.readSync(fd, sample, 0, sample.length, 0);
   fs.closeSync(fd);
+  meta.mime = normalizeMime(meta.mime);
   if (!sniff(sample.subarray(0, read), meta.mime)) {
     fs.rmSync(dataFile, { force: true });
     fs.rmSync(metaFile, { force: true });
-    return null;
+    return { error: 'type' as const, bytes: read };
   }
   meta.done = true;
   fs.writeFileSync(metaFile, JSON.stringify(meta));
@@ -139,9 +158,17 @@ async function finishUpload(meta: Meta, dataFile: string, metaFile: string) {
   const stored = await writeUploadFile(meta.id, bytes, meta.mime, { name: meta.name });
   if (!stored) {
     console.error('[unica] media write', 'upload');
-    return null;
+    return { error: 'storage' as const };
   }
   return { url: `/api/uploads/${meta.id}`, name: meta.name, mime: meta.mime };
+}
+
+function sendFinished(res: ServerResponse, done: { url: string; name: string; mime: string } | { error: 'type' | 'storage'; bytes?: number } | null) {
+  if (!done || !('url' in done)) {
+    send(res, done?.error === 'storage' ? 503 : 400, { error: done?.error || 'type' });
+    return false;
+  }
+  return done;
 }
 
 function byteSpan(header: string | undefined, size: number) {
@@ -248,7 +275,7 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
   fs.mkdirSync(root, { recursive: true });
 
   if (req.method === 'POST' && url === '/api/uploads' && req.headers['x-upload-direct'] === '1') {
-    const mime = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    const mime = normalizeMime(String(req.headers['content-type'] ?? ''));
     const limit = LIMITS[mime];
     let rawName = 'arquivo';
     try {
@@ -278,11 +305,8 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
     const dataFile = path.join(root, id);
     fs.writeFileSync(metaFile, JSON.stringify(meta));
     fs.writeFileSync(dataFile, bytes);
-    const done = await finishUpload(meta, dataFile, metaFile);
-    if (!done) {
-      send(res, 400, { error: 'type' });
-      return;
-    }
+    const done = sendFinished(res, await finishUpload(meta, dataFile, metaFile));
+    if (!done) return;
     send(res, 201, done);
     return;
   }
@@ -295,7 +319,7 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
       req.on('error', reject);
     });
     const body = JSON.parse(raw || '{}') as { name?: string; mime?: string; size?: number };
-    const mime = String(body.mime ?? '');
+    const mime = normalizeMime(String(body.mime ?? ''));
     const size = Number(body.size ?? 0);
     const limit = LIMITS[mime];
     const name = String(body.name ?? 'arquivo').replace(/[^\w.\- ()]/g, '').slice(0, 180);
@@ -360,11 +384,8 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
       const received = await writeChunk(req, dataFile, offset, meta.size);
       meta.received += received;
       if (meta.received === meta.size) {
-        const done = await finishUpload(meta, dataFile, metaFile);
-        if (!done) {
-          send(res, 400, { error: 'type' });
-          return;
-        }
+        const done = sendFinished(res, await finishUpload(meta, dataFile, metaFile));
+        if (!done) return;
         send(res, 200, { received: meta.received, ...done });
         return;
       }
@@ -385,11 +406,8 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
       send(res, 409, { error: 'incomplete', received: meta.received });
       return;
     }
-    const done = await finishUpload(meta, dataFile, metaFile);
-    if (!done) {
-      send(res, 400, { error: 'type' });
-      return;
-    }
+    const done = sendFinished(res, await finishUpload(meta, dataFile, metaFile));
+    if (!done) return;
     send(res, 200, done);
     return;
   }

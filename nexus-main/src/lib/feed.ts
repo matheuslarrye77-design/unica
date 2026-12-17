@@ -45,6 +45,12 @@ function fileMime(file: File) {
   if (name.endsWith('.ogg') && type !== 'video/ogg') return 'audio/ogg';
   if (name.endsWith('.wmv') || name.endsWith('.asf') || type === 'video/x-ms-wmv' || type === 'video/x-ms-asf') return 'video/x-ms-wmv';
   if (type === 'application/mp4') return 'video/mp4';
+  if (type === 'image/jpg' || type === 'image/pjpeg' || type === 'image/x-citrix-jpeg') return 'image/jpeg';
+  if (type === 'image/x-png') return 'image/png';
+  if (name.endsWith('.png')) return 'image/png';
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+  if (name.endsWith('.webp')) return 'image/webp';
+  if (name.endsWith('.gif')) return 'image/gif';
   if (type && type !== 'application/octet-stream') return type;
   if (name.endsWith('.mp4') || name.endsWith('.m4v')) return 'video/mp4';
   if (name.endsWith('.mov')) return 'video/quicktime';

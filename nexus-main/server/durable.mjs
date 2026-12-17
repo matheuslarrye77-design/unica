@@ -203,6 +203,7 @@ async function writeRaw(pathname, body, contentType) {
   const storeId = activeStoreId();
   if (!token || !storeId) return false;
   try {
+    const payload = typeof body === 'string' ? body : new Uint8Array(body);
     const response = await fetch(`https://vercel.com/api/blob/?pathname=${pathname}`, {
       method: 'PUT',
       headers: blobHeaders(token, storeId, {
@@ -211,7 +212,8 @@ async function writeRaw(pathname, body, contentType) {
         'x-add-random-suffix': '0',
         'x-allow-overwrite': '1',
       }),
-      body,
+      body: payload,
+      duplex: 'half',
     });
     if (!response.ok) {
       console.error('[unica] document write', response.status);
@@ -257,7 +259,9 @@ function looksLikeImage(bytes) {
 
 function mediaBlob(bytes, contentType) {
   const payload = Buffer.from(bytes);
-  return new Blob([payload], { type: contentType || 'application/octet-stream' });
+  const copy = new Uint8Array(payload.byteLength);
+  copy.set(payload);
+  return new Blob([copy], { type: contentType || 'application/octet-stream' });
 }
 
 async function writeSupabaseSticker(id, bytes, contentType) {
@@ -376,16 +380,31 @@ async function readSupabaseUpload(id) {
   }
 }
 
+function uploadRecord(id, bytes, contentType, meta) {
+  return {
+    name: String(meta?.name || 'arquivo').slice(0, 180),
+    mime: contentType,
+    size: bytes.length,
+    data: Buffer.from(bytes).toString('base64'),
+  };
+}
+
 export async function writeUploadFile(id, bytes, contentType, meta) {
   if (!UPLOAD_FILE.test(id)) return false;
   const hasSupabase = !supabaseConfigError();
   const hasBlob = Boolean(blobToken());
   if (!hasSupabase && !hasBlob) return true;
-  const stored = hasSupabase ? await writeSupabaseUpload(id, bytes, contentType, meta) : false;
+  const payload = Buffer.from(bytes);
+  const stored = hasSupabase ? await writeSupabaseUpload(id, payload, contentType, meta) : false;
   if (!hasBlob) return stored;
-  const file = await putPrivate(`unica/uploads/${id}`, bytes, contentType);
-  const info = await putPrivate(`unica/uploads/${id}.json`, Buffer.from(JSON.stringify({ name: String(meta?.name || 'arquivo').slice(0, 180), mime: contentType, size: bytes.length })), 'application/json');
-  return Boolean(stored || (file && info));
+  const file = await putPrivate(`unica/uploads/${id}`, payload, contentType);
+  if (file) {
+    await putPrivate(`unica/uploads/${id}.json`, Buffer.from(JSON.stringify({ name: String(meta?.name || 'arquivo').slice(0, 180), mime: contentType, size: payload.length })), 'application/json');
+    return true;
+  }
+  if (stored) return true;
+  if (payload.length > 12 * 1024 * 1024) return false;
+  return writeRaw(`unica/media/${id}.json`, JSON.stringify(uploadRecord(id, payload, contentType, meta)), 'application/json');
 }
 
 export async function readUploadFile(id) {
@@ -395,12 +414,31 @@ export async function readUploadFile(id) {
   if (blobToken()) {
     const info = await getPrivate(`unica/uploads/${id}.json`);
     const file = await getPrivate(`unica/uploads/${id}`);
-    if (info && file?.bytes?.length) {
-      try {
-        const meta = JSON.parse(info.bytes.toString('utf8'));
-        remote = { bytes: file.bytes, mime: String(meta.mime || file.type || 'application/octet-stream'), name: String(meta.name || 'arquivo') };
-      } catch {
-        remote = { bytes: file.bytes, mime: file.type || 'application/octet-stream', name: 'arquivo' };
+    if (file?.bytes?.length) {
+      let mime = file.type || 'application/octet-stream';
+      let name = 'arquivo';
+      if (info?.bytes?.length) {
+        try {
+          const meta = JSON.parse(info.bytes.toString('utf8'));
+          mime = String(meta.mime || mime);
+          name = String(meta.name || name);
+        } catch {
+          /* the file bytes are enough to show the photo */
+        }
+      }
+      remote = { bytes: file.bytes, mime, name };
+    }
+    if (!remote) {
+      const packed = await fetchBlob(`unica/media/${id}.json`);
+      if (packed.ok && packed.bytes?.length) {
+        try {
+          const meta = JSON.parse(packed.bytes.toString('utf8'));
+          if (typeof meta.data === 'string' && meta.data) {
+            remote = { bytes: Buffer.from(meta.data, 'base64'), mime: String(meta.mime || 'application/octet-stream'), name: String(meta.name || 'arquivo') };
+          }
+        } catch {
+          remote = null;
+        }
       }
     }
   }
