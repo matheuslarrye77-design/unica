@@ -257,11 +257,11 @@ function looksLikeImage(bytes) {
   return false;
 }
 
-function mediaBlob(bytes, contentType) {
+function mediaBytes(bytes) {
   const payload = Buffer.from(bytes);
   const copy = new Uint8Array(payload.byteLength);
   copy.set(payload);
-  return new Blob([copy], { type: contentType || 'application/octet-stream' });
+  return copy;
 }
 
 async function writeSupabaseSticker(id, bytes, contentType) {
@@ -269,7 +269,7 @@ async function writeSupabaseSticker(id, bytes, contentType) {
   try {
     const db = supabaseClient();
     await db.storage.createBucket(MURAL_BUCKET, { public: false, fileSizeLimit: '209715200' }).catch(() => undefined);
-    const file = await db.storage.from(MURAL_BUCKET).upload(`stickers/${id}`, mediaBlob(bytes, contentType), { contentType, upsert: true });
+    const file = await db.storage.from(MURAL_BUCKET).upload(`stickers/${id}`, mediaBytes(bytes), { contentType, upsert: true });
     if (file.error) {
       console.error('[unica] sticker write', file.error.message || 'supabase');
       return false;
@@ -339,13 +339,13 @@ async function writeSupabaseUpload(id, bytes, contentType, meta) {
   try {
     const db = supabaseClient();
     await db.storage.createBucket(MURAL_BUCKET, { public: false, fileSizeLimit: '209715200' }).catch(() => undefined);
-    const payload = Buffer.from(bytes);
-    const file = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}`, mediaBlob(payload, contentType), { contentType, upsert: true });
-    const info = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}.json`, mediaBlob(Buffer.from(JSON.stringify({
+    const payload = mediaBytes(bytes);
+    const file = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}`, payload, { contentType, upsert: true });
+    const info = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}.json`, mediaBytes(Buffer.from(JSON.stringify({
       name: String(meta?.name || 'arquivo').slice(0, 180),
       mime: contentType,
       size: payload.length,
-    })), 'application/json'), { contentType: 'application/json', upsert: true });
+    }))), { contentType: 'application/json', upsert: true });
     if (file.error) {
       console.error('[unica] media write', file.error.message || 'supabase');
       return false;
@@ -396,15 +396,17 @@ export async function writeUploadFile(id, bytes, contentType, meta) {
   if (!hasSupabase && !hasBlob) return true;
   const payload = Buffer.from(bytes);
   const stored = hasSupabase ? await writeSupabaseUpload(id, payload, contentType, meta) : false;
-  if (!hasBlob) return stored;
-  const file = await putPrivate(`unica/uploads/${id}`, payload, contentType);
+  const file = hasBlob ? await putPrivate(`unica/uploads/${id}`, payload, contentType) : false;
   if (file) {
     await putPrivate(`unica/uploads/${id}.json`, Buffer.from(JSON.stringify({ name: String(meta?.name || 'arquivo').slice(0, 180), mime: contentType, size: payload.length })), 'application/json');
     return true;
   }
   if (stored) return true;
-  if (payload.length > 12 * 1024 * 1024) return false;
-  return writeRaw(`unica/media/${id}.json`, JSON.stringify(uploadRecord(id, payload, contentType, meta)), 'application/json');
+  if (payload.length > 5_500_000) return false;
+  const record = uploadRecord(id, payload, contentType, meta);
+  if (hasBlob && await writeRaw(`unica/media/${id}.json`, JSON.stringify(record), 'application/json')) return true;
+  if (!hasSupabase) return false;
+  return writeSupabaseDocument(`media-${id}`, record);
 }
 
 export async function readUploadFile(id) {
@@ -440,6 +442,13 @@ export async function readUploadFile(id) {
           remote = null;
         }
       }
+    }
+  }
+  if (!remote) {
+    const doc = await readSupabaseDocument(`media-${id}`);
+    const data = doc.payload && typeof doc.payload === 'object' ? doc.payload.data : '';
+    if (doc.ok && typeof data === 'string' && data) {
+      remote = { bytes: Buffer.from(data, 'base64'), mime: String(doc.payload.mime || 'application/octet-stream'), name: String(doc.payload.name || 'arquivo') };
     }
   }
   if (remote && stored) return remote.bytes.length >= stored.bytes.length ? remote : stored;
