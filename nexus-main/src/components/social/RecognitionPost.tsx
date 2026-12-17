@@ -1,7 +1,7 @@
 import { type FC, type ReactNode } from 'react';
 import { WaveAudio } from './WaveAudio';
 import { FileText } from 'lucide-react';
-import { ZoomImage } from './PhotoGallery';
+import { FeedPhoto, ZoomImage } from './PhotoGallery';
 import { PollPost } from './PollPost';
 import { ReadMore } from './ReadMore';
 import { personAvatar, RecognitionArtCard } from './RecognitionArtCard';
@@ -45,7 +45,7 @@ function groupedRecognition(sequence: SocialPost['blocks']) {
       rows.push(<p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-[15px] leading-6 text-[#514663]">{shown}</p>);
       return;
     }
-    if (block.type === 'image') rows.push(<ZoomImage key={`${block.url}-${index}`} src={block.url} className="feed-photo mt-3 rounded-2xl" />);
+    if (block.type === 'image') rows.push(<FeedPhoto key={`${block.url}-${index}`} src={block.url} className="mt-3 rounded-2xl" />);
     if (block.type === 'video') rows.push(<video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
     if (block.type === 'audio') rows.push(<div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>);
     if (block.type === 'document') rows.push(<a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{block.name}</a>);
@@ -110,7 +110,7 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
       ) : null}
       {photos.length ? (
         <div className={`mt-3 grid gap-2 ${photos.length > 1 ? 'grid-cols-2' : ''}`}>
-          {photos.map((url) => <ZoomImage key={url} src={url} className="max-h-72 w-full rounded-2xl object-cover" />)}
+          {photos.map((url) => <FeedPhoto key={url} src={url} className="rounded-2xl" />)}
         </div>
       ) : null}
       {docs.map((item, index) => (

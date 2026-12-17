@@ -8,6 +8,7 @@ import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalNewsCard } from '@/components/social/JournalNewsCard';
 import { PollDraftDialog, type PollDraft } from '@/components/social/PollDraftDialog';
 import { PostCard } from '@/components/social/PostCard';
+import { FeedPhoto } from '@/components/social/PhotoGallery';
 import { ExpandProvider } from '@/components/social/ReadMore';
 import { personAvatar, RecognitionArtCard } from '@/components/social/RecognitionArtCard';
 import type { RecognitionDraft } from '@/components/social/RecognitionComposer';
@@ -718,7 +719,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         }} />
         {piece.type === 'audio' ? <WaveAudio url={piece.url} start={piece.start} duration={piece.duration} onRemove={() => removeFlow(piece.id)} /> : null}
         {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block h-auto min-h-[180px] max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
-        {piece.type === 'image' ? <img src={piece.url} alt="" className="feed-photo rounded-xl" /> : null}
+        {piece.type === 'image' ? <FeedPhoto src={piece.url} className="rounded-xl" /> : null}
         {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
         {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-2 rounded-xl border border-border px-3 py-2 pr-8 text-sm"><FileText className="h-4 w-4 text-primary" />{piece.name || 'Arquivo'}</span> : null}
         {piece.type === 'audio' ? null : <button type="button" aria-label="Remover" onClick={() => removeFlow(piece.id)} className="absolute right-2 top-2 z-20 grid h-6 w-6 place-items-center rounded-full bg-white"><X className="h-3.5 w-3.5" /></button>}

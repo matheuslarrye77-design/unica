@@ -3,7 +3,7 @@ import { WaveAudio } from './WaveAudio';
 import { FileText } from 'lucide-react';
 import { JournalNewsCard } from './JournalNewsCard';
 import { PollPost } from './PollPost';
-import { ZoomImage } from './PhotoGallery';
+import { FeedPhoto, ZoomImage } from './PhotoGallery';
 import { ReadMore } from './ReadMore';
 import { articleSummary, getJournalArticles, type JournalCategory } from '@/data/journal';
 import type { SocialPost } from './types';
@@ -69,7 +69,7 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
               </span>
             );
           }
-          if (block.type === 'image') return <ZoomImage key={`${block.url}-${index}`} src={block.url} className="mb-3 max-h-56 w-full rounded-xl object-cover" />;
+          if (block.type === 'image') return <FeedPhoto key={`${block.url}-${index}`} src={block.url} className="mb-3 rounded-xl" />;
           if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mb-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />;
           if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mb-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;
           if (block.type === 'document') return <a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mb-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{block.name}</a>;
@@ -100,7 +100,7 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
       ) : null}
       {extras.length ? (
         <div className={`mb-3 grid gap-2 ${extras.length > 1 ? 'grid-cols-2' : ''}`}>
-          {extras.map((url) => <ZoomImage key={url} src={url} className="max-h-56 w-full rounded-xl object-cover" />)}
+          {extras.map((url) => <FeedPhoto key={url} src={url} className="rounded-xl" />)}
         </div>
       ) : null}
       {docs.map((item, index) => (

@@ -2,7 +2,7 @@ import { Emoji } from '@/components/Emoji';
 import { MOODS } from '@/components/shell/TeamMood';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Award, FileText, Lock, MoreHorizontal } from 'lucide-react';
-import { PhotoGallery, ZoomImage } from './PhotoGallery';
+import { FeedPhoto, PhotoGallery, ZoomImage } from './PhotoGallery';
 import { shownBesideMedia } from './composerBreak';
 import { ReadMore } from './ReadMore';
 import { WaveAudio } from './WaveAudio';
@@ -56,7 +56,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
     }
     flush();
     if (block.type === 'image') {
-      pieces.push(<ZoomImage key={`${postId}-imagem-${index}`} src={block.url} className="feed-photo rounded-[12px]" />);
+      pieces.push(<FeedPhoto key={`${postId}-imagem-${index}`} src={block.url} className="rounded-[12px]" />);
       return;
     }
     if (block.type === 'video') {
@@ -206,7 +206,7 @@ export const PostCard: FC<{
       ) : (
         <>
           {plain && post.body ? <div className="mt-3.5 ml-[62px] max-[520px]:ml-0"><ReadMore id={`${domId}-texto`} text={post.body} className="text-[14.5px] leading-relaxed text-[#3a3552]" /></div> : null}
-          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <ZoomImage src={post.image} className="feed-photo mt-3 rounded-[12px]" /> : null}
+          {post.kind !== 'announcement' && post.kind !== 'recognition' && post.images && post.images.length > 0 ? <PhotoGallery images={post.images} /> : post.kind === 'image' && post.image ? <FeedPhoto src={post.image} className="mt-3 rounded-[12px]" /> : null}
         </>
       )}
       {editing ? null : (
@@ -218,7 +218,7 @@ export const PostCard: FC<{
           ))}
         </div>
       ) : null}
-      {post.kind === 'leadership' && post.image ? <ZoomImage src={post.image} className="mt-3 max-h-80 w-full rounded-[12px] object-cover" /> : null}
+      {post.kind === 'leadership' && post.image ? <FeedPhoto src={post.image} className="mt-3 rounded-[12px]" /> : null}
       {!composed ? (post.attachments?.length ? post.attachments : post.attachment ? [post.attachment] : []).filter((item) => !item.url || !blockUrls.has(item.url)).map((item, index) => (
         <div key={`${item.url ?? item.name}-${index}`}>
           {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}

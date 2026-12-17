@@ -1,4 +1,4 @@
-import { useEffect, useState, type FC, type SyntheticEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FC, type SyntheticEvent } from 'react';
 
 function rememberRatio(event: SyntheticEvent<HTMLImageElement | HTMLVideoElement>, setRatio: (value: string) => void) {
   const media = event.currentTarget;
@@ -26,6 +26,102 @@ export const ZoomImage: FC<{ src: string; alt?: string; className?: string; natu
       {open ? (
         <div className="fixed inset-0 z-[80] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(false)} role="dialog" aria-modal="true">
           <img src={src} alt={alt} className="max-h-[90vh] max-w-[92vw] object-contain" />
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; passive?: boolean }> = ({ src, alt = '', className = '', passive = false }) => {
+  const [open, setOpen] = useState(false);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [limited, setLimited] = useState(false);
+  const frame = useRef<HTMLElement | null>(null);
+  const photo = useRef<HTMLImageElement | null>(null);
+  const bindFrame = (node: HTMLElement | null) => { frame.current = node; };
+  const portrait = Boolean(size && size.h / size.w > 1.02);
+  const ratio = size ? `${size.w} / ${size.h}` : '3 / 2';
+
+  useEffect(() => {
+    const img = photo.current;
+    if (!img) return;
+    if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setSize({ w: img.naturalWidth, h: img.naturalHeight });
+      return;
+    }
+    setSize(null);
+    setLimited(false);
+  }, [src]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  useLayoutEffect(() => {
+    const node = frame.current;
+    if (!node || !size) return;
+    const measure = () => {
+      const box = node.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2) return;
+      const fullHeight = box.width * (size.h / size.w);
+      setLimited(size.h > size.w && fullHeight > box.height + 12);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [size, src, portrait]);
+
+  function remember(img: HTMLImageElement) {
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setSize((current) => (current && current.w === img.naturalWidth && current.h === img.naturalHeight ? current : { w: img.naturalWidth, h: img.naturalHeight }));
+    }
+  }
+
+  const frameStyle = { '--feed-ratio': ratio } as CSSProperties;
+  const picture = (
+    <>
+      <span className="feed-frame-blur" style={{ backgroundImage: `url(${JSON.stringify(src)})` }} aria-hidden />
+      <img
+        src={src}
+        alt={passive ? alt : ''}
+        draggable={false}
+        className="feed-frame-photo"
+        ref={photo}
+        onLoad={(event) => remember(event.currentTarget)}
+      />
+      {limited ? <span className="feed-frame-more">Ver imagem completa</span> : null}
+    </>
+  );
+
+  return (
+    <>
+      {passive ? (
+        <div ref={bindFrame} className={`feed-frame ${className}`.trim()} style={frameStyle} data-portrait={portrait ? 'true' : 'false'}>
+          {picture}
+        </div>
+      ) : (
+        <button
+          ref={bindFrame}
+          type="button"
+          className={`feed-frame ${className}`.trim()}
+          style={frameStyle}
+          data-portrait={portrait ? 'true' : 'false'}
+          aria-label={limited ? 'Ver imagem completa' : `Ampliar ${alt || 'imagem'}`}
+          onClick={() => setOpen(true)}
+        >
+          {picture}
+        </button>
+      )}
+      {open ? (
+        <div className="fixed inset-0 z-[80] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label="Imagem completa">
+          <button type="button" className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1.5 text-sm font-semibold text-[#1f1b2e]" onClick={() => setOpen(false)}>Fechar</button>
+          <img src={src} alt={alt || 'Imagem completa'} className="max-h-[90vh] max-w-[92vw] object-contain" onClick={(event) => event.stopPropagation()} />
         </div>
       ) : null}
     </>
@@ -66,20 +162,33 @@ export const FrameVideo: FC<{ src: string; className?: string }> = ({ src, class
 
 export const PhotoGallery: FC<{ images: string[] }> = ({ images }) => {
   const [open, setOpen] = useState<number | null>(null);
+  useEffect(() => {
+    if (open === null) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(null);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
   if (images.length === 0) return null;
+
+  if (images.length === 1) {
+    return <div className="mt-3"><FeedPhoto src={images[0]} className="rounded-[12px]" /></div>;
+  }
 
   return (
     <>
-      <div className={`mt-3 grid gap-1 ${images.length === 1 ? 'grid-cols-1' : 'grid-cols-2 overflow-hidden rounded-[12px]'}`}>
+      <div className="mt-3 grid grid-cols-2 gap-1">
         {images.map((src, index) => (
-          <button key={`${src}-${index}`} type="button" aria-label="Ampliar imagem" className={images.length === 1 ? 'block w-full' : 'relative h-40 w-full overflow-hidden bg-[#F6F4FC]'} onClick={() => setOpen(index)}>
-            <img src={src} alt="" className={images.length === 1 ? 'feed-photo rounded-[12px]' : 'h-full w-full object-cover'} />
+          <button key={`${src}-${index}`} type="button" aria-label="Ampliar imagem" className="block w-full min-w-0" onClick={() => setOpen(index)}>
+            <FeedPhoto passive src={src} className="rounded-[12px]" />
           </button>
         ))}
       </div>
       {open !== null ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4" onClick={() => setOpen(null)}>
-          <img src={images[open]} alt="" className="max-h-[85vh] max-w-full rounded-xl object-contain" />
+        <div className="fixed inset-0 z-[80] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(null)} role="dialog" aria-modal="true" aria-label="Imagem completa">
+          <button type="button" className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1.5 text-sm font-semibold text-[#1f1b2e]" onClick={() => setOpen(null)}>Fechar</button>
+          <img src={images[open]} alt="" className="max-h-[90vh] max-w-[92vw] object-contain" onClick={(event) => event.stopPropagation()} />
         </div>
       ) : null}
     </>

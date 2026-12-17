@@ -1,5 +1,5 @@
 import { MuralPublishDialog } from '@/components/social/MuralPublishDialog';
-import { ZoomImage } from '@/components/social/PhotoGallery';
+import { FeedPhoto, ZoomImage } from '@/components/social/PhotoGallery';
 import { recognitionHeadline } from '@/lib/recognitionText';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { foldTeam } from '@/lib/teamDirectory';
@@ -312,7 +312,8 @@ export const KudosFeedPage: FC = () => {
                             }
                             return <p key={`texto-${index}`} className="mt-2 whitespace-pre-wrap text-base leading-7 text-gray-800">{shown}</p>;
                           }
-                          if (block.type === 'image') return <ZoomImage key={`${block.url}-${index}`} src={block.url} alt="" className={block.display ? 'mt-3 h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain' : 'mt-3 max-h-48 w-full rounded-xl object-cover'} />;
+                          if (block.type === 'image' && block.display) return <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="mt-3 h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />;
+                          if (block.type === 'image') return <FeedPhoto key={`${block.url}-${index}`} src={block.url} className="mt-3 rounded-xl" />;
                           if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-64 w-full rounded-xl bg-black object-contain" />;
                           if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;
                           if (block.type === 'document') return <a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm"><FileText className="h-4 w-4 text-blue-600" />{block.name}</a>;
@@ -320,7 +321,7 @@ export const KudosFeedPage: FC = () => {
                         }) : item.quote.trim() && item.quote.trim() !== headline ? <p className="mt-2 whitespace-pre-wrap text-base leading-7 text-gray-800">{item.quote}</p> : null}
                         {item.blocks?.some((block) => block.type !== 'text' && block.type !== 'poll') || !item.photos?.length ? null : (
                           <div className={`mt-3 grid gap-2 ${item.photos.length > 1 ? 'grid-cols-2' : ''}`}>
-                            {item.photos.map((url) => <ZoomImage key={url} src={url} className="max-h-48 w-full rounded-xl object-cover" />)}
+                            {item.photos.map((url) => <FeedPhoto key={url} src={url} className="rounded-xl" />)}
                           </div>
                         )}
                       </div>
