@@ -36,6 +36,7 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
   const [open, setOpen] = useState(false);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [limited, setLimited] = useState(false);
+  const [failed, setFailed] = useState(false);
   const frame = useRef<HTMLElement | null>(null);
   const photo = useRef<HTMLImageElement | null>(null);
   const bindFrame = (node: HTMLElement | null) => { frame.current = node; };
@@ -46,9 +47,11 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
     const img = photo.current;
     if (!img) return;
     if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setFailed(false);
       setSize({ w: img.naturalWidth, h: img.naturalHeight });
       return;
     }
+    if (img.complete) setFailed(true);
     setSize(null);
     setLimited(false);
   }, [src]);
@@ -83,10 +86,13 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
     }
   }
 
-  const frameStyle = { '--feed-ratio': ratio } as CSSProperties;
+  const frameStyle = size ? ({ '--feed-ratio': ratio } as CSSProperties) : undefined;
+  if (failed) {
+    return <p className={`rounded-xl bg-[#f6f3ff] px-3 py-3 text-sm text-[#6b6580] ${className}`.trim()}>Não foi possível carregar esta foto.</p>;
+  }
   const picture = (
     <>
-      <span className="feed-frame-blur" style={{ backgroundImage: `url(${JSON.stringify(src)})` }} aria-hidden />
+      <img src={src} alt="" aria-hidden draggable={false} className="feed-frame-blur" />
       <img
         src={src}
         alt={passive ? alt : ''}
@@ -94,6 +100,7 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
         className="feed-frame-photo"
         ref={photo}
         onLoad={(event) => remember(event.currentTarget)}
+        onError={() => setFailed(true)}
       />
       {limited ? <span className="feed-frame-more">Ver imagem completa</span> : null}
     </>
@@ -102,7 +109,7 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
   return (
     <>
       {passive ? (
-        <div ref={bindFrame} className={`feed-frame ${className}`.trim()} style={frameStyle} data-portrait={portrait ? 'true' : 'false'}>
+        <div ref={bindFrame} className={`feed-frame ${className}`.trim()} style={frameStyle} data-ready={size ? 'true' : 'false'} data-portrait={portrait ? 'true' : 'false'}>
           {picture}
         </div>
       ) : (
@@ -111,6 +118,7 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
           type="button"
           className={`feed-frame ${className}`.trim()}
           style={frameStyle}
+          data-ready={size ? 'true' : 'false'}
           data-portrait={portrait ? 'true' : 'false'}
           aria-label={limited ? 'Ver imagem completa' : `Ampliar ${alt || 'imagem'}`}
           onClick={() => setOpen(true)}

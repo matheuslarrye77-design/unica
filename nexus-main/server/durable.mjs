@@ -378,11 +378,14 @@ async function readSupabaseUpload(id) {
 
 export async function writeUploadFile(id, bytes, contentType, meta) {
   if (!UPLOAD_FILE.test(id)) return false;
-  const stored = await writeSupabaseUpload(id, bytes, contentType, meta);
-  if (!blobToken()) return stored;
+  const hasSupabase = !supabaseConfigError();
+  const hasBlob = Boolean(blobToken());
+  if (!hasSupabase && !hasBlob) return true;
+  const stored = hasSupabase ? await writeSupabaseUpload(id, bytes, contentType, meta) : false;
+  if (!hasBlob) return stored;
   const file = await putPrivate(`unica/uploads/${id}`, bytes, contentType);
   const info = await putPrivate(`unica/uploads/${id}.json`, Buffer.from(JSON.stringify({ name: String(meta?.name || 'arquivo').slice(0, 180), mime: contentType, size: bytes.length })), 'application/json');
-  return stored || (file && info);
+  return Boolean(stored || (file && info));
 }
 
 export async function readUploadFile(id) {

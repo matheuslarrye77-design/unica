@@ -137,7 +137,10 @@ async function finishUpload(meta: Meta, dataFile: string, metaFile: string) {
   fs.writeFileSync(metaFile, JSON.stringify(meta));
   const bytes = fs.readFileSync(dataFile);
   const stored = await writeUploadFile(meta.id, bytes, meta.mime, { name: meta.name });
-  if (!stored) console.error('[unica] media write', 'upload');
+  if (!stored) {
+    console.error('[unica] media write', 'upload');
+    return null;
+  }
   return { url: `/api/uploads/${meta.id}`, name: meta.name, mime: meta.mime };
 }
 
