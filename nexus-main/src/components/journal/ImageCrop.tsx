@@ -97,6 +97,11 @@ function dimensions(editor: Editor) {
   const turned = editor.rot % 2;
   const sourceWidth = turned ? image.naturalHeight : image.naturalWidth;
   const sourceHeight = turned ? image.naturalWidth : image.naturalHeight;
+  if (editor.shape === 'banner' && editor.C > 0) {
+    const box = bannerBox(editor);
+    const base = Math.max(box.w / sourceWidth, box.h / sourceHeight);
+    return { base, w: sourceWidth * base * editor.z, h: sourceHeight * base * editor.z };
+  }
   const base = editor.C / Math.min(sourceWidth, sourceHeight);
   return { base, w: sourceWidth * base * editor.z, h: sourceHeight * base * editor.z };
 }
