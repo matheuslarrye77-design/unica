@@ -2387,10 +2387,10 @@ export function extraApi(): Connect.NextHandleFunction {
           return message ? [message] : [];
         });
         const previous = new Map(current.messages.map((item) => [item.id, item]));
+        const incomingById = new Map(incoming.map((item) => [item.id, item]));
         const seen = new Set<number>();
-        const merged = incoming.map((item) => {
-          seen.add(item.id);
-          const old = previous.get(item.id);
+        const merged: typeof current.messages = [];
+        const placed = (item: (typeof incoming)[number], old: (typeof current.messages)[number] | undefined) => {
           if (!old) return { ...item, authorId: user.id, a: user.name, rx: mergeReactions(item.rx, undefined, user.name) };
           const owner = old.authorId === user.id;
           const closed = !owner && pollIsClosed(old.pollClosesAt);
@@ -2401,13 +2401,18 @@ export function extraApi(): Connect.NextHandleFunction {
             ? { ...item, authorId: old.authorId, a: old.a, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) }
             : { ...old, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) };
           return attachPoll(next, { poll, pollMultiple: flags.pollMultiple, pollShowVoters: flags.pollShowVoters, pollClosesAt: flags.pollClosesAt });
-        });
-        for (const item of current.messages) {
-          if (seen.has(item.id)) continue;
-          if (removed.has(String(item.id)) && item.authorId === user.id) continue;
-          merged.push(item);
+        };
+        for (const old of current.messages) {
+          if (removed.has(String(old.id)) && old.authorId === user.id) continue;
+          seen.add(old.id);
+          const item = incomingById.get(old.id);
+          merged.push(item ? placed(item, old) : old);
         }
-        merged.sort((left, right) => left.id - right.id);
+        for (const item of incoming) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          merged.push(placed(item, previous.get(item.id)));
+        }
         const next = {
           messages: merged.slice(0, 200),
           announcement: cleanAnnouncement(body.announcement, cleanAnnouncement(current.announcement, emptyAnnouncement())),

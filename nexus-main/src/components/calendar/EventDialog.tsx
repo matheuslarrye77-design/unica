@@ -10,7 +10,6 @@ import { toast } from 'sonner';
 const TYPES: { id: AgendaType; label: string; color: string }[] = [
   { id: 'reuniao', label: 'Reunião', color: '#7c5cf5' },
   { id: 'evento', label: 'Evento', color: '#3b82f6' },
-  { id: 'aniversario', label: 'Aniversário', color: '#ec6fb0' },
   { id: 'ferias', label: 'Férias', color: '#22b8a0' },
   { id: 'folga', label: 'Folga', color: '#f2a33a' },
   { id: 'outro', label: 'Outro', color: '#9a96ad' },

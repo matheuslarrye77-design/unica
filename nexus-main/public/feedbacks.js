@@ -214,7 +214,6 @@ function applyServer(data, scroll){
     merged.push(hydrated);
   });
   msgs.forEach(message=>{if(!remoteIds.has(message.id)&&pendingIds.has(String(message.id))) merged.push(message)});
-  merged.sort((left,right)=>left.id-right.id);
   msgs=merged;
   nid=msgs.reduce((max,message)=>Math.max(max, Number(message.id)||0), 0)+1;
   drawAll(); updSaved();
@@ -535,7 +534,8 @@ function flowHTML(item, path){
       if(previous&&previous.type!=='text') text=text.replace(/^\n/, '');
       if(next&&next.type!=='text') text=text.replace(/\n$/, '');
       if(!text.trim()){const breaks=(text.match(/\n/g)||[]).length; flush(); if(breaks) html+=`<div class="flowgap" style="height:${breaks*22}px"></div>`; return}
-      flush(); html+=`<p class="tx">${FMT(text)}</p>`; return;
+      const solo=soloEmoji(text);
+      flush(); html+=solo?`<div class="stk solo">${emojiImg(solo)}</div>`:`<p class="tx">${FMT(text)}</p>`; return;
     }
     if(block.type==='image'&&(block.display==='sticker'||block.display==='gif')){row.push(block); return}
     if(block.type==='emoji'){flush(); html+=`<div class="stk">${emojiImg(block.emoji)}</div>`; return}
@@ -1029,17 +1029,23 @@ function mirrorHTML(value, hint){
   if(!value) return hint?`<span class="ph">${esc(hint)}</span>`:'';
   return FMT(value)+(value.endsWith('\n')?'\u200b':'');
 }
+function soloEmoji(text){
+  const trimmed=String(text||'').trim();
+  return /^\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*$/u.test(trimmed)?trimmed:'';
+}
 function paintLine(field){
   const box=field.parentElement;
   const mirror=box&&box.querySelector('.linemirror');
   if(!mirror) return;
   box.classList.toggle('has-emoji', /\p{Extended_Pictographic}/u.test(field.value));
+  box.classList.toggle('solo-emoji', Boolean(soloEmoji(field.value)));
   mirror.innerHTML=mirrorHTML(field.value, field.dataset.hint||'');
 }
 function textPiece(piece, hint, tail){
   const value=piece.text||'';
   const emoji=/\p{Extended_Pictographic}/u.test(value);
-  return `<div class="tfield${tail?' tail':''}${emoji?' has-emoji':''}" data-text-field="${piece.id}"><div class="linemirror" aria-hidden="true">${mirrorHTML(value, hint)}</div><textarea data-piece="${piece.id}" data-hint="${esc(hint||'')}" rows="1" maxlength="1500" spellcheck="true" aria-label="${replying?'Resposta':'Mensagem'}">${esc(value)}</textarea></div>`;
+  const solo=Boolean(soloEmoji(value));
+  return `<div class="tfield${tail?' tail':''}${emoji?' has-emoji':''}${solo?' solo-emoji':''}" data-text-field="${piece.id}"><div class="linemirror" aria-hidden="true">${mirrorHTML(value, hint)}</div><textarea data-piece="${piece.id}" data-hint="${esc(hint||'')}" rows="1" maxlength="1500" spellcheck="true" aria-label="${replying?'Resposta':'Mensagem'}">${esc(value)}</textarea></div>`;
 }
 function care(piece){return caret&&caret.id===piece.id?' care-'+caret.rim:''}
 function rimBtns(piece, sides){
@@ -1901,7 +1907,7 @@ function drawBanner(){
 $('bb').onclick=e=>{
   if(!e.target.closest('[data-anclose]')) return;
   setBbMin(true);
-  bannerSig='off';
+  bannerSig='';
   drawBanner();
 };
 let cfg=null;
