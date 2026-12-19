@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FC, type SyntheticEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FC, type SyntheticEvent } from 'react';
 
 function rememberRatio(event: SyntheticEvent<HTMLImageElement | HTMLVideoElement>, setRatio: (value: string) => void) {
   const media = event.currentTarget;
@@ -41,7 +41,6 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
   const photo = useRef<HTMLImageElement | null>(null);
   const bindFrame = (node: HTMLElement | null) => { frame.current = node; };
   const portrait = Boolean(size && size.h / size.w > 1.02);
-  const ratio = size ? `${size.w} / ${size.h}` : '3 / 2';
 
   useEffect(() => {
     const img = photo.current;
@@ -86,7 +85,6 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
     }
   }
 
-  const frameStyle = size ? ({ '--feed-ratio': ratio } as CSSProperties) : undefined;
   if (failed) {
     return <p className={`rounded-xl bg-[#f6f3ff] px-3 py-3 text-sm text-[#6b6580] ${className}`.trim()}>Não foi possível carregar esta foto.</p>;
   }
@@ -109,7 +107,7 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
   return (
     <>
       {passive ? (
-        <div ref={bindFrame} className={`feed-frame ${className}`.trim()} style={frameStyle} data-ready={size ? 'true' : 'false'} data-portrait={portrait ? 'true' : 'false'}>
+        <div ref={bindFrame} className={`feed-frame ${className}`.trim()} data-ready={size ? 'true' : 'false'} data-portrait={portrait ? 'true' : 'false'}>
           {picture}
         </div>
       ) : (
@@ -117,7 +115,6 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
           ref={bindFrame}
           type="button"
           className={`feed-frame ${className}`.trim()}
-          style={frameStyle}
           data-ready={size ? 'true' : 'false'}
           data-portrait={portrait ? 'true' : 'false'}
           aria-label={limited ? 'Ver imagem completa' : `Ampliar ${alt || 'imagem'}`}
