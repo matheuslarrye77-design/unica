@@ -8,7 +8,7 @@ import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalNewsCard } from '@/components/social/JournalNewsCard';
 import { PollDraftDialog, type PollDraft } from '@/components/social/PollDraftDialog';
 import { PostCard } from '@/components/social/PostCard';
-import { FeedPhoto } from '@/components/social/PhotoGallery';
+import { FeedPhoto, FrameVideo } from '@/components/social/PhotoGallery';
 import { ExpandProvider } from '@/components/social/ReadMore';
 import { personAvatar, RecognitionArtCard } from '@/components/social/RecognitionArtCard';
 import type { RecognitionDraft } from '@/components/social/RecognitionComposer';
@@ -721,7 +721,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           shiftFlow(piece.id, before, text);
         }} />
         {piece.type === 'audio' ? <WaveAudio url={piece.url} start={piece.start} duration={piece.duration} onRemove={() => removeFlow(piece.id)} /> : null}
-        {piece.type === 'video' ? <video src={piece.url} controls playsInline preload="metadata" className="block h-auto min-h-[180px] max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
+        {piece.type === 'video' ? <FrameVideo src={piece.url} className="block h-auto min-h-[180px] max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
         {piece.type === 'image' ? <FeedPhoto src={piece.url} className="rounded-xl" /> : null}
         {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
         {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-2 rounded-xl border border-border px-3 py-2 pr-8 text-sm"><FileText className="h-4 w-4 text-primary" />{piece.name || 'Arquivo'}</span> : null}
@@ -834,7 +834,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         showCloseButton={false}
         style={editingLayer ? { pointerEvents: 'none' } : undefined}
         overlayClassName={editingLayer ? 'pointer-events-none bg-slate-900/25 backdrop-blur-md' : 'bg-slate-900/25 backdrop-blur-md'}
-        className={`!flex !max-h-[min(760px,calc(100dvh-2rem))] w-[min(640px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !overflow-hidden !p-0 border-0 bg-white ${isRecognition ? 'rounded-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35),0_2px_6px_rgba(31,27,46,0.06)] sm:!max-w-[600px]' : 'rounded-2xl border border-gray-100 shadow-[0_8px_24px_rgba(15,23,42,0.08)] sm:!max-w-[640px]'}`}
+        className={`!flex !max-h-[min(760px,calc(100dvh-2rem))] w-[min(640px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !p-0 border-0 bg-white ${menu || panel || faceMenu ? '!overflow-visible' : '!overflow-hidden'} ${isRecognition ? 'rounded-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35),0_2px_6px_rgba(31,27,46,0.06)] sm:!max-w-[600px]' : 'rounded-2xl border border-gray-100 shadow-[0_8px_24px_rgba(15,23,42,0.08)] sm:!max-w-[640px]'}`}
         onEscapeKeyDown={(event) => { if (imageQueue.length > 0 || audioFile || pollDraft) event.preventDefault(); }}
         onPointerDownOutside={(event) => { const target = event.target as HTMLElement | null; if (audioFile || recording || imageQueue.length > 0 || pollDraft || target?.closest('[data-journal-overlay]')) event.preventDefault(); }}
         onInteractOutside={(event) => { const target = event.target as HTMLElement | null; if (audioFile || recording || imageQueue.length > 0 || pollDraft || target?.closest('[data-journal-overlay]')) event.preventDefault(); }}
@@ -970,7 +970,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   <div key={`${item.url}-${index}`} className="mt-3">
                     {item.type === 'video' && item.url ? (
                       <div className="relative overflow-hidden rounded-xl bg-black">
-                        <video src={item.url} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full object-contain" />
+                        <FrameVideo src={item.url} className="block h-auto max-h-[420px] w-full object-contain" />
                         <button type="button" aria-label="Remover vídeo" onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="absolute right-2 top-2 rounded-full bg-white/90 p-1"><X className="h-4 w-4" /></button>
                       </div>
                     ) : null}
@@ -1002,11 +1002,13 @@ export const MuralPublishDialog: FC<Props> = (props) => {
             <input ref={fileRef} type="file" multiple className="hidden" onChange={onFiles} />
             <button type="button" aria-label="Adicionar conteúdo" aria-expanded={menu} title="Adicionar conteúdo" onClick={() => { setMenu((value) => !value); setFaceMenu(false); setPanel(null); setPreview(false); }} className={`${tool} ${menu ? 'ring-2 ring-[#7c5cf5]/30' : ''}`}><Plus className="h-4 w-4" /></button>
             <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`${tool} ${recording ? 'bg-blue-600 text-white hover:text-white' : ''}`}><Mic className="h-4 w-4" /></button>
-            <button type="button" aria-label="Emojis, GIFs e figurinhas" aria-expanded={faceMenu || Boolean(panel)} title="Emojis, GIFs e figurinhas" onClick={() => { setFaceMenu((value) => !value); setMenu(false); setPreview(false); }} className={`${face} ${faceMenu || panel ? 'ring-2 ring-blue-600/20' : ''}`}>
-              <Smile className="h-[18px] w-[18px]" />
-              <ChevronDown className="h-3.5 w-3.5" />
-            </button>
-            {faceMenu ? (
+            {isRecognition ? null : (
+              <button type="button" aria-label="Emojis, GIFs e figurinhas" aria-expanded={faceMenu || Boolean(panel)} title="Emojis, GIFs e figurinhas" onClick={() => { setFaceMenu((value) => !value); setMenu(false); setPreview(false); }} className={`${face} ${faceMenu || panel ? 'ring-2 ring-blue-600/20' : ''}`}>
+                <Smile className="h-[18px] w-[18px]" />
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {!isRecognition && faceMenu ? (
               <div role="menu" aria-label="Emojis, GIFs e figurinhas" className="absolute bottom-16 left-16 z-20 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
                 <MenuItem icon={Smile} label="Emojis" onClick={() => { setPanel('emoji'); setFaceMenu(false); setPreview(false); }} />
                 <MenuItem icon={Sticker} label="Figurinhas" onClick={() => { setPanel('sticker'); setFaceMenu(false); setPreview(false); }} />
@@ -1014,12 +1016,19 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               </div>
             ) : null}
             {menu ? (
-              <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-16 left-4 z-20 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+              <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-16 left-4 z-20 flex max-h-[min(420px,calc(100dvh-8rem))] w-[220px] flex-col gap-[7px] overflow-y-auto rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
                 <MenuItem icon={ListChecks} label="Enquete" onClick={openPoll} />
                 <MenuItem icon={ImagePlus} label="Foto" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'image/jpeg,image/png,image/webp,image/gif'; input.click(); }} />
                 <MenuItem icon={Video} label="Vídeo" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'video/*'; input.click(); }} />
                 <MenuItem icon={AudioLines} label="Áudio" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'audio/*'; input.click(); }} />
                 <MenuItem icon={FileText} label="Documento" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt'; input.click(); }} />
+                {isRecognition ? (
+                  <>
+                    <MenuItem icon={Smile} label="Emojis" onClick={() => { setPanel('emoji'); setMenu(false); setPreview(false); }} />
+                    <MenuItem icon={Sticker} label="Figurinhas" onClick={() => { setPanel('sticker'); setMenu(false); setPreview(false); }} />
+                    <MenuItem icon={ImagePlay} label="GIFs" onClick={() => { setPanel('gif'); setMenu(false); setPreview(false); }} />
+                  </>
+                ) : null}
               </div>
             ) : null}
             <div className="ml-auto flex items-center gap-2">

@@ -31,7 +31,14 @@ export function fitComposerField(node: HTMLTextAreaElement, beforeMedia: boolean
 
 /** The text block already sits on its own line beside the file. */
 export function enterBeside(current: string, visible: boolean, side: 'before' | 'after') {
-  if (visible && current === '') return { text: '', offset: 0 };
+  if (!visible || current === '' || onlyNewlines(current)) {
+    if (side === 'before') {
+      const text = `${current}\n`;
+      return { text, offset: text.length };
+    }
+    const text = `\n${current}`;
+    return { text, offset: 1 };
+  }
   if (side === 'before') return { text: current, offset: current.length };
   return { text: current, offset: 0 };
 }
