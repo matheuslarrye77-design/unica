@@ -11,6 +11,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/photos/:id",
+      "destination": "/api/photos?id=:id"
+    },
+    {
       "source": "/api/:segment/:first/:path*",
       "destination": "/api/:segment?nested=:segment/:first/:path*"
     },

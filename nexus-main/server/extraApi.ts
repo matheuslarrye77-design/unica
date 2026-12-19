@@ -19,7 +19,7 @@ import { gifMediaUrl, searchGifs } from './giphy.mjs';
 import { handleStickerRequest, stickerMediaUrl } from './stickers.mjs';
 import { dataDir } from './dataDir.mjs';
 import { commitDocument, readDocument } from './durable.mjs';
-import { handleUpload } from './uploads.js';
+import { handlePhoto, handleUpload } from './uploads.js';
 import { handleGoals } from './goalsApi.mjs';
 import { canSeeMood, canSeePost, cleanAudience, cleanMood, cleanMoodAudience } from './postPrivacy.mjs';
 
@@ -1555,6 +1555,7 @@ export function extraApi(): Connect.NextHandleFunction {
     const url = req.url?.split('?')[0] ?? '';
     const feedRoute = url === '/api/feed' || url.startsWith('/api/feed/');
     const uploadRoute = url.startsWith('/api/uploads');
+    const photoRoute = url.startsWith('/api/photos');
     const celebrationRoute = url === '/api/celebrations' || url.startsWith('/api/celebrations/');
     const gifRoute = url === '/api/gifs';
     const stickerRoute = url === '/api/stickers' || url.startsWith('/api/stickers/');
@@ -1564,7 +1565,7 @@ export function extraApi(): Connect.NextHandleFunction {
     const libraryRoute = url === '/api/library' || url.startsWith('/api/library/');
     const recognitionLikeRoute = url === '/api/recognition/likes';
     const birthdayRoute = url === '/api/birthday-card' || url.startsWith('/api/birthday-card/');
-    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && !feedRoute && !uploadRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
+    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
       return next();
     }
     try {
@@ -1605,6 +1606,11 @@ export function extraApi(): Connect.NextHandleFunction {
       if (stickerRoute) {
         const handled = await handleStickerRequest(req, res, url, dir, muralUser(req));
         if (!handled) send(res, 404, { error: 'missing' });
+        return;
+      }
+
+      if (photoRoute) {
+        await handlePhoto(req, res, url, dir);
         return;
       }
 

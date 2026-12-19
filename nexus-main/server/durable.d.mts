@@ -7,6 +7,11 @@ export function readStickerFile(id: string): Promise<{ mode?: 'local' | 'blob'; 
 export function writeStickerFile(id: string, bytes: Buffer, contentType: string): Promise<boolean>;
 export function writeUploadFile(id: string, bytes: Buffer, contentType: string, meta: { name?: string }): Promise<boolean>;
 export function readUploadFile(id: string): Promise<{ bytes: Buffer; mime: string; name: string } | null>;
+export function saveUploadSession(id: string, meta: { name?: string; mime?: string; size?: number; received?: number; ownerId?: string; parts?: number[] }): Promise<boolean>;
+export function loadUploadSession(id: string): Promise<{ id: string; name: string; mime: string; size: number; received: number; ownerId: string; done: boolean; parts: number[] } | null>;
+export function saveUploadChunk(id: string, offset: number, bytes: Buffer): Promise<boolean>;
+export function readUploadChunk(id: string, offset: number): Promise<Buffer | null>;
+export function deleteUploadPieces(id: string, offsets: number[]): Promise<void>;
 export function mergeFeed(local: unknown, remote: unknown): {
   posts: { id: string }[];
   reposts: { id: string }[];

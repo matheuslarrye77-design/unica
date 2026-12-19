@@ -298,8 +298,11 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     try {
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
-      if (file.type === 'image/gif') addPiece(setGifs, uploaded.url, 'gif');
-      else addPiece(setPhotos, uploaded.url);
+      if (file.type === 'image/gif' || file.name.toLowerCase().endsWith('.gif')) addPiece(setGifs, uploaded.url, 'gif');
+      else {
+        addPiece(setPhotos, uploaded.url);
+        toast.success('Foto enviada.');
+      }
     } catch {
       toast.error('Não foi possível enviar a imagem.');
     } finally {

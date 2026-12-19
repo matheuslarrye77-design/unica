@@ -453,7 +453,7 @@ export const JournalCommentBox: FC<{
       <input ref={fileRef} type="file" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" className="hidden" onChange={(event) => {
         const picked = [...(event.target.files ?? [])];
         event.target.value = '';
-        const photos = picked.filter((file) => file.type.startsWith('image/') && file.type !== 'image/gif');
+        const photos = picked.filter((file) => (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)) && file.type !== 'image/gif' && !file.name.toLowerCase().endsWith('.gif'));
         picked.filter((file) => !photos.includes(file)).forEach((file) => void addFile(file));
         if (photos.length) setCrops((current) => [...current, ...photos]);
       }} />

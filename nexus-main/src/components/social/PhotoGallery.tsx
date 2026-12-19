@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FC, type SyntheticEvent } from 'react';
+import { photoSrc } from '@/lib/photoSrc';
 
 function rememberRatio(event: SyntheticEvent<HTMLImageElement | HTMLVideoElement>, setRatio: (value: string) => void) {
   const media = event.currentTarget;
@@ -8,6 +9,7 @@ function rememberRatio(event: SyntheticEvent<HTMLImageElement | HTMLVideoElement
 }
 
 export const ZoomImage: FC<{ src: string; alt?: string; className?: string; natural?: boolean }> = ({ src, alt = '', className, natural = false }) => {
+  const photo = photoSrc(src);
   const [open, setOpen] = useState(false);
   const [ratio, setRatio] = useState('');
   useEffect(() => {
@@ -21,11 +23,11 @@ export const ZoomImage: FC<{ src: string; alt?: string; className?: string; natu
   return (
     <>
       <button type="button" className="block h-auto w-full min-w-0 max-w-full text-left" aria-label={`Ampliar ${alt || 'imagem'}`} onClick={() => setOpen(true)}>
-        <img src={src} alt={alt} className={className} style={natural && ratio ? { aspectRatio: ratio, width: '100%', height: 'auto', maxHeight: 'none', objectFit: 'contain' } : undefined} onLoad={(event) => { if (natural) rememberRatio(event, setRatio); }} />
+        <img src={photo} alt={alt} className={className} style={natural && ratio ? { aspectRatio: ratio, width: '100%', height: 'auto', maxHeight: 'none', objectFit: 'contain' } : undefined} onLoad={(event) => { if (natural) rememberRatio(event, setRatio); }} />
       </button>
       {open ? (
         <div className="fixed inset-0 z-[80] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(false)} role="dialog" aria-modal="true">
-          <img src={src} alt={alt} className="max-h-[90vh] max-w-[92vw] object-contain" />
+          <img src={photo} alt={alt} className="max-h-[90vh] max-w-[92vw] object-contain" />
         </div>
       ) : null}
     </>
@@ -33,6 +35,7 @@ export const ZoomImage: FC<{ src: string; alt?: string; className?: string; natu
 };
 
 export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; passive?: boolean }> = ({ src, alt = '', className = '', passive = false }) => {
+  const photoSrcUrl = photoSrc(src);
   const [open, setOpen] = useState(false);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [limited, setLimited] = useState(false);
@@ -43,17 +46,17 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
   const portrait = Boolean(size && size.h / size.w > 1.02);
 
   useEffect(() => {
+    setFailed(false);
+    setSize(null);
+    setLimited(false);
     const img = photo.current;
     if (!img) return;
     if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
-      setFailed(false);
       setSize({ w: img.naturalWidth, h: img.naturalHeight });
       return;
     }
     if (img.complete) setFailed(true);
-    setSize(null);
-    setLimited(false);
-  }, [src]);
+  }, [photoSrcUrl]);
 
   useEffect(() => {
     if (!open) return;
@@ -77,7 +80,7 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [size, src, portrait]);
+  }, [size, photoSrcUrl, portrait]);
 
   function remember(img: HTMLImageElement) {
     if (img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -90,9 +93,9 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
   }
   const picture = (
     <>
-      <img src={src} alt="" aria-hidden draggable={false} className="feed-frame-blur" />
+      <img src={photoSrcUrl} alt="" aria-hidden draggable={false} className="feed-frame-blur" />
       <img
-        src={src}
+        src={photoSrcUrl}
         alt={passive ? alt : ''}
         draggable={false}
         className="feed-frame-photo"
@@ -126,7 +129,7 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
       {open ? (
         <div className="fixed inset-0 z-[80] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label="Imagem completa">
           <button type="button" className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1.5 text-sm font-semibold text-[#1f1b2e]" onClick={() => setOpen(false)}>Fechar</button>
-          <img src={src} alt={alt || 'Imagem completa'} className="max-h-[90vh] max-w-[92vw] object-contain" onClick={(event) => event.stopPropagation()} />
+          <img src={photoSrcUrl} alt={alt || 'Imagem completa'} className="max-h-[90vh] max-w-[92vw] object-contain" onClick={(event) => event.stopPropagation()} />
         </div>
       ) : null}
     </>
@@ -134,20 +137,22 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
 };
 
 export const NaturalImage: FC<{ src: string; alt?: string; className?: string }> = ({ src, alt = '', className = 'block w-full max-w-full rounded-xl' }) => {
+  const photo = photoSrc(src);
   const [ratio, setRatio] = useState('');
-  return <img src={src} alt={alt} className={className} style={ratio ? { aspectRatio: ratio, width: '100%', height: 'auto', maxHeight: 'none', objectFit: 'contain' } : { width: '100%', height: 'auto', maxHeight: 'none' }} onLoad={(event) => rememberRatio(event, setRatio)} />;
+  return <img src={photo} alt={alt} className={className} style={ratio ? { aspectRatio: ratio, width: '100%', height: 'auto', maxHeight: 'none', objectFit: 'contain' } : { width: '100%', height: 'auto', maxHeight: 'none' }} onLoad={(event) => rememberRatio(event, setRatio)} />;
 };
 
 export const FrameVideo: FC<{ src: string; className?: string }> = ({ src, className = 'block w-full max-w-full rounded-xl bg-black' }) => {
+  const photo = photoSrc(src);
   const [ratio, setRatio] = useState('');
   const [failed, setFailed] = useState(false);
   if (failed) {
-    return <a href={src} className="inline-flex w-full items-center justify-center rounded-xl bg-[#1f1b2e] px-3 py-6 text-sm font-semibold text-white">Abrir vídeo</a>;
+    return <a href={photo} className="inline-flex w-full items-center justify-center rounded-xl bg-[#1f1b2e] px-3 py-6 text-sm font-semibold text-white">Abrir vídeo</a>;
   }
   return (
     <video
-      key={src}
-      src={src}
+      key={photo}
+      src={photo}
       controls
       playsInline
       preload="auto"
@@ -193,7 +198,7 @@ export const PhotoGallery: FC<{ images: string[] }> = ({ images }) => {
       {open !== null ? (
         <div className="fixed inset-0 z-[80] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(null)} role="dialog" aria-modal="true" aria-label="Imagem completa">
           <button type="button" className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1.5 text-sm font-semibold text-[#1f1b2e]" onClick={() => setOpen(null)}>Fechar</button>
-          <img src={images[open]} alt="" className="max-h-[90vh] max-w-[92vw] object-contain" onClick={(event) => event.stopPropagation()} />
+          <img src={photoSrc(images[open])} alt="" className="max-h-[90vh] max-w-[92vw] object-contain" onClick={(event) => event.stopPropagation()} />
         </div>
       ) : null}
     </>

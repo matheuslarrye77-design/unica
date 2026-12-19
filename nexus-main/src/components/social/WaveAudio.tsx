@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FC, type MouseEvent as ReactMouseEvent } from 'react';
+import { photoSrc } from '@/lib/photoSrc';
 import { nextRate, rateLabel } from './AudioSpeed';
 
 const playing = new Set<HTMLAudioElement>();
@@ -28,6 +29,7 @@ function barCount(width: number) {
 }
 
 export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onRemove?: () => void }> = ({ url, start = 0, duration, onRemove }) => {
+  const media = photoSrc(url);
   const audioRef = useRef<HTMLAudioElement>(null);
   const waveRef = useRef<HTMLDivElement>(null);
   const rateRef = useRef(1);
@@ -178,7 +180,7 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
 
   return (
     <div className="relative flex w-full min-w-0 items-center gap-3 rounded-full bg-[#f5f4fa] py-[7px] pr-3.5 pl-[7px]">
-      <audio ref={audioRef} src={url} preload="metadata" className="pointer-events-none absolute h-px w-px opacity-0" />
+      <audio ref={audioRef} src={media} preload="metadata" className="pointer-events-none absolute h-px w-px opacity-0" />
       <button type="button" aria-label={active ? 'Pausar' : 'Reproduzir'} onClick={toggle} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)] transition hover:scale-[1.06] hover:bg-[#4f33b8]">
         {active ? (
           <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" /><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" /></svg>

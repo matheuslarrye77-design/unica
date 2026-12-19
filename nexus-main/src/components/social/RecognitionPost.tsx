@@ -1,6 +1,7 @@
 import { type FC, type ReactNode } from 'react';
 import { WaveAudio } from './WaveAudio';
 import { FileText } from 'lucide-react';
+import { photoSrc } from '@/lib/photoSrc';
 import { FeedPhoto, ZoomImage } from './PhotoGallery';
 import { PollPost } from './PollPost';
 import { ReadMore } from './ReadMore';
@@ -46,7 +47,7 @@ function groupedRecognition(sequence: SocialPost['blocks']) {
       return;
     }
     if (block.type === 'image') rows.push(<FeedPhoto key={`${block.url}-${index}`} src={block.url} className="mt-3 rounded-2xl" />);
-    if (block.type === 'video') rows.push(<video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
+    if (block.type === 'video') rows.push(<video key={`${block.url}-${index}`} src={photoSrc(block.url)} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
     if (block.type === 'audio') rows.push(<div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>);
     if (block.type === 'document') rows.push(<a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{block.name}</a>);
   });
@@ -115,7 +116,7 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
       ) : null}
       {docs.map((item, index) => (
         <div key={`${item.url ?? item.name}-${index}`} className="mt-3">
-          {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
+          {item.type === 'video' && item.url ? <video src={photoSrc(item.url)} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
           {item.type === 'document' && item.url ? <a href={item.url} download={item.name} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{item.name}</a> : null}
         </div>
       ))}

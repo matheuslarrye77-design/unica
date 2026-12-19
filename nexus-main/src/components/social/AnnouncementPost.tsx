@@ -3,6 +3,7 @@ import { WaveAudio } from './WaveAudio';
 import { FileText } from 'lucide-react';
 import { JournalNewsCard } from './JournalNewsCard';
 import { PollPost } from './PollPost';
+import { photoSrc } from '@/lib/photoSrc';
 import { FeedPhoto, ZoomImage } from './PhotoGallery';
 import { ReadMore } from './ReadMore';
 import { articleSummary, getJournalArticles, type JournalCategory } from '@/data/journal';
@@ -70,7 +71,7 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
             );
           }
           if (block.type === 'image') return <FeedPhoto key={`${block.url}-${index}`} src={block.url} className="mb-3 rounded-xl" />;
-          if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mb-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />;
+          if (block.type === 'video') return <video key={`${block.url}-${index}`} src={photoSrc(block.url)} controls preload="metadata" playsInline className="mb-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />;
           if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mb-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;
           if (block.type === 'document') return <a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mb-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{block.name}</a>;
           return null;
@@ -105,7 +106,7 @@ export const AnnouncementPost: FC<{ post: SocialPost; expandId?: string; onVote?
       ) : null}
       {docs.map((item, index) => (
         <div key={`${item.url ?? item.name}-${index}`} className="mb-3">
-          {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
+          {item.type === 'video' && item.url ? <video src={photoSrc(item.url)} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
           {item.type === 'document' && item.url ? <a href={item.url} download={item.name} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{item.name}</a> : null}
         </div>
       ))}

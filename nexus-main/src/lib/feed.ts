@@ -24,6 +24,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export function isImageFile(file: File) {
+  const kind = classifyFile(file);
+  return kind === 'image' || kind === 'gif';
+}
+
 export function classifyFile(file: File): 'image' | 'gif' | 'video' | 'audio' | 'document' {
   const type = file.type.split(';')[0].trim().toLowerCase();
   const name = file.name.toLowerCase();
@@ -63,16 +68,83 @@ function fileMime(file: File) {
   return 'application/octet-stream';
 }
 
+async function confirmStored(result: { url: string; name: string; mime: string }) {
+  if (!result?.url || !result.url.startsWith('/api/uploads/up-')) throw new Error('storage');
+  const response = await fetch(result.url, { credentials: 'include', cache: 'no-store' });
+  if (!response.ok) throw new Error('storage');
+  const bytes = await response.arrayBuffer();
+  if (!bytes.byteLength) throw new Error('storage');
+  return result;
+}
+
 export async function uploadMedia(file: File, onProgress?: (ratio: number) => void) {
   try {
-    return await uploadOnce(file, onProgress);
+    return await confirmStored(await uploadOnce(file, onProgress));
   } catch {
-    return uploadOnce(file, onProgress);
+    return confirmStored(await uploadOnce(file, onProgress));
   }
 }
 
+function shrinkPhoto(file: File): Promise<File> {
+  const mime = fileMime(file);
+  if (!mime.startsWith('image/') || mime === 'image/gif' || file.size <= DIRECT) return Promise.resolve(file);
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    const finish = (next: File) => {
+      URL.revokeObjectURL(url);
+      resolve(next);
+    };
+    img.onload = () => {
+      let width = img.naturalWidth;
+      let height = img.naturalHeight;
+      const edge = Math.max(width, height);
+      if (edge > 2048) {
+        const scale = 2048 / edge;
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      let quality = 0.86;
+      let tries = 0;
+      const attempt = () => {
+        tries += 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          finish(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            finish(file);
+            return;
+          }
+          const smallEnough = blob.size <= 3.5 * 1024 * 1024;
+          if (smallEnough || tries >= 8) {
+            const name = file.name.replace(/\.\w+$/, '') + '.jpg';
+            finish(blob.size < file.size ? new File([blob], name, { type: 'image/jpeg' }) : file);
+            return;
+          }
+          if (quality > 0.5) quality -= 0.12;
+          else {
+            width = Math.max(1, Math.round(width * 0.82));
+            height = Math.max(1, Math.round(height * 0.82));
+          }
+          attempt();
+        }, 'image/jpeg', quality);
+      };
+      attempt();
+    };
+    img.onerror = () => finish(file);
+    img.src = url;
+  });
+}
+
 async function uploadOnce(file: File, onProgress?: (ratio: number) => void) {
-  const prepared = file;
+  const prepared = await shrinkPhoto(file);
   const mime = fileMime(prepared);
   if (prepared.size <= DIRECT) return sendDirect(prepared, mime, onProgress);
   const started = await request<{ id: string; chunkSize: number }>('/api/uploads', {

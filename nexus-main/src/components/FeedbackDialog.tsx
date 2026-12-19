@@ -62,7 +62,7 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
   }
 
   async function addImages(list: File[]) {
-    const photos = list.filter((file) => file.type.startsWith('image/') && file.type !== 'image/svg+xml');
+    const photos = list.filter((file) => (file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name)) && file.type !== 'image/svg+xml');
     if (!photos.length) {
       toast.error('Anexe somente imagens.');
       return;

@@ -1,5 +1,5 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
-import { uploadMedia } from '@/lib/feed';
+import { classifyFile, isImageFile, uploadMedia } from '@/lib/feed';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import { type ChangeEvent, type FC, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -13,15 +13,15 @@ export const AttachPhotos: FC<{ urls: string[]; onChange: (urls: string[]) => vo
   const [, setQueue] = useState<File[]>([]);
 
   function add(event: ChangeEvent<HTMLInputElement>) {
-    const files = [...(event.target.files ?? [])].filter((file) => file.type.startsWith('image/'));
+    const files = [...(event.target.files ?? [])].filter((file) => isImageFile(file));
     event.target.value = '';
     if (!files.length) return;
     if (urls.length + files.length > max) {
       toast.error(`É possível enviar até ${max} fotos.`);
       return;
     }
-    const photos = files.filter((file) => file.type !== 'image/gif');
-    const gifs = files.filter((file) => file.type === 'image/gif');
+    const photos = files.filter((file) => classifyFile(file) !== 'gif');
+    const gifs = files.filter((file) => classifyFile(file) === 'gif');
     gifs.forEach((file) => void uploadOne(file));
     if (!photos.length) return;
     setEditing(photos[0]);
@@ -35,6 +35,7 @@ export const AttachPhotos: FC<{ urls: string[]; onChange: (urls: string[]) => vo
       const next = [...urlsRef.current, result.url];
       urlsRef.current = next;
       onChange(next);
+      toast.success('Foto enviada.');
     } catch {
       toast.error('Não foi possível enviar a foto.');
     } finally {

@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { Emoji, EmojiText } from '@/components/Emoji';
 import { MOODS } from '@/components/shell/TeamMood';
-import { uploadMedia } from '@/lib/feed';
+import { isImageFile, uploadMedia } from '@/lib/feed';
 import { actor } from '@/lib/session';
 import { AudioTrim } from './AudioTrim';
 import { WaveAudio } from './WaveAudio';
@@ -107,10 +107,12 @@ function readRevision(post?: SocialPost) {
 
 function clipboardFile(data: DataTransfer | null) {
   if (!data) return null;
-  const direct = [...data.files].find((file) => file.type.startsWith('image/') || file.type.startsWith('video/'));
+  const direct = [...data.files].find((file) => isImageFile(file) || file.type.startsWith('video/'));
   if (direct) return direct;
   for (const item of data.items) {
-    if (item.kind === 'file' && (item.type.startsWith('image/') || item.type.startsWith('video/'))) return item.getAsFile();
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile();
+    if (file && (isImageFile(file) || file.type.startsWith('video/'))) return file;
   }
   return null;
 }
@@ -237,9 +239,17 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     insertPiece({ id: `imagem-${Date.now()}`, type: 'image', url, display });
   }
 
+  function photoKind(file: File) {
+    const type = file.type.split(';')[0].trim().toLowerCase();
+    const name = file.name.toLowerCase();
+    if (type === 'image/gif' || name.endsWith('.gif')) return 'gif';
+    if (type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|heic|heif|avif)$/.test(name)) return 'image';
+    return '';
+  }
+
   function enqueuePhotos(files: File[]) {
-    const photos = files.filter((file) => file.type.startsWith('image/') && file.type !== 'image/gif');
-    const gifs = files.filter((file) => file.type === 'image/gif');
+    const photos = files.filter((file) => photoKind(file) === 'image');
+    const gifs = files.filter((file) => photoKind(file) === 'gif');
     const count = blocks.filter((block) => block.type === 'image').length + photoQueue.current.length + (editing ? 1 : 0);
     if (count + photos.length + gifs.length > 10) {
       toast.error('É possível enviar até 10 fotos.');
@@ -257,7 +267,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   }
 
   function readImage(event: ChangeEvent<HTMLInputElement>) {
-    const files = [...(event.target.files ?? [])].filter((file) => file.type.startsWith('image/'));
+    const files = [...(event.target.files ?? [])].filter((file) => photoKind(file));
     event.target.value = '';
     enqueuePhotos(files);
   }
@@ -267,6 +277,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
       placeImage(uploaded.url, display);
+      toast.success('Foto enviada.');
     } catch {
       toast.error('Não foi possível enviar a foto.');
     } finally {
@@ -285,6 +296,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       setProgress(0);
       const uploaded = await uploadMedia(file, setProgress);
       placeImage(uploaded.url);
+      toast.success('Foto enviada.');
     } catch {
       toast.error('Não foi possível enviar a foto.');
     } finally {
@@ -381,9 +393,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   function readFile(event: ChangeEvent<HTMLInputElement>) {
     const files = [...(event.target.files ?? [])];
     event.target.value = '';
-    const images = files.filter((file) => file.type.startsWith('image/'));
+    const images = files.filter((file) => isImageFile(file));
     if (images.length) enqueuePhotos(images);
-    files.filter((file) => !file.type.startsWith('image/')).forEach((file) => { void uploadAttachment(file, 'document'); });
+    files.filter((file) => !isImageFile(file)).forEach((file) => { void uploadAttachment(file, 'document'); });
   }
 
   function stopClock() {
@@ -1248,7 +1260,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       ) : null}
 
       <div className="mt-3.5 flex items-center gap-2.5 px-0.5">
-        <input ref={photoRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple className="hidden" onChange={readImage} />
+        <input ref={photoRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" multiple className="hidden" onChange={readImage} />
         <input ref={videoRef} type="file" accept="video/*" multiple className="hidden" onChange={readVideo} />
         <input ref={audioRef} type="file" accept="audio/*" multiple className="hidden" onChange={readAudio} />
         <input ref={fileRef} type="file" multiple className="hidden" onChange={readFile} />

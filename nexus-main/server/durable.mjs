@@ -393,7 +393,7 @@ export async function writeUploadFile(id, bytes, contentType, meta) {
   if (!UPLOAD_FILE.test(id)) return false;
   const hasSupabase = !supabaseConfigError();
   const hasBlob = Boolean(blobToken());
-  if (!hasSupabase && !hasBlob) return true;
+  if (!hasSupabase && !hasBlob) return !process.env.VERCEL;
   const payload = Buffer.from(bytes);
   const stored = hasSupabase ? await writeSupabaseUpload(id, payload, contentType, meta) : false;
   const file = hasBlob ? await putPrivate(`unica/uploads/${id}`, payload, contentType) : false;
@@ -405,14 +405,229 @@ export async function writeUploadFile(id, bytes, contentType, meta) {
   if (payload.length > 5_500_000) return false;
   const record = uploadRecord(id, payload, contentType, meta);
   if (hasBlob && await writeRaw(`unica/media/${id}.json`, JSON.stringify(record), 'application/json')) return true;
-  if (!hasSupabase) return false;
-  return writeSupabaseDocument(`media-${id}`, record);
+  if (hasSupabase && await writeSupabaseDocument(`media-${id}`, record)) return true;
+  return !process.env.VERCEL;
+}
+
+function sessionPayload(meta) {
+  return {
+    name: String(meta?.name || 'arquivo').slice(0, 180),
+    mime: String(meta?.mime || ''),
+    size: Number(meta?.size || 0),
+    received: Number(meta?.received || 0),
+    ownerId: String(meta?.ownerId || ''),
+    parts: Array.isArray(meta?.parts) ? meta.parts.filter((part) => Number.isInteger(part) && part >= 0).slice(0, 400) : [],
+  };
+}
+
+async function writePiece(id, payload) {
+  if (!supabaseConfigError() && await writeSupabaseDocument(id, payload)) return true;
+  if (blobToken() && await writeRaw(`unica/pieces/${id}.json`, JSON.stringify(payload), 'application/json')) return true;
+  return !process.env.VERCEL;
+}
+
+async function readPiece(id) {
+  if (!supabaseConfigError()) {
+    const doc = await readSupabaseDocument(id);
+    if (doc.ok && doc.payload && typeof doc.payload === 'object') return doc.payload;
+  }
+  if (!blobToken()) return null;
+  const packed = await fetchBlob(`unica/pieces/${id}.json`);
+  if (!packed.ok || !packed.bytes?.length) return null;
+  try {
+    const payload = JSON.parse(packed.bytes.toString('utf8'));
+    return payload && typeof payload === 'object' ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveUploadSession(id, meta) {
+  if (!UPLOAD_FILE.test(id)) return false;
+  return writePiece(`upload-session-${id}`, sessionPayload(meta));
+}
+
+export async function loadUploadSession(id) {
+  if (!UPLOAD_FILE.test(id)) return null;
+  const payload = await readPiece(`upload-session-${id}`);
+  if (!payload) return null;
+  const size = Number(payload.size || 0);
+  const received = Number(payload.received || 0);
+  if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(received) || received < 0) return null;
+  return {
+    id,
+    name: String(payload.name || 'arquivo').slice(0, 180),
+    mime: String(payload.mime || ''),
+    size,
+    received,
+    ownerId: String(payload.ownerId || ''),
+    done: false,
+    parts: Array.isArray(payload.parts) ? payload.parts.filter((part) => Number.isInteger(part) && part >= 0) : [],
+  };
+}
+
+function chunkPieceId(id, offset) {
+  if (!UPLOAD_FILE.test(id) || !Number.isInteger(offset) || offset < 0) return '';
+  return `upload-chunk-${id}-${offset}`;
+}
+
+export async function saveUploadChunk(id, offset, bytes) {
+  const piece = chunkPieceId(id, offset);
+  if (!piece) return false;
+  return writePiece(piece, { data: Buffer.from(bytes).toString('base64') });
+}
+
+export async function readUploadChunk(id, offset) {
+  const piece = chunkPieceId(id, offset);
+  if (!piece) return null;
+  const payload = await readPiece(piece);
+  if (!payload || typeof payload.data !== 'string' || !payload.data) return null;
+  return Buffer.from(payload.data, 'base64');
+}
+
+export async function deleteUploadPieces(id, offsets) {
+  if (!UPLOAD_FILE.test(id) || supabaseConfigError()) return;
+  const ids = [`upload-session-${id}`, ...(Array.isArray(offsets) ? offsets : []).filter((offset) => Number.isInteger(offset) && offset >= 0).map((offset) => `upload-chunk-${id}-${offset}`)];
+  try {
+    await supabaseClient().from('unica_documents').delete().in('id', ids);
+  } catch {
+    /* the photo is already stored */
+  }
+}
+
+function packedUpload(payload) {
+  if (!payload || typeof payload !== 'object' || typeof payload.data !== 'string' || !payload.data) return null;
+  return {
+    bytes: Buffer.from(payload.data, 'base64'),
+    mime: String(payload.mime || 'application/octet-stream'),
+    name: String(payload.name || 'arquivo'),
+  };
+}
+
+function fileUpload(bytes, mime, name) {
+  if (!bytes?.length) return null;
+  return { bytes, mime: mime || 'application/octet-stream', name: name || 'arquivo' };
+}
+
+async function readBlobUpload(pathname) {
+  const result = await fetchBlob(pathname);
+  if (!result.ok || result.status === 404 || !result.bytes?.length) return null;
+  return fileUpload(result.bytes, result.type, 'arquivo');
+}
+
+async function readPackedBlob(pathname) {
+  const packed = await fetchBlob(pathname);
+  if (!packed.ok || !packed.bytes?.length) return null;
+  try {
+    return packedUpload(JSON.parse(packed.bytes.toString('utf8')));
+  } catch {
+    return null;
+  }
+}
+
+async function listBlobPrefix(prefix) {
+  const token = blobToken();
+  const storeId = activeStoreId();
+  if (!token || !storeId) return [];
+  try {
+    const response = await fetch(`https://vercel.com/api/blob?prefix=${encodeURIComponent(prefix)}&limit=1000`, {
+      headers: blobHeaders(token, storeId),
+    });
+    if (!response.ok) return [];
+    const body = await response.json();
+    return Array.isArray(body?.blobs) ? body.blobs : [];
+  } catch {
+    return [];
+  }
+}
+
+async function readListedBlob(id) {
+  const prefixes = [`unica/uploads/${id}`, `unica/media/${id}`, `unica/${id}`, id];
+  for (const prefix of prefixes) {
+    const blobs = await listBlobPrefix(prefix);
+    for (const blob of blobs) {
+      const pathname = String(blob?.pathname || '');
+      if (!pathname || pathname.endsWith('.json')) continue;
+      const file = await readBlobUpload(pathname);
+      if (file) return file;
+    }
+    for (const blob of blobs) {
+      const pathname = String(blob?.pathname || '');
+      if (!pathname.endsWith('.json')) continue;
+      const packed = await readPackedBlob(pathname);
+      if (packed) return packed;
+    }
+  }
+  return null;
+}
+
+async function downloadSupabasePath(pathname) {
+  if (supabaseConfigError()) return null;
+  try {
+    const file = await supabaseClient().storage.from(MURAL_BUCKET).download(pathname);
+    if (file.error || !file.data) return null;
+    const bytes = Buffer.from(await file.data.arrayBuffer());
+    return fileUpload(bytes, file.data.type, 'arquivo');
+  } catch {
+    return null;
+  }
+}
+
+async function readListedSupabase(id) {
+  if (supabaseConfigError()) return null;
+  const folders = ['uploads', 'media', ''];
+  try {
+    const db = supabaseClient();
+    for (const folder of folders) {
+      const listed = await db.storage.from(MURAL_BUCKET).list(folder, { limit: 1000, search: id });
+      const rows = Array.isArray(listed.data) ? listed.data : [];
+      for (const row of rows) {
+        const name = String(row?.name || '');
+        if (!name.startsWith(id) || name.endsWith('.json')) continue;
+        const pathname = folder ? `${folder}/${name}` : name;
+        const file = await downloadSupabasePath(pathname);
+        if (file) return file;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function readDocumentUpload(id) {
+  const keys = [`media-${id}`, `upload-${id}`, id, `photo-${id}`];
+  for (const key of keys) {
+    const doc = await readSupabaseDocument(key);
+    const packed = packedUpload(doc.payload);
+    if (doc.ok && packed) return packed;
+  }
+  return null;
+}
+
+async function readChunkedUpload(id) {
+  const session = await loadUploadSession(id);
+  const offsets = Array.isArray(session?.parts) ? session.parts : [];
+  if (!offsets.length) return null;
+  const parts = [];
+  for (const offset of offsets) {
+    const chunk = await readUploadChunk(id, offset);
+    if (!chunk?.length) return null;
+    parts.push(chunk);
+  }
+  const bytes = Buffer.concat(parts);
+  if (session.size && bytes.length !== session.size) return null;
+  return fileUpload(bytes, session.mime, session.name);
+}
+
+function largerUpload(left, right) {
+  if (left && right) return left.bytes.length >= right.bytes.length ? left : right;
+  return left || right;
 }
 
 export async function readUploadFile(id) {
   if (!UPLOAD_FILE.test(id)) return null;
-  const stored = await readSupabaseUpload(id);
-  let remote = null;
+  let found = await readSupabaseUpload(id);
   if (blobToken()) {
     const info = await getPrivate(`unica/uploads/${id}.json`);
     const file = await getPrivate(`unica/uploads/${id}`);
@@ -428,31 +643,31 @@ export async function readUploadFile(id) {
           /* the file bytes are enough to show the photo */
         }
       }
-      remote = { bytes: file.bytes, mime, name };
+      found = largerUpload(found, { bytes: file.bytes, mime, name });
     }
-    if (!remote) {
-      const packed = await fetchBlob(`unica/media/${id}.json`);
-      if (packed.ok && packed.bytes?.length) {
-        try {
-          const meta = JSON.parse(packed.bytes.toString('utf8'));
-          if (typeof meta.data === 'string' && meta.data) {
-            remote = { bytes: Buffer.from(meta.data, 'base64'), mime: String(meta.mime || 'application/octet-stream'), name: String(meta.name || 'arquivo') };
-          }
-        } catch {
-          remote = null;
-        }
-      }
+    found = largerUpload(found, await readPackedBlob(`unica/media/${id}.json`));
+    found = largerUpload(found, await readBlobUpload(`unica/uploads/${id}.jpg`));
+    found = largerUpload(found, await readBlobUpload(`unica/uploads/${id}.png`));
+    found = largerUpload(found, await readBlobUpload(`unica/uploads/${id}.webp`));
+    found = largerUpload(found, await readBlobUpload(`unica/uploads/${id}.gif`));
+    found = largerUpload(found, await readBlobUpload(`unica/${id}`));
+    if (!found) found = await readListedBlob(id);
+  }
+  found = largerUpload(found, await readDocumentUpload(id));
+  if (!found) found = await readListedSupabase(id);
+  const extras = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+  if (!found) {
+    for (const ext of extras) {
+      found = await downloadSupabasePath(`uploads/${id}.${ext}`);
+      if (found) break;
+      found = await downloadSupabasePath(`${id}.${ext}`);
+      if (found) break;
     }
   }
-  if (!remote) {
-    const doc = await readSupabaseDocument(`media-${id}`);
-    const data = doc.payload && typeof doc.payload === 'object' ? doc.payload.data : '';
-    if (doc.ok && typeof data === 'string' && data) {
-      remote = { bytes: Buffer.from(data, 'base64'), mime: String(doc.payload.mime || 'application/octet-stream'), name: String(doc.payload.name || 'arquivo') };
-    }
-  }
-  if (remote && stored) return remote.bytes.length >= stored.bytes.length ? remote : stored;
-  return remote || stored;
+  if (!found) found = await downloadSupabasePath(`media/${id}`);
+  if (!found) found = await downloadSupabasePath(id);
+  if (!found) found = await readChunkedUpload(id);
+  return found;
 }
 
 export async function openDocuments(dir) {

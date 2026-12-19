@@ -1,5 +1,6 @@
 import { MuralPublishDialog } from '@/components/social/MuralPublishDialog';
 import { FeedPhoto, ZoomImage } from '@/components/social/PhotoGallery';
+import { photoSrc } from '@/lib/photoSrc';
 import { recognitionHeadline } from '@/lib/recognitionText';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { foldTeam } from '@/lib/teamDirectory';
@@ -314,7 +315,7 @@ export const KudosFeedPage: FC = () => {
                           }
                           if (block.type === 'image' && block.display) return <ZoomImage key={`${block.url}-${index}`} src={block.url} alt={block.display === 'gif' ? 'GIF' : 'Figurinha'} className="mt-3 h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" />;
                           if (block.type === 'image') return <FeedPhoto key={`${block.url}-${index}`} src={block.url} className="mt-3 rounded-xl" />;
-                          if (block.type === 'video') return <video key={`${block.url}-${index}`} src={block.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-64 w-full rounded-xl bg-black object-contain" />;
+                          if (block.type === 'video') return <video key={`${block.url}-${index}`} src={photoSrc(block.url)} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-64 w-full rounded-xl bg-black object-contain" />;
                           if (block.type === 'audio') return <div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>;
                           if (block.type === 'document') return <a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm"><FileText className="h-4 w-4 text-blue-600" />{block.name}</a>;
                           return null;

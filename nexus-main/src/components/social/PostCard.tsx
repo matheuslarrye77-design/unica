@@ -2,6 +2,7 @@ import { Emoji } from '@/components/Emoji';
 import { MOODS } from '@/components/shell/TeamMood';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Award, FileText, Lock, MoreHorizontal } from 'lucide-react';
+import { photoSrc } from '@/lib/photoSrc';
 import { FeedPhoto, PhotoGallery, ZoomImage } from './PhotoGallery';
 import { shownBesideMedia } from './composerBreak';
 import { ReadMore } from './ReadMore';
@@ -60,7 +61,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
       return;
     }
     if (block.type === 'video') {
-      pieces.push(<video key={`${postId}-video-${index}`} src={block.url} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
+      pieces.push(<video key={`${postId}-video-${index}`} src={photoSrc(block.url)} controls preload="metadata" playsInline className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
       return;
     }
     if (block.type === 'audio') {
@@ -221,7 +222,7 @@ export const PostCard: FC<{
       {post.kind === 'leadership' && post.image ? <FeedPhoto src={post.image} className="mt-3 rounded-[12px]" /> : null}
       {!composed ? (post.attachments?.length ? post.attachments : post.attachment ? [post.attachment] : []).filter((item) => !item.url || !blockUrls.has(item.url)).map((item, index) => (
         <div key={`${item.url ?? item.name}-${index}`}>
-          {item.type === 'video' && item.url ? <video src={item.url} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
+          {item.type === 'video' && item.url ? <video src={photoSrc(item.url)} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /> : null}
           {item.type === 'audio' && item.url ? <div className="mt-3"><WaveAudio url={item.url} start={item.start ?? 0} duration={item.duration} /></div> : null}
           {item.type === 'document' ? (
             item.url ? (
