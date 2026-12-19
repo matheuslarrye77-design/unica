@@ -480,21 +480,23 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       span.append(video, remove);
       return;
     }
-    span.className = 'group relative my-2 block w-full';
+    span.className = 'group relative my-2 block w-full max-w-full';
     span.style.display = 'block';
     span.style.width = '100%';
+    span.style.maxWidth = '100%';
+    span.style.clear = 'both';
     const row = document.createElement('span');
-    row.className = 'flex w-full items-center justify-between gap-3 rounded-xl border border-[#e7e3f2] bg-white px-3 py-2 text-sm text-[#1f1b2e]';
+    row.className = 'flex w-full items-center justify-between rounded-xl border border-border bg-white px-3 py-2 text-sm';
     const left = document.createElement('span');
     left.className = 'flex min-w-0 items-center gap-2';
     const icon = document.createElement('span');
-    icon.className = 'grid h-4 w-4 shrink-0 text-[#6644e0]';
+    icon.className = 'grid h-4 w-4 shrink-0 text-primary';
     icon.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>';
     const name = document.createElement('span');
     name.className = 'min-w-0 truncate';
     name.textContent = piece.name || 'Arquivo';
     left.append(icon, name);
-    remove.className = 'grid h-7 w-7 shrink-0 place-items-center rounded-full text-[16px] leading-none text-[#9D174D] hover:bg-[#fff1f1]';
+    remove.className = 'relative z-20 grid h-7 w-7 shrink-0 place-items-center rounded-full text-[16px] leading-none text-[#9D174D] hover:bg-[#fff1f1]';
     row.append(left, remove);
     span.append(row);
   }
@@ -732,6 +734,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         data-placeholder="Escreva uma descrição sobre a publicação…"
         data-empty={empty ? 'true' : 'false'}
         suppressContentEditableWarning
+        data-journal-editor=""
         className={cn('relative whitespace-pre-wrap break-words px-3.5 pt-[13px] pb-6 text-sm leading-snug text-[#1f1b2e] outline-none data-[empty=true]:before:pointer-events-none data-[empty=true]:before:float-left data-[empty=true]:before:h-0 data-[empty=true]:before:text-[#b4b0c6] data-[empty=true]:before:content-[attr(data-placeholder)]', expanded ? 'min-h-0 flex-1 overflow-y-auto' : cn('journal-desc', open && 'open'))}
         onPointerDown={() => { if (!expanded) onActivate?.(true); }}
         onFocus={() => { if (!expanded) onActivate?.(false); }}
@@ -768,7 +771,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   const imageInput = useRef<HTMLInputElement>(null);
   const documentInput = useRef<HTMLInputElement>(null);
   const filesButton = useRef<HTMLButtonElement>(null);
-  const [filesMenu, setFilesMenu] = useState<{ bottom: number; left: number; width: number } | null>(null);
+  const [filesMenu, setFilesMenu] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number } | null>(null);
   const fieldEditor = useRef<DescriptionHandle>(null);
   const savedOnClose = useRef(false);
   const [title, setTitle] = useState('');
@@ -850,8 +853,17 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       if (target instanceof Element && target.closest('[data-journal-files], [data-composer-menu]')) return;
       setFilesMenu(null);
     }
+    function place() {
+      placeFilesMenu();
+    }
     document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
   }, [filesMenu]);
 
   useEffect(() => {
@@ -967,7 +979,17 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     const rect = node.getBoundingClientRect();
     const width = Math.min(230, window.innerWidth - 16);
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    setFilesMenu({ bottom: window.innerHeight - rect.top + 8, left, width });
+    const below = window.innerHeight - rect.bottom - 8;
+    const above = rect.top - 8;
+    const openAbove = below < 460 && above > below;
+    const maxHeight = Math.min(480, Math.max(0, openAbove ? above : below));
+    setFilesMenu({
+      top: openAbove ? undefined : rect.bottom + 8,
+      bottom: openAbove ? window.innerHeight - rect.top + 8 : undefined,
+      left,
+      width,
+      maxHeight,
+    });
   }
 
   function toggleFilesMenu() {
@@ -1250,7 +1272,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
         ) : null}
         {preview ? null : (
           <>
-            <div className="flex shrink-0 items-center gap-2.5 border-t border-[#e8e4f4] bg-white px-[26px] py-3.5 pb-[18px]">
+            <div className="relative z-30 flex shrink-0 items-center gap-2.5 border-t border-[#e8e4f4] bg-white px-[26px] py-3.5 pb-[18px]">
               <button type="button" ref={filesButton} data-journal-files aria-label="Adicionar conteúdo" aria-expanded={Boolean(filesMenu)} onClick={toggleFilesMenu} className={cn('inline-flex h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[#4a4560] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#4f33b8]', filesMenu && 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]')}>
                 <Paperclip className="h-[17px] w-[17px]" /> Arquivos
               </button>
@@ -1266,7 +1288,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                   <span className="absolute top-full right-[11px] border-[7px] border-transparent border-t-[#1f1b2e]" />
                 </span>
               </span>
-              <button type="button" aria-label="Pré-visualizar" onClick={() => { setWriting(false); setGrown(null); setFilesMenu(null); setPreview(true); }} className="grid h-11 w-11 place-items-center rounded-full bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#6644e0]">
+              <button type="button" aria-label="Pré-visualizar" onClick={() => { setFilesMenu(null); setGrown(null); setWriting(false); setPreview(true); }} className="grid h-11 w-11 place-items-center rounded-full bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#6644e0]">
                 <Eye className="h-[18px] w-[18px]" />
               </button>
               <button type="button" onClick={() => publish('published')} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#2b62e8] px-[22px] text-[15px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(43,98,232,0.8)] transition hover:brightness-110">
@@ -1342,11 +1364,13 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           document.body,
         ) : null}
         {filesMenu ? createPortal(
-          <div data-composer-menu role="menu" aria-label="Adicionar conteúdo" className="fixed z-[80] flex flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ bottom: filesMenu.bottom, left: filesMenu.left, width: filesMenu.width }}>
-            <FileChoice icon={ImagePlus} label="Foto" onClick={() => { setFilesMenu(null); openFile(imageInput.current); }} />
-            <FileChoice icon={Video} label="Vídeo" onClick={() => { setFilesMenu(null); openFile(videoInput.current); }} />
-            <FileChoice icon={AudioLines} label="Áudio" onClick={() => { setFilesMenu(null); openFile(audioInput.current); }} />
-            <FileChoice icon={FileText} label="Documento" onClick={() => { setFilesMenu(null); openFile(documentInput.current); }} />
+          <div data-composer-menu className="composer-pop fixed z-[80] flex flex-col overflow-y-auto overscroll-contain rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ top: filesMenu.top, bottom: filesMenu.bottom, left: filesMenu.left, width: filesMenu.width, maxHeight: filesMenu.maxHeight }}>
+            <div role="menu" aria-label="Adicionar conteúdo" className="flex flex-col gap-[7px]">
+              <FileChoice icon={ImagePlus} label="Foto" onClick={() => { setFilesMenu(null); openFile(imageInput.current); }} />
+              <FileChoice icon={Video} label="Vídeo" onClick={() => { setFilesMenu(null); openFile(videoInput.current); }} />
+              <FileChoice icon={AudioLines} label="Áudio" onClick={() => { setFilesMenu(null); openFile(audioInput.current); }} />
+              <FileChoice icon={FileText} label="Documento" onClick={() => { setFilesMenu(null); openFile(documentInput.current); }} />
+            </div>
           </div>,
           document.body,
         ) : null}
@@ -1373,7 +1397,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
 };
 
 const FileChoice: FC<{ icon: FC<{ className?: string }>; label: string; onClick: () => void }> = ({ icon: Icon, label, onClick }) => (
-  <button type="button" role="menuitem" onClick={onClick} className="flex h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
+  <button type="button" role="menuitem" onClick={onClick} className="composer-choice flex h-[42px] w-full items-center gap-3 rounded-full bg-white px-4 text-left text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
     <Icon className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />
     {label}
   </button>

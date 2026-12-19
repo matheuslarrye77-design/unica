@@ -493,6 +493,13 @@ textarea.journal-share {
 .journal-desc.open:focus { height: auto; min-height: 200px; overflow: hidden; }
 .journal-desc video,
 .journal-desc audio { display: block; width: 100%; min-height: 180px; }
+.journal-desc [data-journal-file="document"],
+[data-journal-editor] [data-journal-file="document"] {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100%;
+  clear: both;
+}
 .journal-sheet {
   overflow-x: hidden;
   overflow-y: auto;

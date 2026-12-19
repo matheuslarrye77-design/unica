@@ -2423,7 +2423,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const current = loadJournal();
         const next = presentJournal(current);
         if (current.initialized && (next.articles.length !== current.articles.length || next.deletedIds.length !== current.deletedIds.length)) {
-          saveJournal({ initialized: true, articles: next.articles as Record<string, unknown>[], deletedIds: next.deletedIds, saved: current.saved, documentSaved: current.documentSaved });
+          saveJournal({ initialized: true, articles: next.articles as Record<string, unknown>[], deletedIds: next.deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers: current.covers });
         }
         send(res, 200, { ...next, covers: current.covers, savedIds: current.saved[user.id] ?? [] });
         return;
@@ -2453,7 +2453,12 @@ export function extraApi(): Connect.NextHandleFunction {
           .slice(0, 400)
           .map((item) => cleanJournalArticle(item))
           .filter((article): article is NonNullable<ReturnType<typeof cleanJournalArticle>> => article !== null && !blocked.has(article.id));
-        const covers = Array.isArray(body.covers) ? readCovers(body.covers) : current.covers;
+        const incomingCovers = Array.isArray(body.covers) ? readCovers(body.covers) : null;
+        const covers = incomingCovers === null
+          ? current.covers
+          : incomingCovers.length === 0 && current.covers.length > 0
+            ? current.covers
+            : incomingCovers;
         const next = { initialized: true, articles, deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers };
         saveJournal(next);
         send(res, 200, next);

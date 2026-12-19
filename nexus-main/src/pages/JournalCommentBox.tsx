@@ -364,7 +364,7 @@ export const JournalCommentBox: FC<{
   function chip(piece: Exclude<Piece, { type: 'text' }>) {
     const sticker = piece.type === 'gif' || piece.type === 'sticker';
     return (
-      <div key={piece.id} data-piece={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
+      <div key={piece.id} data-piece={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative block w-full max-w-full'}>
         <EdgeCarets onKey={(event, before) => onRimKey(event, piece.id, before)} onPaste={(event, before) => {
           const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
           if (!text) return;
@@ -376,10 +376,10 @@ export const JournalCommentBox: FC<{
         {piece.type === 'image' ? <NaturalImage src={piece.url} alt="" /> : null}
         {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
         {piece.type === 'document' ? (
-          <span className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#e7e3f2] bg-white px-3 py-2 text-sm text-[#1f1b2e]">
-            <span className="flex min-w-0 items-center gap-2"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" /><span className="min-w-0 truncate">{piece.name || 'Arquivo'}</span></span>
-            <button type="button" aria-label="Remover arquivo" className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[#9D174D] hover:bg-[#fff1f1]" onClick={() => drop(piece.id)}><X className="h-4 w-4" /></button>
-          </span>
+          <div className="flex w-full items-center justify-between rounded-xl border border-border bg-white px-3 py-2 text-sm">
+            <span className="flex min-w-0 items-center gap-2"><FileText className="h-4 w-4 shrink-0 text-primary" /><span className="min-w-0 truncate">{piece.name || 'Arquivo'}</span></span>
+            <button type="button" aria-label="Remover documento" className="relative z-20" onClick={() => drop(piece.id)}><X className="h-4 w-4" /></button>
+          </div>
         ) : null}
         {piece.type === 'audio' || piece.type === 'document' ? null : <button type="button" aria-label="Remover arquivo" className="absolute right-1 top-1 z-20 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e]" onClick={() => drop(piece.id)}><X className="h-3 w-3" /></button>}
       </div>

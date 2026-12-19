@@ -702,7 +702,7 @@ export function saveJournalArticle(draft: JournalDraft, id?: string) {
     title: draft.title.trim().slice(0, TITLE_LIMIT),
     content: fitJournalContent(draft.content),
     category: draft.category,
-    cover: draft.cover,
+    cover: resolveJournalAsset(draft.cover) || draft.cover,
     date: new Date(publicationDate(draft.category, draft.date, current?.date)).toISOString(),
     author: draft.author.trim(),
     status: draft.status,
@@ -976,7 +976,9 @@ async function hydrateJournal() {
         : remote;
       adoptJournal(merged);
       remoteReady = true;
-      if (dirty || extras.length || deleted.length !== remoteDeleted.length) pushJournal();
+      const remoteCoverIds = new Set(remoteCovers.map((item) => item.id));
+      const localCoverPending = shareableCovers().some((item) => !remoteCoverIds.has(item.id));
+      if (dirty || extras.length || deleted.length !== remoteDeleted.length || localCoverPending) pushJournal();
       void promoteLocalCovers();
       return;
     }
