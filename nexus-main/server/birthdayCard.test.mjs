@@ -28,21 +28,31 @@ function call(dir, method, url, user, body) {
   return done.then(() => ({ status, body: raw ? JSON.parse(raw) : {} }));
 }
 
-test('colaborador comum só coloca um adesivo', () => {
+test('cada pessoa pode colocar vários adesivos', () => {
   const stickers = [];
   assert.equal(canPlaceSticker('helena', stickers), true);
   stickers.push({ authorId: 'helena', personId: 'ana-souza' });
-  assert.equal(canPlaceSticker('helena', stickers), false);
-  assert.equal(canPlaceSticker('caio', stickers), true);
+  assert.equal(canPlaceSticker('helena', stickers), true);
+  stickers.push({ authorId: 'helena', personId: 'caio-mendes' });
+  assert.equal(canPlaceSticker('helena', stickers), true);
+  assert.equal(canPlaceSticker(UNLIMITED_USER_ID, stickers), true);
 });
 
-test('a conta Matheus continua podendo colocar vários', () => {
-  const stickers = [{ authorId: UNLIMITED_USER_ID, personId: 'ana-souza' }, { authorId: UNLIMITED_USER_ID, personId: 'caio-mendes' }];
-  assert.equal(canPlaceSticker(UNLIMITED_USER_ID, stickers), true);
-  assert.equal(canPlaceSticker('Matheus Larrie', stickers), true);
-  stickers.push({ authorId: 'Matheus Larrie', personId: 'ana-souza' });
-  assert.equal(canPlaceSticker('Matheus Larrie', stickers), false);
-  assert.equal(canPlaceSticker(UNLIMITED_USER_ID, stickers), true);
+test('o segundo adesivo da mesma pessoa entra no cartão', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unica-birthday-'));
+  const helena = { id: 'helena', name: 'Helena Duarte' };
+  try {
+    const first = await call(dir, 'POST', '/api/birthday-card', helena, { personId: 'ana-souza', stickerId: 'png-0.png', message: 'Parabéns' });
+    assert.equal(first.status, 201);
+    const second = await call(dir, 'POST', '/api/birthday-card', helena, { personId: 'ana-souza', stickerId: 'png-1.png', message: 'Felicidades' });
+    assert.equal(second.status, 201);
+    const card = await call(dir, 'GET', '/api/birthday-card?personId=ana-souza', helena);
+    assert.equal(card.status, 200);
+    assert.equal(card.body.stickers.length, 2);
+    assert.equal(card.body.viewer.unlimited, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('o adesivo só entra com recado e o texto fica no cartão', async () => {

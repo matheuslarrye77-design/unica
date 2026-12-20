@@ -13,7 +13,7 @@ import { moodForViewer } from './postPrivacy.mjs';
 import { currentUser, employees } from '../src/data/mockData.js';
 import { teamRoster } from '../src/data/team.js';
 import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
-import { mergeFirstAccessPeople, readFirstAccessPeople } from './firstAccessStore.mjs';
+import { mergeFirstAccessPeople, readFirstAccessPeople, saveFirstAccessPerson } from './firstAccessStore.mjs';
 
 type Person = { id: string; name: string; role: string; department?: string };
 
@@ -564,7 +564,9 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         if (!next.ramal && !next.birthDate && !next.onboarded) delete store.people[targetId];
         else store.people[targetId] = next;
         save(store);
-        send(res, 200, { people: store.people });
+        if (body.birthDate !== undefined && next.birthDate) await saveFirstAccessPerson(dir, targetId, next.birthDate);
+        const done = await readFirstAccessPeople(dir);
+        send(res, 200, { people: mergeFirstAccessPeople(store.people, done) });
         return;
       }
 

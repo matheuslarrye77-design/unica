@@ -1,6 +1,5 @@
 import { FeedbackDialog } from '@/components/FeedbackDialog';
-import { birthParts, inRecadoWeek } from '@/lib/birthdayWindow';
-import { useInstitution } from '@/lib/institution';
+import { recadoBirth, useOwnBirthDates } from '@/lib/ownBirthDate';
 import { actor } from '@/lib/session';
 import { Headphones, Mail } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type FC, type PointerEvent as ReactPointerEvent } from 'react';
@@ -83,10 +82,9 @@ function insideFrom(dock: Dock) {
 export const FloatingHelpButton: FC = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const institution = useInstitution();
   const me = actor();
-  const birth = birthParts(institution.people[me.id]?.birthDate);
-  const showRecado = pathname === '/' && Boolean(birth && inRecadoWeek(birth.month, birth.day));
+  const ownDates = useOwnBirthDates();
+  const showRecado = pathname === '/' && Boolean(recadoBirth(ownDates));
   const brand = pathname.startsWith('/kudos') || pathname.startsWith('/feedbacks');
   const initialDock = readDock();
   const [open, setOpen] = useState(false);

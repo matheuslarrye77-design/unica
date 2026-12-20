@@ -52,9 +52,8 @@ function readBody(req) {
   });
 }
 
-export function canPlaceSticker(userId, stickers) {
-  if (userId === UNLIMITED_USER_ID) return true;
-  return stickers.filter((item) => item.authorId === userId).length < 1;
+export function canPlaceSticker() {
+  return true;
 }
 
 function clamp(value, min, max, fallback) {
@@ -153,7 +152,7 @@ function mine(store, userId) {
 export async function handleBirthdayCard(req, res, url, user, dir) {
   const file = path.join(dir, 'birthday-cards.json');
   const store = read(file);
-  const unlimited = user.id === UNLIMITED_USER_ID;
+  const unlimited = true;
 
   if (req.method === 'GET' && url === '/api/birthday-card') {
     const personId = new URL(req.url ?? '', 'http://internal').searchParams.get('personId') ?? '';

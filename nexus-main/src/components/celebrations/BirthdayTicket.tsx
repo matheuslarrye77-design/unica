@@ -19,6 +19,7 @@ import {
   type TextStyle,
 } from '@/lib/birthdayCard';
 import { birthParts, daysAfterBirthday, inRecadoWeek, isBirthdayPerson } from '@/lib/birthdayWindow';
+import { recadoBirth, useOwnBirthDates } from '@/lib/ownBirthDate';
 import { celebrationPersonId } from '@/lib/celebrations';
 import { fitPhoto, removePhotoBackground } from '@/lib/cutout';
 import { agendaParts, birthdayAnchor, birthdayDate, useAgendaEvents } from '@/lib/events';
@@ -447,8 +448,6 @@ export const BirthdayTicket: FC = () => {
   const [selectedMark, setSelectedMark] = useState<string | null>(null);
   const [viewerId, setViewerId] = useState('');
   const [cardReady, setCardReady] = useState(false);
-  const [unlimited, setUnlimited] = useState(false);
-  const [mine, setMine] = useState<{ id: string; personId: string } | null>(null);
   const [lift, setLift] = useState<Lift | null>(null);
   const [draftMessage, setDraftMessage] = useState('');
   const [draftArt, setDraftArt] = useState<string | null>(null);
@@ -477,6 +476,7 @@ export const BirthdayTicket: FC = () => {
   const [savedFlash, setSavedFlash] = useState(false);
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
   const me = actor();
+  const ownDates = useOwnBirthDates();
   const boardRef = useRef<HTMLDivElement>(null);
   const past = useRef<{ undo: () => void | Promise<void>; redo: () => void | Promise<void> }[]>([]);
   const future = useRef<{ undo: () => void | Promise<void>; redo: () => void | Promise<void> }[]>([]);
@@ -519,10 +519,11 @@ export const BirthdayTicket: FC = () => {
       const anchor = birthdayAnchor(parts.month, parts.day);
       map.set(id, { id, name, avatar: member?.avatar ?? '', day: anchor.getDate(), month: anchor.getMonth() });
     }
-    const birth = birthParts(institution.people[me.id]?.birthDate);
+    const birth = recadoBirth(ownDates) ?? birthParts(institution.people[me.id]?.birthDate);
     if (birth && inRecadoWeek(birth.month, birth.day)) {
       const known = [...map.values()].find((item) => isBirthdayPerson(item, me));
-      if (!known) map.set(me.id, { id: me.id, name: me.name, avatar: me.avatar, day: birth.day, month: birth.month });
+      if (known) map.set(known.id, { ...known, day: birth.day, month: birth.month });
+      else map.set(me.id, { id: me.id, name: me.name, avatar: me.avatar, day: birth.day, month: birth.month });
     }
     const now = new Date();
     const month = now.getMonth();
@@ -530,7 +531,7 @@ export const BirthdayTicket: FC = () => {
     return [...map.values()]
       .filter((item) => (item.month === month && item.day >= day) || (isBirthdayPerson(item, me) && inRecadoWeek(item.month, item.day, now)))
       .sort((a, b) => a.day - b.day || a.name.localeCompare(b.name, 'pt-BR'));
-  }, [saved, institution.people, roster, me.id, me.name, me.avatar]);
+  }, [saved, institution.people, roster, me.id, me.name, me.avatar, ownDates]);
 
   useEffect(() => {
     let alive = true;
@@ -553,8 +554,6 @@ export const BirthdayTicket: FC = () => {
     setCanRedo(false);
   }, [person?.id]);
   const composing = Boolean(person && viewerId && viewerId !== person.id);
-  const canAdd = unlimited || !mine;
-  const minePerson = people.find((item) => item.id === mine?.personId);
 
   useEffect(() => {
     if (!person) return;
@@ -583,8 +582,6 @@ export const BirthdayTicket: FC = () => {
       setMarks(payload.marks ?? []);
       setCardColor(cardHex(payload.color));
       setViewerId(payload.viewer.id);
-      setUnlimited(payload.viewer.unlimited);
-      setMine(payload.mine);
       setCardReady(true);
     }).catch(() => toast.error('Não foi possível abrir o bilhete.'));
     return () => { alive = false; };
@@ -807,7 +804,7 @@ export const BirthdayTicket: FC = () => {
       toast.error('Escreva um recado novo para a cópia.');
       return;
     }
-    if (!editingId && (!art || !canAdd)) {
+    if (!editingId && !art) {
       toast.error('Escolha um adesivo.');
       return;
     }
@@ -824,19 +821,16 @@ export const BirthdayTicket: FC = () => {
         const result = await placeBirthdaySticker({ personId: person.id, stickerId: art, width: draftWidth, rotation: draftRotation, flip: draftFlip, message, x: draftPos.x, y: draftPos.y });
         const placed = result.sticker;
         setStickers((current) => [...current, placed]);
-        setMine(result.mine);
         const box = { id: placed.id };
         pushCommand({
           undo: async () => {
-            const removed = await deleteBirthdaySticker(box.id);
+            await deleteBirthdaySticker(box.id);
             setStickers((current) => current.filter((item) => item.id !== box.id));
-            setMine(removed.mine);
           },
           redo: async () => {
             const again = await placeBirthdaySticker({ personId: person.id, stickerId: art, width: placed.width, rotation: placed.rotation, flip: placed.flip, message, x: placed.x, y: placed.y });
             box.id = again.sticker.id;
             setStickers((current) => [...current, again.sticker]);
-            setMine(again.mine);
           },
         });
         toast.success('Recado salvo no bilhete.');
@@ -1320,9 +1314,8 @@ export const BirthdayTicket: FC = () => {
   async function removeSticker(sticker: BirthdaySticker) {
     if (sticker.authorId !== viewerId) return;
     try {
-      const result = await deleteBirthdaySticker(sticker.id);
+      await deleteBirthdaySticker(sticker.id);
       setStickers((current) => current.filter((item) => item.id !== sticker.id));
-      setMine(result.mine);
       if (editingId === sticker.id) {
         setEditingId(null);
         setDraftMessage('');
@@ -1334,12 +1327,10 @@ export const BirthdayTicket: FC = () => {
           const again = await placeBirthdaySticker({ personId: sticker.personId, stickerId: sticker.stickerId, width: sticker.width, rotation: sticker.rotation, message: sticker.message, x: sticker.x, y: sticker.y });
           box.id = again.sticker.id;
           setStickers((current) => [...current, again.sticker]);
-          setMine(again.mine);
         },
         redo: async () => {
-          const removed = await deleteBirthdaySticker(box.id);
+          await deleteBirthdaySticker(box.id);
           setStickers((current) => current.filter((item) => item.id !== box.id));
-          setMine(removed.mine);
         },
       });
       toast.success('Adesivo excluído.');
@@ -1754,8 +1745,7 @@ export const BirthdayTicket: FC = () => {
                         <span className="mb-2 block text-xs font-medium text-gray-500">Recado</span>
                         <textarea ref={noteRef} value={draftMessage} maxLength={240} onChange={(event) => { setDraftMessage(event.target.value); setSavedFlash(false); }} className="min-h-20 w-full rounded-2xl border border-gray-100 bg-[#F6F4FB] px-3 py-2 text-sm text-gray-800 outline-none" placeholder="Escreva uma mensagem para o aniversariante..." />
                       </label>
-                      {canAdd ? (
-                        <div className="mb-3 flex gap-2">
+                      <div className="mb-3 flex gap-2">
                           <div className={cn('relative h-9 flex-1', uploading && 'pointer-events-none opacity-50')}>
                             <button type="button" aria-label="Enviar figurinha" disabled={Boolean(uploading)} onClick={() => openPhoto(false)} className="flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-white text-xs font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8] disabled:opacity-50">
                               <ImagePlus className="pointer-events-none h-3.5 w-3.5" />
@@ -1770,21 +1760,14 @@ export const BirthdayTicket: FC = () => {
                             </button>
                             <input ref={cutRef} type="file" accept={IMAGE_ACCEPT} tabIndex={-1} aria-hidden="true" className="absolute inset-0 z-10 cursor-pointer opacity-0" onClick={(event) => { if (!draftMessage.trim()) { event.preventDefault(); toast.error('Escreva o recado antes de escolher o adesivo.'); } }} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void uploadFigurine(file, true); }} />
                           </div>
-                        </div>
-                      ) : null}
+                      </div>
                       {uploading ? <p className="mb-2 text-xs text-gray-500">{uploading === 'cut' ? 'Tirando o fundo...' : 'Salvando...'}</p> : null}
-                      {canAdd ? <StickerShelf items={[...library, ...PACK]} selected={draftArt} onPick={chooseArt} /> : (
-                        <p className="text-sm text-gray-500">
-                          {minePerson && mine?.personId !== person.id ? `Seu adesivo já está no bilhete de ${minePerson.name.split(' ')[0]}.` : 'Você já colocou o seu adesivo. Passe o mouse nele para editar ou excluir.'}
-                        </p>
-                      )}
+                      <StickerShelf items={[...library, ...PACK]} selected={draftArt} onPick={chooseArt} />
                       <div className="mt-3">
                       <ActionBar canUndo={canUndo} canRedo={canRedo} onUndo={() => void undo()} onRedo={() => void redo()}>
-                        {canAdd || editingId ? (
                           <button type="button" disabled={saving || !draftMessage.trim() || (!editingId && !draftArt)} onClick={() => void finish()} className="h-11 w-full rounded-[11px] bg-[#6644e0] text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff] disabled:shadow-none disabled:opacity-100">
                             {saving ? 'Salvando...' : editingId ? 'Atualizar recado' : 'Finalizar'}
                           </button>
-                        ) : <span />}
                       </ActionBar>
                       </div>
                       {savedFlash ? <p className="mt-2 text-center text-xs font-medium text-[#3600C2]">Recado salvo no bilhete.</p> : null}

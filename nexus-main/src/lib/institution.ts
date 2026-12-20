@@ -150,7 +150,7 @@ export function markFirstAccessDone(personId: string, birthDate: string) {
     ready: true,
     people: {
       ...snapshot.people,
-      [personId]: { ...current, birthDate: birthDate || current.birthDate, onboarded: true },
+      [personId]: { ...current, birthDate: current.birthDate || birthDate, onboarded: true },
     },
   });
 }
