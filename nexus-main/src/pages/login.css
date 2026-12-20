@@ -18,6 +18,7 @@
   padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--ink);
+  letter-spacing: normal;
   overflow: hidden;
   background:
     radial-gradient(900px 600px at 85% 100%, rgba(67, 56, 202, 0.5), transparent 60%),
@@ -31,9 +32,39 @@
   box-sizing: border-box;
 }
 
+.login-screen h1,
+.login-screen h2,
+.login-screen p,
+.login-screen label,
+.login-screen button,
+.login-screen input,
+.login-screen b {
+  font-family: inherit;
+  letter-spacing: inherit;
+}
+
+.login-screen h1,
+.login-screen h2 {
+  color: inherit;
+  font-family: inherit;
+}
+
 .login-screen button,
 .login-screen input {
   font: inherit;
+}
+
+.login-form label {
+  color: var(--ink);
+  letter-spacing: normal;
+}
+
+.login-form h1 {
+  color: var(--ink);
+}
+
+.login-glass h2 {
+  color: #fff;
 }
 
 .login-frame {
@@ -337,19 +368,9 @@
   flex: 0 0 50%;
   width: 50%;
   height: 100%;
-  display: flex;
   overflow: hidden;
   color: #fff;
   background: #0b1030;
-}
-
-.login-visual-half {
-  position: relative;
-  flex: 0 0 50%;
-  width: 50%;
-  height: 100%;
-  overflow: hidden;
-  background: #0a0e2e;
 }
 
 .login-vmedia {
@@ -363,10 +384,10 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  object-position: center;
+  object-fit: cover;
+  image-rendering: pixelated;
   display: block;
-  background: #0a0e2e;
+  filter: brightness(1.12) saturate(1.1);
 }
 
 .login-vshade {
@@ -400,8 +421,8 @@
   text-shadow: 0 2px 18px rgba(5, 6, 30, 0.7);
 }
 
-.login-glass.g1,
-.login-glass.g2 { left: 50%; }
+.login-glass.g1 { left: 25%; }
+.login-glass.g2 { left: 75%; }
 
 .login-glass .login-logo {
   font-size: 19px;
@@ -506,79 +527,22 @@
 @media (max-width: 860px) {
   .login-screen {
     padding: 0;
-    overflow: auto;
-    place-items: stretch;
   }
 
   .login-frame {
     border-radius: 0;
-    height: auto;
-    min-height: 100dvh;
-    flex-direction: column;
-  }
-
-  .login-track {
-    flex-direction: column;
-    width: 100%;
-    min-width: 0;
-    flex-basis: auto;
-    transform: none !important;
-  }
-
-  .login-frame.is-recover .login-pane-login,
-  .login-frame:not(.is-recover) .login-pane-recover {
-    display: none;
-  }
-
-  .login-pane,
-  .login-visual {
-    flex: none;
-    width: 100%;
+    height: 100dvh;
+    min-height: 0;
   }
 
   .login-visual {
-    height: min(42dvh, 280px);
-    order: -1;
-  }
-
-  .login-visual-half {
-    flex-basis: 100%;
-    width: 100%;
-  }
-
-  .login-frame.is-recover .login-visual-half.left,
-  .login-frame:not(.is-recover) .login-visual-half.right {
     display: none;
   }
 
   .login-pane {
-    height: auto;
-    min-height: calc(100dvh - min(42dvh, 280px));
+    flex: 0 0 50%;
+    width: 50%;
     padding: 32px 22px;
-  }
-
-  .login-glass {
-    width: min(440px, calc(100% - 2rem));
-    top: 50%;
-  }
-
-  .login-glass.g1,
-  .login-glass.g2 {
-    left: 50%;
-  }
-
-  .login-frame.is-recover .login-glass.g1,
-  .login-frame:not(.is-recover) .login-glass.g2 {
-    display: none;
-  }
-
-  .login-glass h2 {
-    font-size: 26px;
-  }
-
-  .login-glass p,
-  .login-ghost {
-    display: none;
   }
 }
 
