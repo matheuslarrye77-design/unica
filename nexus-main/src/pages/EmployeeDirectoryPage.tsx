@@ -177,7 +177,7 @@ export const EmployeeDirectoryPage: FC = () => {
     await refreshTeam();
     closeForm();
     setForm(emptyForm);
-    toast.success(editing ? 'Membro atualizado.' : 'Colaborador adicionado. Senha inicial: 12345.');
+    toast.success(editing ? 'Membro atualizado.' : 'Colaborador adicionado. Senha inicial: Senha123@.');
   }
 
   async function removeMember(person: TeamMember) {

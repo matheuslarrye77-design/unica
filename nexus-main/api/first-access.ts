@@ -1,11 +1,18 @@
+import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { applyAuthResult } from '../server/auth/http.mjs';
 import { resolveRequestUser } from '../server/auth/requestUser.mjs';
 import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseStore.mjs';
 import { dataDir } from '../server/dataDir.mjs';
-import { openDocuments } from '../server/durable.mjs';
+import { commitDocument, openDocuments } from '../server/durable.mjs';
 import { respondFirstAccess } from '../server/firstAccess.mjs';
+
+async function persistInstitution(dir: string) {
+  const payload = JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8')) as unknown;
+  if (!payload || typeof payload !== 'object') return false;
+  return commitDocument('institution', payload);
+}
 
 export const config = {
   api: {
@@ -28,6 +35,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       dir,
       user,
       setPassword: (account, password) => store.setPasswordForUser(account.id, password),
+      persist: persistInstitution,
     });
   } finally {
     try {

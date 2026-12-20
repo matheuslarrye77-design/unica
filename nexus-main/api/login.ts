@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { performLogin } from '../server/auth/flow.mjs';
 import { applyAuthResult, readRequestBody } from '../server/auth/http.mjs';
-import { normalizeLoginId } from '../server/auth/credentials.mjs';
+import { normalizeLoginId, passwordMatches } from '../server/auth/credentials.mjs';
 import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseStore.mjs';
-import { findTeamAccount, INITIAL_TEAM_PASSWORD } from '../server/auth/teamAccounts.mjs';
+import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD } from '../server/auth/teamAccounts.mjs';
 import { dataDir } from '../server/dataDir.mjs';
 import { openDocuments } from '../server/durable.mjs';
 
@@ -31,8 +31,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const loginId = normalizeLoginId(body.email ?? '');
     if (loginId) {
       const existing = await store.findCredential(loginId);
-      const member = existing ? null : findTeamAccount(dir, loginId);
-      if (member) await store.createUser(member, INITIAL_TEAM_PASSWORD);
+      const member = findTeamAccount(dir, loginId);
+      if (member && !existing) await store.createUser(member, INITIAL_TEAM_PASSWORD);
+      if (member && existing && passwordMatches(PREVIOUS_TEAM_PASSWORD, existing.passwordSalt, existing.passwordHash)) {
+        await store.setPasswordForUser(existing.user.id, INITIAL_TEAM_PASSWORD);
+      }
     }
     applyAuthResult(res, await performLogin(store, body));
   } catch {

@@ -127,6 +127,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+function keepCompletedAccess(remote: Snapshot['people'], local: Snapshot['people']) {
+  const next = { ...remote };
+  for (const [id, person] of Object.entries(local)) {
+    if (!person?.onboarded && !person?.birthDate) continue;
+    const current = next[id] ?? {};
+    next[id] = {
+      ...current,
+      ramal: current.ramal || person.ramal,
+      birthDate: current.birthDate || person.birthDate,
+      onboarded: Boolean(current.onboarded || person.onboarded),
+    };
+  }
+  return next;
+}
+
+export function markFirstAccessDone(personId: string, birthDate: string) {
+  if (!personId) return;
+  emit({
+    ...snapshot,
+    ready: true,
+    people: {
+      ...snapshot.people,
+      [personId]: { ...(snapshot.people[personId] ?? {}), birthDate, onboarded: true },
+    },
+  });
+}
+
 export async function loadInstitution() {
   const [settings, moods, people] = await Promise.all([
     request<{ settings: InstitutionSettings; hasWallpaper: boolean }>('/api/settings'),
@@ -149,7 +176,7 @@ export async function loadInstitution() {
     settings: settings.settings,
     hasWallpaper: settings.hasWallpaper,
     moods: nextMoods,
-    people: people.people,
+    people: keepCompletedAccess(people.people, snapshot.people),
   });
 }
 

@@ -13,9 +13,9 @@ import { resolveRequestUser } from './auth/requestUser.mjs';
 import { hashPassword, normalizeLoginId } from './auth/credentials.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './auth/flow.mjs';
 import { applyAuthResult } from './auth/http.mjs';
-import { createLocalStore, hasLocalPassword, setLocalPassword } from './auth/localStore.mjs';
+import { createLocalStore, hasLocalPassword, localPasswordMatches, setLocalPassword } from './auth/localStore.mjs';
 import { supabaseAuthStore, supabaseConfigError } from './auth/supabaseStore.mjs';
-import { findTeamAccount, INITIAL_TEAM_PASSWORD, withTeamAccounts } from './auth/teamAccounts.mjs';
+import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD, withTeamAccounts } from './auth/teamAccounts.mjs';
 import { respondFirstAccess } from './firstAccess.mjs';
 import { isLeader } from './auth/permissions.mjs';
 import { handleBirthdayCard } from './birthdayCard.mjs';
@@ -1644,7 +1644,7 @@ export function extraApi(): Connect.NextHandleFunction {
         }
         const loginId = normalizeLoginId(body.email ?? '');
         const member = findTeamAccount(dir, loginId);
-        if (member && !knownLoginEmail(member.email) && !hasLocalPassword(authFile, member.email)) {
+        if (member && !knownLoginEmail(member.email) && (!hasLocalPassword(authFile, member.email) || localPasswordMatches(authFile, member.email, PREVIOUS_TEAM_PASSWORD))) {
           setLocalPassword(authFile, member.email, INITIAL_TEAM_PASSWORD);
         }
         applyAuthResult(res, await performLogin(createLocalStore(authFile, directoryAccounts()), body));
@@ -1681,6 +1681,16 @@ export function extraApi(): Connect.NextHandleFunction {
           setPassword: async (account, password) => {
             if (!supabaseConfigError()) return supabaseAuthStore().setPasswordForUser(account.id, password);
             return setLocalPassword(authFile, account.email ?? '', password);
+          },
+          persist: async () => {
+            if (!process.env.VERCEL) return true;
+            try {
+              const payload = JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8')) as unknown;
+              if (!payload || typeof payload !== 'object') return false;
+              return commitDocument('institution', payload);
+            } catch {
+              return false;
+            }
           },
         });
         return;

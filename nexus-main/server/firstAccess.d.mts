@@ -18,5 +18,6 @@ export function respondFirstAccess(
     dir: string;
     user: FirstAccessUser | null;
     setPassword: (user: FirstAccessUser, password: string) => Promise<boolean>;
+    persist?: (dir: string) => Promise<boolean>;
   },
 ): Promise<void>;

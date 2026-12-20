@@ -110,6 +110,13 @@ export function hasLocalPassword(file, email) {
   return Boolean(personal?.salt && personal?.hash);
 }
 
+export function localPasswordMatches(file, email, password) {
+  const key = String(email ?? '').trim().toLowerCase();
+  if (!key) return false;
+  const personal = readAuth(file).passwords?.[key];
+  return Boolean(personal?.salt && personal?.hash && passwordMatches(password, personal.salt, personal.hash));
+}
+
 export function setLocalPassword(file, email, nextPassword) {
   const key = String(email ?? '').trim().toLowerCase();
   if (!key || !nextPassword) return false;

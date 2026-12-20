@@ -143,10 +143,38 @@ async function readSupabaseDocument(id) {
   }
 }
 
+function mergeInstitution(blobPayload, supabasePayload) {
+  const blob = blobPayload && typeof blobPayload === 'object' ? blobPayload : null;
+  const remote = supabasePayload && typeof supabasePayload === 'object' ? supabasePayload : null;
+  if (!blob && !remote) return null;
+  if (!blob) return remote;
+  if (!remote) return blob;
+  const people = { ...(blob.people && typeof blob.people === 'object' ? blob.people : {}) };
+  for (const [id, person] of Object.entries(remote.people && typeof remote.people === 'object' ? remote.people : {})) {
+    const current = people[id] && typeof people[id] === 'object' ? people[id] : {};
+    const next = person && typeof person === 'object' ? person : {};
+    people[id] = {
+      ...next,
+      ...current,
+      ramal: current.ramal || next.ramal,
+      birthDate: current.birthDate || next.birthDate,
+      onboarded: Boolean(current.onboarded || next.onboarded),
+    };
+  }
+  return { ...blob, people };
+}
+
 export async function readDocument(id) {
   if (!blobToken()) return readSupabaseDocument(id);
   const blob = await readBlob(id);
   if (id !== 'feed') {
+    if (id === 'institution') {
+      const backup = await readSupabaseDocument(id);
+      const merged = mergeInstitution(blob.ok ? blob.payload : null, backup.ok ? backup.payload : null);
+      if (merged) return { ok: true, payload: merged };
+      if (blob.ok) return blob;
+      return backup;
+    }
     if (blob.ok && blob.payload) return blob;
     const backup = await readSupabaseDocument(id);
     if (backup.ok && backup.payload) return { ok: true, payload: backup.payload };

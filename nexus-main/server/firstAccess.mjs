@@ -92,7 +92,7 @@ function readBody(req) {
   });
 }
 
-export async function respondFirstAccess(req, res, { dir, user, setPassword }) {
+export async function respondFirstAccess(req, res, { dir, user, setPassword, persist }) {
   if (!user) return send(res, 401, { error: 'unauthorized' });
   if (req.method === 'GET') return send(res, 200, readFirstAccess(dir, user.id));
   if (req.method !== 'POST') return send(res, 405, { error: 'method' });
@@ -116,6 +116,10 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword }) {
     const saved = await setPassword(user, password);
     if (!saved) return send(res, 500, { error: 'password' });
     saveFirstAccess(dir, user.id, birthDate);
+    if (typeof persist === 'function') {
+      const stored = await persist(dir);
+      if (!stored) return send(res, 503, { error: 'unavailable' });
+    }
     return send(res, 200, { ok: true, needed: false, birthDate });
   } catch {
     return send(res, 503, { error: 'unavailable' });

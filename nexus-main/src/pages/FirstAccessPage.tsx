@@ -1,4 +1,5 @@
-import { loadInstitution } from '@/lib/institution';
+import { loadInstitution, markFirstAccessDone } from '@/lib/institution';
+import { actor } from '@/lib/session';
 import { useEffect, useRef, useState, type FC } from 'react';
 import './firstAccess.css';
 
@@ -450,11 +451,13 @@ export const FirstAccessPage: FC = () => {
   }
 
   async function enter() {
+    const birthDate = `${year}-${pad(month)}-${pad(day)}`;
     try {
       await loadInstitution();
     } catch {
       setSaveHint('Não foi possível abrir a plataforma agora. Tente de novo.');
     }
+    markFirstAccessDone(actor().id, birthDate);
   }
 
   return (

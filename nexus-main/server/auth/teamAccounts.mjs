@@ -3,7 +3,8 @@ import path from 'node:path';
 import { teamRoster } from '../../src/data/team.js';
 import { mergeTeamRoster } from '../teamRoster.mjs';
 
-export const INITIAL_TEAM_PASSWORD = '12345';
+export const INITIAL_TEAM_PASSWORD = 'Senha123@';
+export const PREVIOUS_TEAM_PASSWORD = '12345';
 
 function readRoster(dir) {
   try {
