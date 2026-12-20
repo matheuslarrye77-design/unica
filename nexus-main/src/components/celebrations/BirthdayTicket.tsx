@@ -848,7 +848,7 @@ export const BirthdayTicket: FC = () => {
       }
       setSavedFlash(true);
     } catch (error) {
-      toast.error(error instanceof Error && error.message === 'limit' ? 'Você já usou o seu adesivo.' : 'Não foi possível salvar o recado.');
+      toast.error('Não foi possível salvar o recado.');
     } finally {
       setSaving(false);
     }
