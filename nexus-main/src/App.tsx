@@ -28,7 +28,7 @@ import { PostPage } from './pages/PostPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { LOGIN_REQUIRED } from './lib/loginGate';
 import { restoreSession, actor } from './lib/session';
-import { useInstitution } from './lib/institution';
+import { markFirstAccessDone, useInstitution } from './lib/institution';
 
 const RequireSession: FC<{ children: ReactNode }> = ({ children }) => {
   const [state, setState] = useState<'loading' | 'in' | 'out'>(LOGIN_REQUIRED ? 'loading' : 'in');
@@ -44,11 +44,33 @@ const RequireSession: FC<{ children: ReactNode }> = ({ children }) => {
 const FirstAccessGate: FC<{ children: ReactNode }> = ({ children }) => {
   const institution = useInstitution();
   const user = actor();
+  const [remote, setRemote] = useState<'loading' | 'needed' | 'done'>(LOGIN_REQUIRED ? 'loading' : 'done');
+  useEffect(() => {
+    if (!LOGIN_REQUIRED) return;
+    let alive = true;
+    void fetch('/api/first-access', { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) return 'needed' as const;
+        const data = await response.json() as { needed?: boolean; birthDate?: string };
+        if (!data.needed) {
+          markFirstAccessDone(user.id, data.birthDate ?? '');
+          return 'done' as const;
+        }
+        return 'needed' as const;
+      })
+      .catch(() => 'needed' as const)
+      .then((state) => {
+        if (alive) setRemote(state);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user.id]);
   if (!LOGIN_REQUIRED) return children;
-  if (!institution.ready) return null;
   const person = institution.people[user.id];
-  if (!person?.onboarded && !person?.birthDate) return <FirstAccessPage />;
-  return children;
+  if (person?.onboarded || person?.birthDate || remote === 'done') return children;
+  if (!institution.ready || remote === 'loading') return null;
+  return <FirstAccessPage />;
 };
 
 const AppRoutes: FC = () => {

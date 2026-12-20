@@ -226,6 +226,22 @@ export async function commitDocument(id, payload) {
   return writeDocument(id, payload);
 }
 
+export async function readDurableDocument(id) {
+  const supabase = await readSupabaseDocument(id);
+  if (supabase.ok && supabase.payload) return supabase;
+  return readDocument(id);
+}
+
+export async function writeDurableDocument(id, payload) {
+  if (!supabaseConfigError()) {
+    const supabaseOk = await writeSupabaseDocument(id, payload);
+    if (blobToken()) await writeBlob(id, payload);
+    return supabaseOk;
+  }
+  if (blobToken()) return writeBlob(id, payload);
+  return true;
+}
+
 async function writeRaw(pathname, body, contentType) {
   const token = blobToken();
   const storeId = activeStoreId();

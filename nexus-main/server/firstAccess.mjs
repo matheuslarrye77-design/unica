@@ -49,12 +49,15 @@ function loadInstitution(dir) {
   }
 }
 
-export function readFirstAccess(dir, userId) {
+export function readFirstAccess(dir, userId, done) {
   const store = loadInstitution(dir);
   const person = store.people?.[userId];
+  const record = done?.[userId];
+  const birthDate = record?.birthDate || person?.birthDate || '';
+  const completed = Boolean(record?.onboarded || person?.onboarded || birthDate);
   return {
-    needed: personNeedsFirstAccess(person),
-    birthDate: person?.birthDate ?? '',
+    needed: !completed,
+    birthDate,
   };
 }
 
@@ -92,12 +95,13 @@ function readBody(req) {
   });
 }
 
-export async function respondFirstAccess(req, res, { dir, user, setPassword, persist }) {
+export async function respondFirstAccess(req, res, { dir, user, setPassword, persist, readDone, writeDone }) {
   if (!user) return send(res, 401, { error: 'unauthorized' });
-  if (req.method === 'GET') return send(res, 200, readFirstAccess(dir, user.id));
+  const done = typeof readDone === 'function' ? await readDone(dir) : {};
+  if (req.method === 'GET') return send(res, 200, readFirstAccess(dir, user.id, done));
   if (req.method !== 'POST') return send(res, 405, { error: 'method' });
 
-  const current = readFirstAccess(dir, user.id);
+  const current = readFirstAccess(dir, user.id, done);
   if (!current.needed) return send(res, 200, { ok: true, needed: false, birthDate: current.birthDate });
 
   let body = {};
@@ -116,6 +120,10 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
     const saved = await setPassword(user, password);
     if (!saved) return send(res, 500, { error: 'password' });
     saveFirstAccess(dir, user.id, birthDate);
+    if (typeof writeDone === 'function') {
+      const remembered = await writeDone(dir, user.id, birthDate);
+      if (!remembered) return send(res, 503, { error: 'unavailable' });
+    }
     if (typeof persist === 'function') {
       const stored = await persist(dir);
       if (!stored) return send(res, 503, { error: 'unavailable' });

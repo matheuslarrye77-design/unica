@@ -5,13 +5,21 @@ import { applyAuthResult } from '../server/auth/http.mjs';
 import { resolveRequestUser } from '../server/auth/requestUser.mjs';
 import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseStore.mjs';
 import { dataDir } from '../server/dataDir.mjs';
-import { commitDocument, openDocuments } from '../server/durable.mjs';
+import { openDocuments, readDocument, writeDurableDocument } from '../server/durable.mjs';
 import { respondFirstAccess } from '../server/firstAccess.mjs';
+import { mergeFirstAccessPeople, readFirstAccessPeople, saveFirstAccessPerson } from '../server/firstAccessStore.mjs';
 
 async function persistInstitution(dir: string) {
-  const payload = JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8')) as unknown;
-  if (!payload || typeof payload !== 'object') return false;
-  return commitDocument('institution', payload);
+  const file = path.join(dir, 'institution.json');
+  const local = JSON.parse(fs.readFileSync(file, 'utf8')) as { people?: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }> };
+  if (!local || typeof local !== 'object') return false;
+  const remote = await readDocument('institution');
+  const remoteStore = remote.ok && remote.payload && typeof remote.payload === 'object' ? remote.payload as { people?: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }> } : {};
+  const done = await readFirstAccessPeople(dir);
+  const people = mergeFirstAccessPeople({ ...(remoteStore.people ?? {}), ...(local.people ?? {}) }, done);
+  const payload = { ...remoteStore, ...local, people };
+  fs.writeFileSync(file, JSON.stringify(payload));
+  return writeDurableDocument('institution', payload);
 }
 
 export const config = {
@@ -36,6 +44,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       user,
       setPassword: (account, password) => store.setPasswordForUser(account.id, password),
       persist: persistInstitution,
+      readDone: readFirstAccessPeople,
+      writeDone: saveFirstAccessPerson,
     });
   } finally {
     try {

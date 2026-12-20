@@ -13,6 +13,7 @@ import { moodForViewer } from './postPrivacy.mjs';
 import { currentUser, employees } from '../src/data/mockData.js';
 import { teamRoster } from '../src/data/team.js';
 import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
+import { mergeFirstAccessPeople, readFirstAccessPeople } from './firstAccessStore.mjs';
 
 type Person = { id: string; name: string; role: string; department?: string };
 
@@ -536,7 +537,8 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
 
       const personMatch = /^\/api\/people\/([^/]+)$/.exec(url);
       if (req.method === 'GET' && url === '/api/people') {
-        send(res, 200, { people: load().people });
+        const done = await readFirstAccessPeople(dir);
+        send(res, 200, { people: mergeFirstAccessPeople(load().people, done) });
         return;
       }
 

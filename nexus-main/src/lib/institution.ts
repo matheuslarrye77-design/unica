@@ -144,12 +144,13 @@ function keepCompletedAccess(remote: Snapshot['people'], local: Snapshot['people
 
 export function markFirstAccessDone(personId: string, birthDate: string) {
   if (!personId) return;
+  const current = snapshot.people[personId] ?? {};
   emit({
     ...snapshot,
     ready: true,
     people: {
       ...snapshot.people,
-      [personId]: { ...(snapshot.people[personId] ?? {}), birthDate, onboarded: true },
+      [personId]: { ...current, birthDate: birthDate || current.birthDate, onboarded: true },
     },
   });
 }

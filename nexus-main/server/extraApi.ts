@@ -17,6 +17,7 @@ import { createLocalStore, hasLocalPassword, localPasswordMatches, setLocalPassw
 import { supabaseAuthStore, supabaseConfigError } from './auth/supabaseStore.mjs';
 import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD, withTeamAccounts } from './auth/teamAccounts.mjs';
 import { respondFirstAccess } from './firstAccess.mjs';
+import { readFirstAccessPeople, saveFirstAccessPerson } from './firstAccessStore.mjs';
 import { isLeader } from './auth/permissions.mjs';
 import { handleBirthdayCard } from './birthdayCard.mjs';
 import { handleCelebrations } from './celebrations/api.mjs';
@@ -1692,6 +1693,8 @@ export function extraApi(): Connect.NextHandleFunction {
               return false;
             }
           },
+          readDone: readFirstAccessPeople,
+          writeDone: saveFirstAccessPerson,
         });
         return;
       }
