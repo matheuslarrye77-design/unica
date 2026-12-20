@@ -18,13 +18,13 @@ import {
   type BirthdayText,
   type TextStyle,
 } from '@/lib/birthdayCard';
-import { birthParts, daysAfterBirthday, inRecadoWeek, isBirthdayPerson } from '@/lib/birthdayWindow';
+import { birthParts, inRecadoWeek, isBirthdayPerson } from '@/lib/birthdayWindow';
 import { recadoBirth, useOwnBirthDates } from '@/lib/ownBirthDate';
 import { celebrationPersonId } from '@/lib/celebrations';
 import { fitPhoto, removePhotoBackground } from '@/lib/cutout';
 import { agendaParts, birthdayAnchor, birthdayDate, useAgendaEvents } from '@/lib/events';
 import { directoryPeople, useInstitution } from '@/lib/institution';
-import { actor, useDemoProfile } from '@/lib/session';
+import { actor, shownAvatar, useDemoProfile } from '@/lib/session';
 import { listStickers, saveSticker } from '@/lib/stickers';
 import { cn } from '@/lib/utils';
 import { AlignCenter, AlignLeft, AlignRight, Cake, ChevronDown, Copy, Eraser, FlipHorizontal, ImagePlus, Info, Mail, Move, Paintbrush, Pencil, Pipette, Redo2, RotateCw, Sticker, Trash2, Type, Undo2 } from 'lucide-react';
@@ -36,6 +36,24 @@ import { toast } from 'sonner';
 const months = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
 type PersonCard = { id: string; name: string; avatar: string; day: number; month: number };
+
+function personInitials(name: string) {
+  const parts = name.split(' ').filter(Boolean);
+  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
+}
+
+function PersonFace({ name, avatar, active }: { name: string; avatar: string; active: boolean }) {
+  const [failed, setFailed] = useState(!avatar);
+  useEffect(() => {
+    setFailed(!avatar);
+  }, [avatar]);
+  const ring = active ? 'scale-110 shadow-[0_0_0_3px_#fff,0_0_0_5px_#7c5cf5]' : '';
+  if (!avatar || failed) {
+    return <span className={cn('grid h-14 w-14 place-items-center rounded-full bg-[#ece6ff] text-sm font-bold text-[#4f33b8] transition', ring)}>{personInitials(name)}</span>;
+  }
+  return <img src={avatar} alt="" onError={() => setFailed(true)} className={cn('h-14 w-14 rounded-full bg-[#ece6ff] object-cover transition hover:scale-105', ring)} />;
+}
+
 type Lift = { id: string; from: DOMRect; zoom: boolean; closing: boolean };
 
 function spot(stickers: BirthdaySticker[]) {
@@ -500,7 +518,7 @@ export const BirthdayTicket: FC = () => {
     for (const event of calendarEvents) {
       if (event.type !== 'birthday' || !event.personName) continue;
       const id = celebrationPersonId(event.personName);
-      map.set(id, { id, name: event.personName, avatar: event.avatar ?? '', day: event.date.getDate(), month: event.date.getMonth() });
+      map.set(id, { id, name: event.personName, avatar: shownAvatar(id, event.personName, event.avatar ?? ''), day: event.date.getDate(), month: event.date.getMonth() });
     }
     for (const event of saved) {
       if (event.type !== 'aniversario' || !event.personName) continue;
@@ -508,22 +526,22 @@ export const BirthdayTicket: FC = () => {
       const parts = agendaParts(event.date);
       const anchor = birthdayAnchor(parts.month, parts.day);
       const current = map.get(id);
-      map.set(id, { id, name: event.personName, avatar: event.avatar || current?.avatar || '', day: anchor.getDate(), month: anchor.getMonth() });
+      map.set(id, { id, name: event.personName, avatar: shownAvatar(id, event.personName, event.avatar || current?.avatar || ''), day: anchor.getDate(), month: anchor.getMonth() });
     }
     for (const [id, person] of Object.entries(institution.people)) {
       if (!person.birthDate || map.has(id)) continue;
       const member = roster.find((item) => item.id === id);
-      const name = member?.name ?? directoryPeople.find((item) => item.id === id)?.name ?? '';
+      const name = member?.name ?? directoryPeople.find((item) => item.id === id)?.name ?? (id === me.id ? me.name : '');
       if (!name || map.has(celebrationPersonId(name))) continue;
       const parts = agendaParts(person.birthDate);
       const anchor = birthdayAnchor(parts.month, parts.day);
-      map.set(id, { id, name, avatar: member?.avatar ?? '', day: anchor.getDate(), month: anchor.getMonth() });
+      map.set(id, { id, name, avatar: shownAvatar(id, name, member?.avatar ?? ''), day: anchor.getDate(), month: anchor.getMonth() });
     }
     const birth = recadoBirth(ownDates) ?? birthParts(institution.people[me.id]?.birthDate);
     if (birth && inRecadoWeek(birth.month, birth.day)) {
       const known = [...map.values()].find((item) => isBirthdayPerson(item, me));
       if (known) map.set(known.id, { ...known, day: birth.day, month: birth.month });
-      else map.set(me.id, { id: me.id, name: me.name, avatar: me.avatar, day: birth.day, month: birth.month });
+      else map.set(me.id, { id: me.id, name: me.name, avatar: shownAvatar(me.id, me.name, me.avatar), day: birth.day, month: birth.month });
     }
     const now = new Date();
     const month = now.getMonth();
@@ -1548,10 +1566,8 @@ export const BirthdayTicket: FC = () => {
   const lifted = lift ? stickers.find((item) => item.id === lift.id) : null;
   const liftedArt = lifted ? birthdayStickerArt(lifted.stickerId) : null;
   const ownCard = Boolean(person && isBirthdayPerson(person, me));
-  const ownDays = person ? daysAfterBirthday(person.month, person.day) : -1;
-  const waitingOwn = ownCard && ownDays === 0;
   const sealedOwn = ownCard && inRecadoWeek(person?.month ?? 0, person?.day ?? 0) && !envelopeOpen;
-  const reading = cardReady && !composing && !waitingOwn && !sealedOwn;
+  const reading = cardReady && !composing && !sealedOwn;
   const draftPreview = draftArt ? birthdayStickerArt(draftArt) : null;
 
   return (
@@ -1582,17 +1598,15 @@ export const BirthdayTicket: FC = () => {
         {people.map((item) => {
           const active = person?.id === item.id;
           return (
-            <button key={item.id} type="button" onClick={() => choosePerson(item.id)} aria-label={`${item.name}, ${item.day} de ${months[item.month]}`} aria-pressed={active} className={cn('grid w-16 shrink-0 justify-items-center gap-2 rounded-[18px] px-2 py-2 transition', active && 'bg-white shadow-[6px_6px_14px_#d8d2ee,-4px_-4px_12px_#fff,0_0_0_1px_#e8e4f4]')}>
-              <img src={item.avatar} alt="" className={cn('h-14 w-14 rounded-full object-cover transition hover:scale-105', active && 'scale-110 shadow-[0_0_0_3px_#fff,0_0_0_5px_#7c5cf5]')} />
+            <button key={item.id} type="button" onClick={() => choosePerson(item.id)} aria-label={`${item.name}, ${item.day} de ${months[item.month]}`} aria-pressed={active} className={cn('grid w-[4.75rem] shrink-0 justify-items-center gap-1.5 rounded-[18px] px-1.5 py-2 transition', active && 'bg-white shadow-[6px_6px_14px_#d8d2ee,-4px_-4px_12px_#fff,0_0_0_1px_#e8e4f4]')}>
+              <PersonFace name={item.name} avatar={item.avatar} active={active} />
+              <span className={cn('max-w-full truncate text-[11px] font-medium', active ? 'text-[#6B33F6]' : 'text-gray-700')}>{item.name}</span>
               <span className={cn('text-xs', active ? 'font-semibold text-[#6B33F6]' : 'text-gray-500')}>{stamp(item.day, item.month)}</span>
               <span className={cn('h-0.5 w-10 rounded-full', active ? 'bg-[#6B33F6]' : 'bg-transparent')} />
             </button>
           );
         })}
       </div>
-      {person && waitingOwn ? (
-        <p className="mt-6 text-center text-sm text-gray-500">O envelope com os recados da equipe abre amanhã.</p>
-      ) : null}
       {person && sealedOwn ? (
         <div className="mt-6 grid place-items-center">
           <button type="button" onClick={() => setEnvelopeOpen(true)} aria-label="Abrir envelope dos recados" className="relative h-52 w-72 rounded-[18px] bg-[#6644e0] text-white shadow-[0_18px_40px_-18px_rgba(102,68,224,0.8)]">
@@ -1604,7 +1618,7 @@ export const BirthdayTicket: FC = () => {
           </button>
         </div>
       ) : null}
-      {person && !waitingOwn && !sealedOwn ? (
+      {person && !sealedOwn ? (
         <div className="mt-2 flex flex-col gap-4 lg:flex-row lg:items-stretch">
           <div ref={boardRef} onPointerDown={(event) => { if (event.target === event.currentTarget) releaseSelection(); }} onClick={(event) => { if (lift && event.target === event.currentTarget) closeLift(); }} className={cn('relative aspect-[967/577] w-full flex-1 overflow-visible rounded-[28px]', lift && 'z-50')} style={{ backgroundColor: cardColor }}>
             <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">

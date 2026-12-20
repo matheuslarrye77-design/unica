@@ -10,7 +10,7 @@ export function daysAfterBirthday(month: number, day: number, now = new Date()) 
 
 export function inRecadoWeek(month: number, day: number, now = new Date()) {
   const days = daysAfterBirthday(month, day, now);
-  return days >= 1 && days <= 7;
+  return days >= 0 && days <= 7;
 }
 
 export function birthParts(value: string | undefined) {

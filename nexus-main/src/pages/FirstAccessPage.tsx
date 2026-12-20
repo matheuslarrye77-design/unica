@@ -92,6 +92,7 @@ export const FirstAccessPage: FC = () => {
   const [dHint, setDHint] = useState('');
   const [saveHint, setSaveHint] = useState('');
   const [busy, setBusy] = useState(false);
+  const [entering, setEntering] = useState(false);
   const [welcomeText, setWelcomeText] = useState('Sua conta está protegida. Vamos começar.');
   const dateRef = useRef({ d: 15, m: 6, y: 2000 });
   const progRef = useRef(0);
@@ -443,7 +444,6 @@ export const FirstAccessPage: FC = () => {
       }
       setWelcomeText(`Senha criada e nascimento registrado em ${pad(day)}/${pad(month)}/${year}. Sua conta está pronta.`);
       welcome?.classList.add('run');
-      window.setTimeout(() => { void enter(); }, 1500);
     } catch {
       setSaveHint('Não foi possível salvar agora. Tente de novo.');
     }
@@ -451,11 +451,15 @@ export const FirstAccessPage: FC = () => {
   }
 
   async function enter() {
+    if (entering) return;
+    setEntering(true);
     const birthDate = `${year}-${pad(month)}-${pad(day)}`;
     try {
       await loadInstitution();
     } catch {
       setSaveHint('Não foi possível abrir a plataforma agora. Tente de novo.');
+      setEntering(false);
+      return;
     }
     markFirstAccessDone(actor().id, birthDate);
   }
@@ -534,7 +538,7 @@ export const FirstAccessPage: FC = () => {
           <div className="seal"><svg viewBox="0 0 48 48"><path d="M13 25l8 8 14-17" /></svg></div>
           <h2>Tudo pronto!</h2>
           <p>{welcomeText}</p>
-          <button className="btn" ref={enterRef} type="button" onClick={() => void enter()}>Entrando</button>
+          <button className="btn" ref={enterRef} type="button" disabled={entering} onClick={() => void enter()}>{entering ? 'Entrando' : 'Entrar'}</button>
         </div>
       </section>
     </div>

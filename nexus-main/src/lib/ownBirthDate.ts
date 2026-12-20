@@ -1,7 +1,8 @@
 import { celebrationPersonId } from '@/lib/celebrations';
-import { birthParts, inRecadoWeek } from '@/lib/birthdayWindow';
+import { birthParts, inRecadoWeek, isBirthdayPerson } from '@/lib/birthdayWindow';
 import { useInstitution } from '@/lib/institution';
 import { actor } from '@/lib/session';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { useEffect, useState } from 'react';
 
 function uniqueDates(values: Array<string | undefined>) {
@@ -18,14 +19,15 @@ export function recadoBirth(dates: string[], now = new Date()) {
 
 export function useOwnBirthDates() {
   const institution = useInstitution();
+  const roster = useTeamDirectory();
   const me = actor();
   const [accessDate, setAccessDate] = useState('');
   const [known, setKnown] = useState<string[]>([]);
+  const savedDate = institution.people[me.id]?.birthDate ?? '';
 
   useEffect(() => {
     let alive = true;
     setAccessDate('');
-    setKnown([]);
     void fetch('/api/first-access', { credentials: 'include' })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { birthDate?: string } | null) => {
@@ -35,21 +37,23 @@ export function useOwnBirthDates() {
     return () => {
       alive = false;
     };
-  }, [me.id]);
+  }, [me.id, savedDate]);
 
   useEffect(() => {
+    const ids = new Set([me.id, celebrationPersonId(me.name)]);
+    for (const person of roster) {
+      if (isBirthdayPerson(person, me)) ids.add(person.id);
+    }
     const found = uniqueDates([
-      institution.people[me.id]?.birthDate,
-      institution.people[celebrationPersonId(me.name)]?.birthDate,
+      ...[...ids].map((id) => institution.people[id]?.birthDate),
       accessDate,
     ]);
-    if (!found.length) return;
     setKnown((current) => {
-      const next = uniqueDates([...current, ...found]);
-      if (next.length === current.length && next.every((value, index) => value === current[index])) return current;
-      return next;
+      if (!found.length) return current;
+      if (found.length === current.length && found.every((value, index) => value === current[index])) return current;
+      return found;
     });
-  }, [institution.people, me.id, me.name, accessDate]);
+  }, [institution.people, roster, me.id, me.name, accessDate]);
 
   return known;
 }
