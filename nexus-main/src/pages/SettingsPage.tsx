@@ -8,7 +8,7 @@ import { isLeader, saveRamal, useInstitution } from '@/lib/institution';
 import { ManagementSettingsPage } from '@/pages/ManagementSettingsPage';
 import { AtSign, Camera, Mail, MessageSquare, Plus, Reply, Settings, Smile } from 'lucide-react';
 import { forgetSticker, listStickers, saveSticker, type SavedSticker } from '@/lib/stickers';
-import { useEffect, useState, type FC, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 const SUBSETORES = ['Chat', 'E-mail', 'Ligação'] as const;
@@ -36,6 +36,7 @@ export const SettingsPage: FC = () => {
   const [ramalError, setRamalError] = useState(false);
   const [subsetor, setSubsetor] = useState<Subsetor>(readSubsetor);
   const [savingProfile, setSavingProfile] = useState(false);
+  const savingProfileRef = useRef(false);
 
   useEffect(() => {
     if (!institution.ready || ramalReady) return;
@@ -68,19 +69,22 @@ export const SettingsPage: FC = () => {
   }
 
   async function saveProfile() {
+    if (savingProfileRef.current) return;
     const value = ramal.trim();
     if (!/^\d{3,6}$/.test(value)) {
       setRamalError(true);
       return;
     }
+    savingProfileRef.current = true;
     setSavingProfile(true);
     try {
       await saveRamal(user.id, value);
       localStorage.setItem('unica-subsetor', subsetor);
-      toast.success('Perfil atualizado.');
+      toast.success('Perfil atualizado.', { id: 'profile-save' });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Não foi possível salvar o ramal.');
     } finally {
+      savingProfileRef.current = false;
       setSavingProfile(false);
     }
   }

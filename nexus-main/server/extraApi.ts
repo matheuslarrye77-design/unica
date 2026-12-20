@@ -682,12 +682,6 @@ export function extraApi(): Connect.NextHandleFunction {
     return true;
   }
 
-  async function ensureColleagueLogins(colleagues: Account[]) {
-    for (const colleague of colleagues ?? []) {
-      await ensureColleagueLogin(colleague, false);
-    }
-  }
-
   async function removeColleagueLogin(id: string) {
     if (!supabaseConfigError()) await supabaseAuthStore().deleteUser(id);
   }
@@ -2257,18 +2251,6 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'GET' && url === '/api/colleagues') {
         const auth = loadAuth();
-        try {
-          await ensureColleagueLogins(liveRoster(auth).map((person) => ({
-            id: person.id,
-            name: person.name,
-            email: person.email,
-            role: person.role,
-            department: 'Atendimento',
-            avatar: person.avatar ?? '',
-          })));
-        } catch {
-          return send(res, 503, { error: 'unavailable' });
-        }
         send(res, 200, { colleagues: auth.colleagues, patches: auth.rosterPatches ?? {}, hidden: auth.rosterHidden ?? [] });
         return;
       }

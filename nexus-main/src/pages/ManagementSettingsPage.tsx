@@ -47,10 +47,11 @@ export const ManagementSettingsPage: FC<{ embedded?: boolean }> = ({ embedded = 
   const settings = institution.settings;
 
   async function persist(next: typeof settings) {
+    if (saving) return;
     setSaving(true);
     try {
       await saveSettings(next);
-      toast.success('Configuração salva.');
+      toast.success('Configuração salva.', { id: 'settings-save' });
     } catch {
       toast.error('Não foi possível salvar.');
     } finally {

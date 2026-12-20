@@ -64,6 +64,11 @@ export const EmployeeDirectoryPage: FC = () => {
   const [pwForce, setPwForce] = useState(true);
   const [pwTemp, setPwTemp] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [aliasSaving, setAliasSaving] = useState(false);
+  const savingRef = useRef(false);
+  const aliasSavingRef = useRef(false);
+  const removingRef = useRef(false);
   const filterRef = useRef<HTMLDivElement>(null);
   const leader = isLeader(actor());
   const canManageTeam = leader || !LOGIN_REQUIRED;
@@ -136,6 +141,7 @@ export const EmployeeDirectoryPage: FC = () => {
 
   async function addColleague(event: FormEvent) {
     event.preventDefault();
+    if (savingRef.current) return;
     const name = form.name.trim();
     const email = form.email.trim();
     const ramal = form.ramal.trim();
@@ -146,53 +152,66 @@ export const EmployeeDirectoryPage: FC = () => {
     };
     setFormError(nextError);
     if (nextError.name || nextError.email || nextError.ramal) return;
-    const response = await fetch(editing ? `/api/colleagues/${encodeURIComponent(editing.id)}` : '/api/colleagues', {
-      method: editing ? 'PUT' : 'POST',
-      credentials: 'include',
-      headers: authHeaders(),
-      body: JSON.stringify({ name, email, ramal, funcao: form.funcao, role: form.funcao }),
-    });
-    if (response.status === 409) {
-      const data = await response.json().catch(() => ({})) as { error?: string };
-      toast.error(data.error === 'ramal' ? 'Já existe um colaborador com este ramal.' : 'Já existe um colaborador com este e-mail.');
-      return;
-    }
-    if (!response.ok) {
-      toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail e função.');
-      return;
-    }
-    const saved = await response.json().catch(() => ({})) as { colleague?: { id?: string } };
-    const personId = editing?.id || saved.colleague?.id || '';
-    if (editing && personId) {
-      try {
-        await saveBirthDate(personId, form.birthDate);
-      } catch {
-        toast.error('Os dados foram salvos, mas a data de nascimento não pôde ser atualizada.');
-        await refreshTeam();
-        closeForm();
-        setForm(emptyForm);
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const response = await fetch(editing ? `/api/colleagues/${encodeURIComponent(editing.id)}` : '/api/colleagues', {
+        method: editing ? 'PUT' : 'POST',
+        credentials: 'include',
+        headers: authHeaders(),
+        body: JSON.stringify({ name, email, ramal, funcao: form.funcao, role: form.funcao }),
+      });
+      if (response.status === 409) {
+        const data = await response.json().catch(() => ({})) as { error?: string };
+        toast.error(data.error === 'ramal' ? 'Já existe um colaborador com este ramal.' : 'Já existe um colaborador com este e-mail.');
         return;
       }
+      if (!response.ok) {
+        toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail e função.');
+        return;
+      }
+      const saved = await response.json().catch(() => ({})) as { colleague?: { id?: string } };
+      const personId = editing?.id || saved.colleague?.id || '';
+      if (editing && personId) {
+        try {
+          await saveBirthDate(personId, form.birthDate);
+        } catch {
+          toast.error('Os dados foram salvos, mas a data de nascimento não pôde ser atualizada.');
+          await refreshTeam();
+          closeForm();
+          setForm(emptyForm);
+          return;
+        }
+      }
+      await refreshTeam();
+      closeForm();
+      setForm(emptyForm);
+      toast.success(editing ? 'Membro atualizado.' : 'Colaborador adicionado. Senha inicial: Senha123@.', { id: 'team-member-save' });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-    await refreshTeam();
-    closeForm();
-    setForm(emptyForm);
-    toast.success(editing ? 'Membro atualizado.' : 'Colaborador adicionado. Senha inicial: Senha123@.');
   }
 
   async function removeMember(person: TeamMember) {
+    if (removingRef.current) return;
     if (!window.confirm(`Excluir ${person.name}?`)) return;
-    const response = await fetch(`/api/colleagues/${encodeURIComponent(person.id)}`, {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: authHeaders(),
-    });
-    if (!response.ok) {
-      toast.error(response.status === 403 ? 'Somente a gestão pode excluir membros.' : 'Não foi possível excluir.');
-      return;
+    removingRef.current = true;
+    try {
+      const response = await fetch(`/api/colleagues/${encodeURIComponent(person.id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: authHeaders(),
+      });
+      if (!response.ok) {
+        toast.error(response.status === 403 ? 'Somente a gestão pode excluir membros.' : 'Não foi possível excluir.');
+        return;
+      }
+      await refreshTeam();
+      toast.success('Membro excluído.', { id: 'team-member-delete' });
+    } finally {
+      removingRef.current = false;
     }
-    await refreshTeam();
-    toast.success('Membro excluído.');
   }
 
   async function openAliases(person: TeamMember) {
@@ -210,20 +229,27 @@ export const EmployeeDirectoryPage: FC = () => {
 
   async function saveAliases(event: FormEvent) {
     event.preventDefault();
-    if (!aliasFor) return;
-    const names = aliasText.split('\n').map((item) => item.trim()).filter(Boolean);
-    const response = await fetch('/api/goals/aliases', {
-      method: 'PUT',
-      credentials: 'include',
-      headers: { ...authHeaders(), ...(LOGIN_REQUIRED ? {} : { 'x-unica-demo': getDemoId() }) },
-      body: JSON.stringify({ userId: aliasFor.id, names }),
-    });
-    if (!response.ok) {
-      toast.error('Não foi possível salvar os nomes.');
-      return;
+    if (!aliasFor || aliasSavingRef.current) return;
+    aliasSavingRef.current = true;
+    setAliasSaving(true);
+    try {
+      const names = aliasText.split('\n').map((item) => item.trim()).filter(Boolean);
+      const response = await fetch('/api/goals/aliases', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { ...authHeaders(), ...(LOGIN_REQUIRED ? {} : { 'x-unica-demo': getDemoId() }) },
+        body: JSON.stringify({ userId: aliasFor.id, names }),
+      });
+      if (!response.ok) {
+        toast.error('Não foi possível salvar os nomes.');
+        return;
+      }
+      setAliasFor(null);
+      toast.success('Nomes dos relatórios salvos.', { id: 'team-aliases-save' });
+    } finally {
+      aliasSavingRef.current = false;
+      setAliasSaving(false);
     }
-    setAliasFor(null);
-    toast.success('Nomes dos relatórios salvos.');
   }
 
   function openPassword(person: TeamMember) {
@@ -394,7 +420,7 @@ export const EmployeeDirectoryPage: FC = () => {
         )}
       </div>
 
-      <Dialog open={open} onOpenChange={(next) => { if (next) setOpen(true); else closeForm(); }}>
+      <Dialog open={open} onOpenChange={(next) => { if (next) setOpen(true); else if (!savingRef.current) closeForm(); }}>
         <DialogContent showCloseButton={false} overlayClassName="bg-[rgba(31,27,46,0.38)] backdrop-blur-none" className="!flex max-h-[min(92vh,760px)] w-[min(520px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !overflow-hidden !rounded-[22px] !border-0 !bg-white !p-0 shadow-[0_30px_80px_-20px_rgba(79,51,184,0.45)]">
           <div className="flex items-center justify-between px-[26px] pt-[22px]">
             <DialogTitle className="flex items-center gap-2.5 text-lg font-bold text-[#1f1b2e]">
@@ -435,8 +461,8 @@ export const EmployeeDirectoryPage: FC = () => {
               </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-[#e8e4f4] py-3.5">
-              <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={closeForm}>Cancelar</button>
-              <button type="submit" className={mainBtn}>{editing ? 'Salvar' : 'Adicionar'}</button>
+              <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={closeForm} disabled={saving}>Cancelar</button>
+              <button type="submit" className={mainBtn} disabled={saving}>{saving ? 'Salvando...' : editing ? 'Salvar' : 'Adicionar'}</button>
             </div>
           </form>
         </DialogContent>
@@ -515,8 +541,8 @@ export const EmployeeDirectoryPage: FC = () => {
             <p className="mb-3 text-[13px] leading-normal text-[#8a85a0]">Um nome por linha. O nome oficial de {aliasFor?.name} continua valendo.</p>
             <textarea value={aliasText} onChange={(event) => setAliasText(event.target.value)} className="min-h-28 w-full rounded-[11px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 py-2 text-sm outline-none focus:border-[#9b82ff] focus:bg-white" placeholder="Um nome por linha" />
             <div className="flex justify-end gap-2 border-t border-[#e8e4f4] py-3.5">
-              <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={() => setAliasFor(null)}>Cancelar</button>
-              <button type="submit" className={mainBtn}>Salvar</button>
+              <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={() => setAliasFor(null)} disabled={aliasSaving}>Cancelar</button>
+              <button type="submit" className={mainBtn} disabled={aliasSaving}>{aliasSaving ? 'Salvando...' : 'Salvar'}</button>
             </div>
           </form>
         </DialogContent>

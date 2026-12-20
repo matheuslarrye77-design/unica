@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 
 let live: DirectoryPerson[] | null = null;
 let ticket = 0;
+let inflight: Promise<void> | null = null;
+let queued = false;
 const listeners = new Set<(people: DirectoryPerson[]) => void>();
 
 export function currentTeam() {
@@ -17,14 +19,26 @@ function publish(people: DirectoryPerson[]) {
 }
 
 export async function refreshTeam() {
-  const mine = ++ticket;
-  try {
-    const response = await fetch('/api/colleagues', { credentials: 'include', headers: authHeaders() });
-    if (!response.ok || mine !== ticket) return;
-    publish(mergeTeamRoster(await response.json() as RosterPayload));
-  } catch {
-    /* mantém a equipe já carregada */
+  if (inflight) {
+    queued = true;
+    return inflight;
   }
+  inflight = (async () => {
+    do {
+      queued = false;
+      const mine = ++ticket;
+      try {
+        const response = await fetch('/api/colleagues', { credentials: 'include', headers: authHeaders() });
+        if (!response.ok || mine !== ticket) continue;
+        publish(mergeTeamRoster(await response.json() as RosterPayload));
+      } catch {
+        /* mantém a equipe já carregada */
+      }
+    } while (queued);
+  })().finally(() => {
+    inflight = null;
+  });
+  return inflight;
 }
 
 export function useTeamDirectory() {
