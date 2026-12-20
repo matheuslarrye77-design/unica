@@ -1,0 +1,89 @@
+@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+
+.bday-reveal {
+  --bg: #eff1f8;
+  --ink: #1a1626;
+  --muted: #6b6880;
+  --brand: #4a00f5;
+  --tint: #ede9fe;
+  --pink: #db2777;
+  --shadow: 0 24px 60px -20px rgba(74, 0, 245, .28), 0 6px 18px -8px rgba(74, 0, 245, .12);
+  --expo: cubic-bezier(.16, 1, .3, 1);
+  --io: cubic-bezier(.76, 0, .24, 1);
+  --spring: cubic-bezier(.34, 1.45, .64, 1);
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+
+.bday-reveal button { font: inherit; }
+.bday-reveal :focus-visible { outline: 3px solid rgba(109, 40, 255, .5); outline-offset: 3px; }
+.bday-reveal .bday:focus,
+.bday-reveal .paper-body:focus { outline: none; }
+
+.bday-reveal .bday { position: fixed; inset: 0; z-index: 100200; visibility: hidden; }
+.bday-reveal .bday.show { visibility: visible; }
+.bday-reveal .veil { position: absolute; inset: 0; background: #f6f5fd; opacity: 0; transition: opacity .5s; }
+.bday-reveal .show .veil { opacity: 1; }
+.bday-reveal #bday-fios { display: block; width: 100%; height: 100%; }
+.bday-reveal .stage { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px 20px; overflow: hidden; pointer-events: none; transition: opacity .25s; }
+.bday-reveal .stage > * { pointer-events: auto; }
+.bday-reveal .greet { display: flex; flex-direction: column; align-items: center; transition: opacity .4s, transform .5s var(--expo); }
+.bday-reveal .pill { font-size: 12.5px; font-weight: 700; color: var(--brand); background: var(--tint); padding: 7px 14px; border-radius: 999px; }
+.bday-reveal .greet h1 { font-size: clamp(28px, 6vw, 42px); line-height: 1.12; font-weight: 800; letter-spacing: -.03em; margin-top: 16px; max-width: 620px; }
+.bday-reveal .greet h1 b { color: var(--brand); }
+.bday-reveal .greet p { color: var(--muted); font-size: 15.5px; line-height: 1.5; margin-top: 10px; max-width: 350px; }
+.bday-reveal .show .greet > * { animation: bday-fadeUp .7s var(--expo) backwards; }
+.bday-reveal .show .greet h1 { animation-delay: .1s; }
+.bday-reveal .show .greet p { animation-delay: .2s; }
+@keyframes bday-fadeUp { from { opacity: 0; transform: translateY(18px); } }
+
+.bday-reveal .drop { margin-top: 60px; transition: transform .9s var(--io), opacity .6s; }
+.bday-reveal .show .drop { animation: bday-rise 1s .25s var(--spring) backwards; }
+@keyframes bday-rise { from { opacity: 0; transform: translateY(80px) scale(.86); } }
+.bday-reveal .bob { animation: bday-bob 3.4s ease-in-out infinite; }
+@keyframes bday-bob { 50% { transform: translateY(-10px); } }
+.bday-reveal .env { --w: min(320px, 76vw); position: relative; display: block; width: var(--w); height: calc(var(--w) * .66); border: 0; padding: 0; background: none; cursor: pointer; perspective: 1000px; border-radius: 18px; }
+.bday-reveal .env:disabled { cursor: default; }
+.bday-reveal .env > span { display: block; position: absolute; }
+.bday-reveal .back { inset: 0; border-radius: 18px; background: #8b5cf6; box-shadow: var(--shadow), 0 30px 50px -24px rgba(74, 0, 245, .55); }
+.bday-reveal .letter { left: 7%; right: 7%; top: 8%; height: 84%; z-index: 2; background: #fff; border-radius: 12px; transition: transform .9s var(--expo); }
+.bday-reveal .pocket { inset: 0; z-index: 3; border-radius: 18px; overflow: hidden; }
+.bday-reveal .pocket svg { display: block; width: 100%; height: 100%; }
+.bday-reveal .flap { left: 0; top: 0; width: 100%; height: 56%; z-index: 4; transform-origin: 50% 0; transform-style: preserve-3d; transition: transform .8s var(--spring), z-index 0s .12s; }
+.bday-reveal .flap i { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 18px 18px 0 0; }
+.bday-reveal .f-out { background: var(--brand); clip-path: polygon(0 0, 100% 0, 54% 94%, 50% 100%, 46% 94%); }
+.bday-reveal .f-in { background: #d9ccff; clip-path: polygon(0 100%, 100% 100%, 54% 6%, 50% 0, 46% 6%); transform: rotateX(180deg); }
+.bday-reveal .seal { left: 50%; top: 56%; z-index: 5; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: var(--pink); border: 3px solid #fff; color: #fff; display: grid !important; place-items: center; transition: transform .4s var(--spring), opacity .25s; }
+.bday-reveal .seal svg { width: 20px; height: 20px; }
+@media (hover: hover) {
+  .bday-reveal .env:not(:disabled):hover .flap { transform: rotateX(16deg); }
+  .bday-reveal .env:not(:disabled):hover .seal { transform: scale(1.15) rotate(-8deg); }
+}
+.bday-reveal .hint { margin-top: 30px; font-size: 13.5px; font-weight: 600; color: var(--muted); transition: opacity .3s; }
+.bday-reveal .is-open .flap { transform: rotateX(180deg); z-index: 1; }
+.bday-reveal .is-open .seal { opacity: 0; transform: scale(.3); }
+.bday-reveal .is-open .bob { animation-play-state: paused; }
+.bday-reveal .is-open .greet { opacity: 0; transform: translateY(-16px); }
+.bday-reveal .is-open .hint { opacity: 0; }
+.bday-reveal .is-out .letter { transform: translateY(-100%); }
+.bday-reveal .is-expand .drop { transform: translateY(100px) scale(.88); opacity: 0; }
+
+.bday-reveal .paper { position: fixed; z-index: 100210; display: none; overflow: hidden; background: #fff; border-radius: 12px; box-shadow: var(--shadow); transition: left .8s var(--io), top .8s var(--io), width .8s var(--io), height .8s var(--io), border-radius .8s var(--io); }
+.bday-reveal .paper.on { display: block; }
+.bday-reveal .paper-body { position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); overflow: auto; padding: 40px 32px; opacity: 0; transition: opacity .35s; }
+.bday-reveal .paper.ready .paper-body { opacity: 1; }
+.bday-reveal .x { position: absolute; top: 24px; right: 24px; z-index: 3; width: 42px; height: 42px; border: 0; border-radius: 50%; background: #fff; color: var(--brand); cursor: pointer; display: grid; place-items: center; box-shadow: 0 8px 18px -8px rgba(20, 0, 90, .5); opacity: 0; transform: scale(.5); pointer-events: none; transition: opacity .25s, transform .45s var(--spring); }
+.bday-reveal .paper.ready .x { opacity: 1; transform: none; pointer-events: auto; }
+.bday-reveal .paper.ready .x:hover { transform: rotate(90deg); }
+.bday-reveal .x svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.bday-reveal #bday-confete { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 100220; pointer-events: none; }
+
+@media (max-width: 600px) {
+  .bday-reveal .paper-body { padding: 32px 20px; }
+  .bday-reveal .x { top: 20px; right: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bday-reveal *,
+  .bday-reveal *::before,
+  .bday-reveal *::after { animation: none !important; transition-duration: .01s !important; transition-delay: 0s !important; }
+}

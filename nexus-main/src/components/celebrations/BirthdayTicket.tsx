@@ -42,16 +42,9 @@ function personInitials(name: string) {
   return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
 }
 
-function PersonFace({ name, avatar, active }: { name: string; avatar: string; active: boolean }) {
-  const [failed, setFailed] = useState(!avatar);
-  useEffect(() => {
-    setFailed(!avatar);
-  }, [avatar]);
+function PersonFace({ name, active }: { name: string; active: boolean }) {
   const ring = active ? 'scale-110 shadow-[0_0_0_3px_#fff,0_0_0_5px_#7c5cf5]' : '';
-  if (!avatar || failed) {
-    return <span className={cn('grid h-14 w-14 place-items-center rounded-full bg-[#ece6ff] text-sm font-bold text-[#4f33b8] transition', ring)}>{personInitials(name)}</span>;
-  }
-  return <img src={avatar} alt="" onError={() => setFailed(true)} className={cn('h-14 w-14 rounded-full bg-[#ece6ff] object-cover transition hover:scale-105', ring)} />;
+  return <span className={cn('grid h-14 w-14 place-items-center rounded-full bg-[#ece6ff] text-lg font-bold text-[#4f33b8] transition', ring)}>{personInitials(name).slice(0, 1)}</span>;
 }
 
 type Lift = { id: string; from: DOMRect; zoom: boolean; closing: boolean };
@@ -454,7 +447,7 @@ function StickerFaces({ src, message, author, turned }: { src: string; message: 
   );
 }
 
-export const BirthdayTicket: FC = () => {
+export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ embedded = false, personId }) => {
   const demo = useDemoProfile();
   const saved = useAgendaEvents();
   const institution = useInstitution();
@@ -559,7 +552,7 @@ export const BirthdayTicket: FC = () => {
     return () => { alive = false; };
   }, [demo]);
 
-  const askedPerson = params.get('pessoa');
+  const askedPerson = personId ?? params.get('pessoa');
   const person = people.find((item) => item.id === askedPerson || (askedPerson === me.id && isBirthdayPerson(item, me))) ?? null;
 
   const historyPerson = useRef(person?.id);
@@ -606,6 +599,7 @@ export const BirthdayTicket: FC = () => {
   }, [person?.id, demo]);
 
   function choosePerson(id: string) {
+    if (embedded) return;
     const next = new URLSearchParams(params);
     next.set('tipo', 'aniversarios');
     next.set('pessoa', id);
@@ -613,6 +607,7 @@ export const BirthdayTicket: FC = () => {
   }
 
   useEffect(() => {
+    if (embedded) return;
     const asked = params.get('pessoa');
     if (params.get('tipo') !== 'aniversarios' || people.length === 0 || (asked && people.some((item) => item.id === asked || (asked === me.id && isBirthdayPerson(item, me))))) return;
     const own = people.find((item) => isBirthdayPerson(item, me) && inRecadoWeek(item.month, item.day));
@@ -634,7 +629,7 @@ export const BirthdayTicket: FC = () => {
     const next = new URLSearchParams(params);
     next.set('pessoa', nextPerson.id);
     setParams(next, { replace: true });
-  }, [params, people, setParams, me.id, me.name]);
+  }, [embedded, params, people, setParams, me.id, me.name]);
 
   function chooseArt(id: string) {
     if (!draftMessage.trim()) {
@@ -1566,12 +1561,13 @@ export const BirthdayTicket: FC = () => {
   const lifted = lift ? stickers.find((item) => item.id === lift.id) : null;
   const liftedArt = lifted ? birthdayStickerArt(lifted.stickerId) : null;
   const ownCard = Boolean(person && isBirthdayPerson(person, me));
-  const sealedOwn = ownCard && inRecadoWeek(person?.month ?? 0, person?.day ?? 0) && !envelopeOpen;
+  const sealedOwn = !embedded && ownCard && inRecadoWeek(person?.month ?? 0, person?.day ?? 0) && !envelopeOpen;
   const reading = cardReady && !composing && !sealedOwn;
   const draftPreview = draftArt ? birthdayStickerArt(draftArt) : null;
 
   return (
-    <section className="mt-6 rounded-[28px] border border-gray-100 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
+    <section className={embedded ? 'bg-transparent p-0' : 'mt-6 rounded-[28px] border border-gray-100 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.06)]'}>
+      {embedded ? null : (
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#F4EEFF] text-[#6B33F6]">
@@ -1593,20 +1589,23 @@ export const BirthdayTicket: FC = () => {
           </div>
         </div>
       </div>
-      {people.length === 0 ? <p className="mt-5 text-center text-sm text-gray-500">Nenhum aniversariante restante neste mês.</p> : null}
+      )}
+      {embedded ? null : people.length === 0 ? <p className="mt-5 text-center text-sm text-gray-500">Nenhum aniversariante restante neste mês.</p> : null}
+      {embedded ? null : (
       <div className="mt-5 flex flex-wrap justify-center gap-5">
         {people.map((item) => {
           const active = person?.id === item.id;
           return (
-            <button key={item.id} type="button" onClick={() => choosePerson(item.id)} aria-label={`${item.name}, ${item.day} de ${months[item.month]}`} aria-pressed={active} className={cn('grid w-[4.75rem] shrink-0 justify-items-center gap-1.5 rounded-[18px] px-1.5 py-2 transition', active && 'bg-white shadow-[6px_6px_14px_#d8d2ee,-4px_-4px_12px_#fff,0_0_0_1px_#e8e4f4]')}>
-              <PersonFace name={item.name} avatar={item.avatar} active={active} />
-              <span className={cn('max-w-full truncate text-[11px] font-medium', active ? 'text-[#6B33F6]' : 'text-gray-700')}>{item.name}</span>
+            <button key={item.id} type="button" title={item.name} onClick={() => choosePerson(item.id)} aria-label={`${item.name}, ${item.day} de ${months[item.month]}`} aria-pressed={active} className={cn('group relative grid w-16 shrink-0 justify-items-center gap-2 rounded-[18px] px-2 py-2 transition', active && 'bg-white shadow-[6px_6px_14px_#d8d2ee,-4px_-4px_12px_#fff,0_0_0_1px_#e8e4f4]')}>
+              <PersonFace name={item.name} active={active} />
+              <span className="pointer-events-none absolute bottom-[calc(100%+6px)] left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-gray-900 px-2 py-1 text-[11px] font-medium text-white group-hover:block group-focus-visible:block">{item.name}</span>
               <span className={cn('text-xs', active ? 'font-semibold text-[#6B33F6]' : 'text-gray-500')}>{stamp(item.day, item.month)}</span>
               <span className={cn('h-0.5 w-10 rounded-full', active ? 'bg-[#6B33F6]' : 'bg-transparent')} />
             </button>
           );
         })}
       </div>
+      )}
       {person && sealedOwn ? (
         <div className="mt-6 grid place-items-center">
           <button type="button" onClick={() => setEnvelopeOpen(true)} aria-label="Abrir envelope dos recados" className="relative h-52 w-72 rounded-[18px] bg-[#6644e0] text-white shadow-[0_18px_40px_-18px_rgba(102,68,224,0.8)]">

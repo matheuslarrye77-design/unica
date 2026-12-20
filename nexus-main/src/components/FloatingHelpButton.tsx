@@ -1,10 +1,12 @@
+import { BirthdayReveal } from '@/components/celebrations/BirthdayReveal';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
+import { daysAfterBirthday } from '@/lib/birthdayWindow';
 import { recadoBirth, useOwnBirthDates } from '@/lib/ownBirthDate';
 import { actor } from '@/lib/session';
-import { Headphones, Mail } from 'lucide-react';
+import { Headphones } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type FC, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 
 const POS_KEY = 'unica-support-pos';
 const DOCK_KEY = 'unica-support-dock';
@@ -81,10 +83,11 @@ function insideFrom(dock: Dock) {
 
 export const FloatingHelpButton: FC = () => {
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const me = actor();
   const ownDates = useOwnBirthDates();
-  const showRecado = pathname === '/' && Boolean(recadoBirth(ownDates));
+  const recado = recadoBirth(ownDates);
+  const showRecado = pathname === '/' && Boolean(recado);
+  const recadoHoje = Boolean(recado && daysAfterBirthday(recado.month, recado.day) === 0);
   const brand = pathname.startsWith('/kudos') || pathname.startsWith('/feedbacks');
   const initialDock = readDock();
   const [open, setOpen] = useState(false);
@@ -92,6 +95,9 @@ export const FloatingHelpButton: FC = () => {
   const [dock, setDock] = useState<Dock | null>(initialDock);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(readPos);
   const node = useRef<HTMLDivElement>(null);
+  const recadoBtn = useRef<HTMLButtonElement>(null);
+  const [reveal, setReveal] = useState(false);
+  const [hint, setHint] = useState(true);
   const [, setFrame] = useState(0);
 
   useEffect(() => {
@@ -195,15 +201,27 @@ export const FloatingHelpButton: FC = () => {
       style={place(minimized, dock, pos)}
     >
       {showRecado ? (
-        <button
-          type="button"
-          aria-label="Ver recado da turma"
-          title="Ver recado da turma"
-          className={`mb-2 grid h-14 w-14 place-items-center rounded-[18px] border-0 text-white ${brand ? 'bg-blue-600 shadow-lg shadow-blue-500/25 hover:bg-blue-500' : 'bg-[#6644e0] shadow-[0_12px_24px_-8px_rgba(102,68,224,.55),0_2px_6px_rgba(31,27,46,.14)] hover:bg-[#4f33b8]'}`}
-          onClick={() => navigate(`/calendar?tipo=aniversarios&pessoa=${encodeURIComponent(me.id)}&abrir=1`)}
-        >
-          <Mail className="h-6 w-6" />
-        </button>
+        <div className="relative mb-2">
+          {hint && !reveal ? (
+            <div className="absolute right-0 bottom-[calc(100%+10px)] w-[220px] rounded-2xl bg-white px-3 py-2 text-left text-[12px] font-medium leading-snug text-[#1a1626] shadow-[0_12px_28px_-12px_rgba(31,27,46,.35)]">
+              clique aqui pra visualizar o que sua equipe te preparou de aniversário
+              <span className="absolute -bottom-1.5 right-5 h-3 w-3 rotate-45 bg-white" />
+            </div>
+          ) : null}
+          <button
+            ref={recadoBtn}
+            type="button"
+            aria-label="Ver recado da turma"
+            title="Ver recado da turma"
+            className={`grid h-14 w-14 place-items-center rounded-[18px] border-0 text-[28px] leading-none ${brand ? 'bg-blue-600 shadow-lg shadow-blue-500/25 hover:bg-blue-500' : 'bg-[#6644e0] shadow-[0_12px_24px_-8px_rgba(102,68,224,.55),0_2px_6px_rgba(31,27,46,.14)] hover:bg-[#4f33b8]'}`}
+            onClick={() => {
+              setHint(false);
+              setReveal(true);
+            }}
+          >
+            <span aria-hidden="true">🎉</span>
+          </button>
+        </div>
       ) : null}
       <button
         type="button"
@@ -222,6 +240,14 @@ export const FloatingHelpButton: FC = () => {
   return (
     <>
       {typeof document === 'undefined' ? button : createPortal(button, document.body)}
+      <BirthdayReveal
+        open={reveal}
+        nome={me.name}
+        personId={me.id}
+        hoje={recadoHoje}
+        anchor={() => recadoBtn.current?.getBoundingClientRect() ?? null}
+        onClose={() => setReveal(false)}
+      />
       <FeedbackDialog open={open} onOpenChange={setOpen} />
     </>
   );
