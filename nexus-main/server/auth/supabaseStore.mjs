@@ -111,5 +111,53 @@ export function supabaseAuthStore(env = process.env) {
       if (saved.error) fail(saved.error);
       return Boolean(saved.data);
     },
+    async createUser(account, password) {
+      const id = String(account?.id ?? '').trim();
+      const email = String(account?.email ?? '').trim().toLowerCase();
+      if (!id || !email || !password) return { created: false, exists: false };
+      const byEmail = await db.from('unica_users').select('id').eq('email', email).maybeSingle();
+      if (byEmail.error) fail(byEmail.error);
+      if (byEmail.data) return { created: false, exists: true };
+      const byId = await db.from('unica_users').select('id').eq('id', id).maybeSingle();
+      if (byId.error) fail(byId.error);
+      if (byId.data) return { created: false, exists: true };
+      const salt = randomBytes(16).toString('hex');
+      const inserted = await db.from('unica_users').insert({
+        id,
+        email,
+        name: String(account.name ?? ''),
+        role: String(account.role ?? ''),
+        department: String(account.department ?? ''),
+        avatar: String(account.avatar ?? ''),
+        password_hash: hashPassword(password, salt),
+        password_salt: salt,
+      });
+      if (inserted.error?.code === '23505') return { created: false, exists: true };
+      if (inserted.error) fail(inserted.error);
+      return { created: true, exists: false };
+    },
+    async updateUser(account) {
+      const id = String(account?.id ?? '').trim();
+      const email = String(account?.email ?? '').trim().toLowerCase();
+      if (!id || !email) return false;
+      const clash = await db.from('unica_users').select('id').eq('email', email).maybeSingle();
+      if (clash.error) fail(clash.error);
+      if (clash.data && clash.data.id !== id) return false;
+      const saved = await db.from('unica_users').update({
+        email,
+        name: String(account.name ?? ''),
+        role: String(account.role ?? ''),
+        department: String(account.department ?? ''),
+      }).eq('id', id).select('id').maybeSingle();
+      if (saved.error) fail(saved.error);
+      return Boolean(saved.data);
+    },
+    async deleteUser(userId) {
+      const id = String(userId ?? '').trim();
+      if (!id) return false;
+      const removed = await db.from('unica_users').delete().eq('id', id);
+      if (removed.error) fail(removed.error);
+      return true;
+    },
   };
 }

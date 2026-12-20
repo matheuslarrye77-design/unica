@@ -13,7 +13,7 @@ import { resolveRequestUser } from './auth/requestUser.mjs';
 import { hashPassword } from './auth/credentials.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './auth/flow.mjs';
 import { applyAuthResult } from './auth/http.mjs';
-import { createLocalStore, setLocalPassword } from './auth/localStore.mjs';
+import { createLocalStore, hasLocalPassword, setLocalPassword } from './auth/localStore.mjs';
 import { supabaseAuthStore, supabaseConfigError } from './auth/supabaseStore.mjs';
 import { respondFirstAccess } from './firstAccess.mjs';
 import { isLeader } from './auth/permissions.mjs';
@@ -658,6 +658,47 @@ export function extraApi(): Connect.NextHandleFunction {
     const colleagues = Array.isArray(store.colleagues) ? store.colleagues : [];
     if (!fs.existsSync(rosterFile) && colleagues.length === 0 && hidden.length === 0 && Object.keys(patches).length === 0) return;
     fs.writeFileSync(rosterFile, JSON.stringify({ colleagues, patches, hidden }, null, 2));
+  }
+
+  const INITIAL_COLLEAGUE_PASSWORD = '12345';
+
+  async function ensureColleagueLogin(colleague: Colleague, fresh: boolean) {
+    if (!supabaseConfigError()) {
+      const result = await supabaseAuthStore().createUser(colleague, INITIAL_COLLEAGUE_PASSWORD);
+      if (fresh && result.exists && !result.created) return false;
+    }
+    if (fresh || !hasLocalPassword(authFile, colleague.email)) {
+      setLocalPassword(authFile, colleague.email, INITIAL_COLLEAGUE_PASSWORD);
+    }
+    return true;
+  }
+
+  async function ensureColleagueLogins(colleagues: Colleague[]) {
+    for (const colleague of colleagues ?? []) {
+      await ensureColleagueLogin(colleague, false);
+    }
+  }
+
+  async function removeColleagueLogin(id: string) {
+    if (!supabaseConfigError()) await supabaseAuthStore().deleteUser(id);
+  }
+
+  async function syncColleagueLogin(colleague: Colleague, previousEmail: string) {
+    const from = String(previousEmail ?? '').trim().toLowerCase();
+    const to = String(colleague.email ?? '').trim().toLowerCase();
+    if (from && to && from !== to) {
+      const auth = loadAuth();
+      const current = auth.passwords?.[from];
+      if (current) {
+        auth.passwords = { ...(auth.passwords ?? {}), [to]: current };
+        delete auth.passwords[from];
+        saveAuth(auth);
+      }
+    }
+    if (!supabaseConfigError()) {
+      const updated = await supabaseAuthStore().updateUser(colleague);
+      if (!updated) await ensureColleagueLogin(colleague, false);
+    }
   }
 
   function dropBirthday(id: string, name: string) {
@@ -2190,6 +2231,11 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'GET' && url === '/api/colleagues') {
         const auth = loadAuth();
+        try {
+          await ensureColleagueLogins(auth.colleagues);
+        } catch {
+          return send(res, 503, { error: 'unavailable' });
+        }
         send(res, 200, { colleagues: auth.colleagues, patches: auth.rosterPatches ?? {}, hidden: auth.rosterHidden ?? [] });
         return;
       }
@@ -2251,6 +2297,18 @@ export function extraApi(): Connect.NextHandleFunction {
         };
         auth.colleagues.unshift(colleague);
         saveAuth(auth);
+        try {
+          const created = await ensureColleagueLogin(colleague, true);
+          if (!created) {
+            auth.colleagues = auth.colleagues.filter((item) => item.id !== colleague.id);
+            saveAuth(auth);
+            return send(res, 409, { error: 'email' });
+          }
+        } catch {
+          auth.colleagues = auth.colleagues.filter((item) => item.id !== colleague.id);
+          saveAuth(auth);
+          return send(res, 503, { error: 'unavailable' });
+        }
         send(res, 201, { colleague });
         return;
       }
@@ -2271,6 +2329,13 @@ export function extraApi(): Connect.NextHandleFunction {
           if (auth.rosterPatches) delete auth.rosterPatches[id];
           saveAuth(auth);
           dropBirthday(id, name);
+          if (!seeded) {
+            try {
+              await removeColleagueLogin(id);
+            } catch {
+              return send(res, 503, { error: 'unavailable' });
+            }
+          }
           send(res, 200, { ok: true });
           return;
         }
@@ -2301,6 +2366,13 @@ export function extraApi(): Connect.NextHandleFunction {
         else auth.rosterPatches = { ...(auth.rosterPatches ?? {}), [id]: next };
         saveAuth(auth);
         renameBirthday(id, previousName, name);
+        if (stored) {
+          try {
+            await syncColleagueLogin(next, String(current.email ?? ''));
+          } catch {
+            return send(res, 503, { error: 'unavailable' });
+          }
+        }
         send(res, 200, { colleague: next });
         return;
       }

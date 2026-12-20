@@ -103,6 +103,13 @@ export function createLocalStore(file, accounts) {
   };
 }
 
+export function hasLocalPassword(file, email) {
+  const key = String(email ?? '').trim().toLowerCase();
+  if (!key) return false;
+  const personal = readAuth(file).passwords?.[key];
+  return Boolean(personal?.salt && personal?.hash);
+}
+
 export function setLocalPassword(file, email, nextPassword) {
   const key = String(email ?? '').trim().toLowerCase();
   if (!key || !nextPassword) return false;
