@@ -123,7 +123,7 @@ const App: FC = () => {
         <TooltipProvider>
             <BrowserRouter>
               <Routes>
-                <Route path="/login" element={LOGIN_REQUIRED ? <LoginPage /> : <Navigate to="/" replace />} />
+                <Route path="/login" element={<LoginPage />} />
                 <Route path="/*" element={
               <RequireSession>
               <InstitutionProvider>
