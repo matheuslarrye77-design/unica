@@ -1,5 +1,5 @@
 import { BIRTHDAY_STICKERS, birthdayStickerArt } from '@/data/birthdayStickers';
-import { calendarEvents, employees } from '@/data/mockData';
+import { calendarEvents } from '@/data/mockData';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import {
   deleteBirthdayMark,
@@ -22,7 +22,7 @@ import { celebrationPersonId } from '@/lib/celebrations';
 import { fitPhoto, removePhotoBackground } from '@/lib/cutout';
 import { agendaParts, birthdayAnchor, birthdayDate, useAgendaEvents } from '@/lib/events';
 import { directoryPeople, useInstitution } from '@/lib/institution';
-import { DEMO_PROFILES, useDemoProfile } from '@/lib/session';
+import { useDemoProfile } from '@/lib/session';
 import { listStickers, saveSticker } from '@/lib/stickers';
 import { cn } from '@/lib/utils';
 import { AlignCenter, AlignLeft, AlignRight, Cake, ChevronDown, Copy, Eraser, FlipHorizontal, ImagePlus, Info, Move, Paintbrush, Pencil, Pipette, Redo2, RotateCw, Sticker, Trash2, Type, Undo2 } from 'lucide-react';
@@ -420,26 +420,15 @@ function spreadRows(nodes: ReactNode[], columns = COLOR_COLUMNS) {
   );
 }
 
-function portrait(authorId: string, authorName: string, roster: { id: string; name: string; avatar: string }[]) {
-  return DEMO_PROFILES.find((item) => item.userId === authorId)?.avatar
-    || roster.find((item) => item.id === authorId || item.name === authorName)?.avatar
-    || employees.find((item) => item.id === authorId || item.name === authorName)?.avatar
-    || '';
-}
-
-function StickerFaces({ src, message, to, author, avatar, turned }: { src: string; message: string; to: string; author: string; avatar: string; turned: boolean }) {
+function StickerFaces({ src, message, author, turned }: { src: string; message: string; author: string; turned: boolean }) {
   return (
     <div className="absolute inset-0" style={{ transformStyle: 'preserve-3d', transform: turned ? 'rotateY(180deg)' : 'rotateY(0deg)', transition: 'transform 700ms cubic-bezier(0.22, 0.8, 0.24, 1)' }}>
       <span className="absolute inset-0 grid place-items-center" style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}>
         <img src={src} alt="" draggable={false} className="sticker-cut max-h-full max-w-full object-contain" />
       </span>
-      <span className="absolute inset-0 flex flex-col rounded-2xl border border-white/80 bg-[#FFF8F2] px-6 py-5 text-left shadow-[0_8px_24px_rgba(15,23,42,0.06)]" style={{ transform: 'rotateY(180deg)', backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}>
-        <span className="text-sm font-semibold text-gray-800">{to}</span>
-        <span className="mt-3 flex-1 whitespace-pre-wrap pl-4 text-[clamp(15px,4cqw,20px)] font-medium leading-snug text-gray-800">{message || 'Este adesivo ainda não tem recado.'}</span>
-        <span className="mt-4 flex items-center justify-end gap-2 text-sm text-gray-700">
-          {avatar ? <img src={avatar} alt="" className="h-8 w-8 rounded-full object-cover" /> : null}
-          <span>Atenciosamente, {author}</span>
-        </span>
+      <span className="absolute inset-0 flex flex-col items-center rounded-2xl border border-white/80 bg-[#FFF8F2] px-6 py-5 text-center shadow-[0_8px_24px_rgba(15,23,42,0.06)]" style={{ transform: 'rotateY(180deg)', backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}>
+        <span className="w-full text-center text-sm font-semibold text-gray-800">{author}</span>
+        <span className="mt-3 flex w-full flex-1 items-center justify-center overflow-auto whitespace-pre-wrap text-center text-[clamp(15px,4cqw,20px)] font-medium leading-snug text-gray-800">{message || 'Este adesivo ainda não tem recado.'}</span>
       </span>
     </div>
   );
@@ -1873,14 +1862,14 @@ export const BirthdayTicket: FC = () => {
               left: lift.zoom && !lift.closing ? '50%' : lift.from.left,
               top: lift.zoom && !lift.closing ? '50%' : lift.from.top,
               width: lift.zoom && !lift.closing ? 'min(82vw, 380px)' : lift.from.width,
-              height: lift.zoom && !lift.closing ? 'min(62vh, 230px)' : lift.from.height,
+              height: lift.zoom && !lift.closing ? 'min(70vh, 300px)' : lift.from.height,
               transform: lift.zoom && !lift.closing ? 'translate(-50%, -50%)' : undefined,
               transition: 'left 700ms cubic-bezier(0.22, 0.8, 0.24, 1), top 700ms cubic-bezier(0.22, 0.8, 0.24, 1), width 700ms cubic-bezier(0.22, 0.8, 0.24, 1), height 700ms cubic-bezier(0.22, 0.8, 0.24, 1), transform 700ms cubic-bezier(0.22, 0.8, 0.24, 1)',
             }}
           >
             <div className="relative h-full w-full" style={{ containerType: 'inline-size', perspective: '1200px' }}>
               <button type="button" aria-label={`Recado de ${lifted.authorName}`} className="absolute inset-0" onClick={closeLift}>
-                <StickerFaces src={liftedArt.src} message={lifted.message} to={person?.name ?? ''} author={lifted.authorName} avatar={portrait(lifted.authorId, lifted.authorName, people)} turned={Boolean(lift.zoom && !lift.closing)} />
+                <StickerFaces src={liftedArt.src} message={lifted.message} author={lifted.authorName} turned={Boolean(lift.zoom && !lift.closing)} />
               </button>
             </div>
           </div>
