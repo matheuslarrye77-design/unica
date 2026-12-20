@@ -1354,14 +1354,26 @@ export function extraApi(): Connect.NextHandleFunction {
     } catch {
       /* o arquivo local segue valendo */
     }
-    const byId = new Map<number, ChatMessage>();
-    for (const message of remoteMessages) if (message && typeof message.id === 'number') byId.set(message.id, message);
+    const localById = new Map<number, ChatMessage>();
     for (const message of local.messages) {
-      if (!message || typeof message.id !== 'number') continue;
-      const current = byId.get(message.id);
-      if (!current || feedbackRichness(message) > feedbackRichness(current)) byId.set(message.id, message);
+      if (message && typeof message.id === 'number') localById.set(message.id, message);
     }
-    const messages = [...byId.values()].sort((left, right) => left.id - right.id);
+    const messages: ChatMessage[] = [];
+    const seen = new Set<number>();
+    const source = remoteMessages.length ? remoteMessages : local.messages;
+    for (const message of source) {
+      if (!message || typeof message.id !== 'number' || seen.has(message.id)) continue;
+      const localMessage = localById.get(message.id);
+      messages.push(localMessage && feedbackRichness(localMessage) > feedbackRichness(message) ? localMessage : message);
+      seen.add(message.id);
+    }
+    if (remoteMessages.length) {
+      for (const message of local.messages) {
+        if (!message || typeof message.id !== 'number' || seen.has(message.id)) continue;
+        messages.push(message);
+        seen.add(message.id);
+      }
+    }
     return {
       messages,
       announcement: remoteAnnouncement ?? local.announcement,
