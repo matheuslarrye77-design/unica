@@ -1,7 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { performLogin } from '../server/auth/flow.mjs';
 import { applyAuthResult, readRequestBody } from '../server/auth/http.mjs';
+import { normalizeLoginId } from '../server/auth/credentials.mjs';
 import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseStore.mjs';
+import { findTeamAccount, INITIAL_TEAM_PASSWORD } from '../server/auth/teamAccounts.mjs';
+import { dataDir } from '../server/dataDir.mjs';
+import { openDocuments } from '../server/durable.mjs';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   if (req.method !== 'POST') {
@@ -20,5 +24,24 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     applyAuthResult(res, { status: 400, body: { error: 'fields' } });
     return;
   }
-  applyAuthResult(res, await performLogin(supabaseAuthStore(), body));
+  const dir = dataDir();
+  const documents = await openDocuments(dir);
+  try {
+    const store = supabaseAuthStore();
+    const loginId = normalizeLoginId(body.email ?? '');
+    if (loginId) {
+      const existing = await store.findCredential(loginId);
+      const member = existing ? null : findTeamAccount(dir, loginId);
+      if (member) await store.createUser(member, INITIAL_TEAM_PASSWORD);
+    }
+    applyAuthResult(res, await performLogin(store, body));
+  } catch {
+    applyAuthResult(res, { status: 503, body: { error: 'unavailable' } });
+  } finally {
+    try {
+      await documents.flush();
+    } catch {
+      console.error('[unica] document write', 'failed');
+    }
+  }
 }

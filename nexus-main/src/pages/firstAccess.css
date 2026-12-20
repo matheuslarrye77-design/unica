@@ -100,7 +100,7 @@
 .fa-root .seal{width:96px;height:96px;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 20px 50px -10px rgba(0,0,0,.45);transform:scale(.4);opacity:0}
 .fa-root .seal svg{width:46px;height:46px}
 .fa-root .seal path{fill:none;stroke:var(--brand);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40}
-.fa-root .w-inner h2{font-size:30px;letter-spacing:-.02em;margin-top:26px;font-weight:700;opacity:0;transform:translateY(16px)}
+.fa-root .w-inner h2{font-size:30px;letter-spacing:-.02em;margin-top:26px;font-weight:700;color:#fff;opacity:0;transform:translateY(16px)}
 .fa-root .w-inner p{color:rgba(255,255,255,.74);font-size:15px;line-height:1.55;margin-top:10px;opacity:0;transform:translateY(16px)}
 .fa-root .w-inner .btn{background:#fff;color:var(--brand);box-shadow:0 16px 30px -12px rgba(0,0,0,.5);width:auto;padding:0 34px;margin-top:30px;opacity:0;transform:translateY(16px)}
 .fa-root .welcome.run .seal{animation:fa-pop .7s .75s cubic-bezier(.3,1.4,.5,1) forwards}

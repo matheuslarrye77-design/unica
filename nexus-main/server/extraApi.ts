@@ -10,11 +10,12 @@ import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
 import { builtinAccounts } from './auth/accounts.js';
 import { loginAccounts } from './auth/ghostAccounts.mjs';
 import { resolveRequestUser } from './auth/requestUser.mjs';
-import { hashPassword } from './auth/credentials.mjs';
+import { hashPassword, normalizeLoginId } from './auth/credentials.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './auth/flow.mjs';
 import { applyAuthResult } from './auth/http.mjs';
 import { createLocalStore, hasLocalPassword, setLocalPassword } from './auth/localStore.mjs';
 import { supabaseAuthStore, supabaseConfigError } from './auth/supabaseStore.mjs';
+import { findTeamAccount, INITIAL_TEAM_PASSWORD, withTeamAccounts } from './auth/teamAccounts.mjs';
 import { respondFirstAccess } from './firstAccess.mjs';
 import { isLeader } from './auth/permissions.mjs';
 import { handleBirthdayCard } from './birthdayCard.mjs';
@@ -660,20 +661,27 @@ export function extraApi(): Connect.NextHandleFunction {
     fs.writeFileSync(rosterFile, JSON.stringify({ colleagues, patches, hidden }, null, 2));
   }
 
-  const INITIAL_COLLEAGUE_PASSWORD = '12345';
+  function directoryAccounts() {
+    return withTeamAccounts(accounts, dir);
+  }
 
-  async function ensureColleagueLogin(colleague: Colleague, fresh: boolean) {
+  function knownLoginEmail(email: string) {
+    const loginId = String(email ?? '').trim().toLowerCase();
+    return accounts.some((item) => item.email.toLowerCase() === loginId);
+  }
+
+  async function ensureColleagueLogin(colleague: Account, fresh: boolean) {
     if (!supabaseConfigError()) {
-      const result = await supabaseAuthStore().createUser(colleague, INITIAL_COLLEAGUE_PASSWORD);
+      const result = await supabaseAuthStore().createUser(colleague, INITIAL_TEAM_PASSWORD);
       if (fresh && result.exists && !result.created) return false;
     }
-    if (fresh || !hasLocalPassword(authFile, colleague.email)) {
-      setLocalPassword(authFile, colleague.email, INITIAL_COLLEAGUE_PASSWORD);
+    if (!knownLoginEmail(colleague.email) && (fresh || !hasLocalPassword(authFile, colleague.email))) {
+      setLocalPassword(authFile, colleague.email, INITIAL_TEAM_PASSWORD);
     }
     return true;
   }
 
-  async function ensureColleagueLogins(colleagues: Colleague[]) {
+  async function ensureColleagueLogins(colleagues: Account[]) {
     for (const colleague of colleagues ?? []) {
       await ensureColleagueLogin(colleague, false);
     }
@@ -747,7 +755,7 @@ export function extraApi(): Connect.NextHandleFunction {
   }
 
   async function accountFrom(req: IncomingMessage) {
-    return await resolveRequestUser(req, authFile, accounts) ?? (LOGIN_REQUIRED ? null : accounts[0]);
+    return await resolveRequestUser(req, authFile, directoryAccounts()) ?? (LOGIN_REQUIRED ? null : accounts[0]);
   }
 
   function openPost(feed: FeedStore, id: string, user: Account) {
@@ -1634,17 +1642,22 @@ export function extraApi(): Connect.NextHandleFunction {
           applyAuthResult(res, { status: 400, body: { error: 'fields' } });
           return;
         }
-        applyAuthResult(res, await performLogin(createLocalStore(authFile, accounts), body));
+        const loginId = normalizeLoginId(body.email ?? '');
+        const member = findTeamAccount(dir, loginId);
+        if (member && !knownLoginEmail(member.email) && !hasLocalPassword(authFile, member.email)) {
+          setLocalPassword(authFile, member.email, INITIAL_TEAM_PASSWORD);
+        }
+        applyAuthResult(res, await performLogin(createLocalStore(authFile, directoryAccounts()), body));
         return;
       }
 
       if (req.method === 'GET' && url === '/api/session') {
-        applyAuthResult(res, await performSession(createLocalStore(authFile, accounts), req.headers.cookie));
+        applyAuthResult(res, await performSession(createLocalStore(authFile, directoryAccounts()), req.headers.cookie));
         return;
       }
 
       if (req.method === 'POST' && url === '/api/logout') {
-        applyAuthResult(res, await performLogout(createLocalStore(authFile, accounts), req.headers.cookie));
+        applyAuthResult(res, await performLogout(createLocalStore(authFile, directoryAccounts()), req.headers.cookie));
         return;
       }
 
@@ -1656,7 +1669,7 @@ export function extraApi(): Connect.NextHandleFunction {
           applyAuthResult(res, { status: 400, body: { error: 'fields' } });
           return;
         }
-        applyAuthResult(res, await performPasswordChange(createLocalStore(authFile, accounts), body));
+        applyAuthResult(res, await performPasswordChange(createLocalStore(authFile, directoryAccounts()), body));
         return;
       }
 
@@ -2232,7 +2245,14 @@ export function extraApi(): Connect.NextHandleFunction {
       if (req.method === 'GET' && url === '/api/colleagues') {
         const auth = loadAuth();
         try {
-          await ensureColleagueLogins(auth.colleagues);
+          await ensureColleagueLogins(liveRoster(auth).map((person) => ({
+            id: person.id,
+            name: person.name,
+            email: person.email,
+            role: person.role,
+            department: 'Atendimento',
+            avatar: person.avatar ?? '',
+          })));
         } catch {
           return send(res, 503, { error: 'unavailable' });
         }

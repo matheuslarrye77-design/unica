@@ -92,7 +92,6 @@ export const FirstAccessPage: FC = () => {
   const [saveHint, setSaveHint] = useState('');
   const [busy, setBusy] = useState(false);
   const [welcomeText, setWelcomeText] = useState('Sua conta está protegida. Vamos começar.');
-  const [entering, setEntering] = useState(false);
   const dateRef = useRef({ d: 15, m: 6, y: 2000 });
   const progRef = useRef(0);
   dateRef.current = { d: day, m: month, y: year };
@@ -443,7 +442,7 @@ export const FirstAccessPage: FC = () => {
       }
       setWelcomeText(`Senha criada e nascimento registrado em ${pad(day)}/${pad(month)}/${year}. Sua conta está pronta.`);
       welcome?.classList.add('run');
-      window.setTimeout(() => enterRef.current?.focus({ preventScroll: true }), 1500);
+      window.setTimeout(() => { void enter(); }, 1500);
     } catch {
       setSaveHint('Não foi possível salvar agora. Tente de novo.');
     }
@@ -451,12 +450,9 @@ export const FirstAccessPage: FC = () => {
   }
 
   async function enter() {
-    if (entering) return;
-    setEntering(true);
     try {
       await loadInstitution();
     } catch {
-      setEntering(false);
       setSaveHint('Não foi possível abrir a plataforma agora. Tente de novo.');
     }
   }
@@ -525,7 +521,7 @@ export const FirstAccessPage: FC = () => {
               </div>
             </div>
             <div className="hint" id="fa-dHint">{dHint || saveHint}</div>
-            <button className="btn" ref={finishRef} type="button" disabled={!canFinish} onClick={() => void finish()}>{busy ? 'Salvando...' : 'Concluir e entrar'}</button>
+            <button className="btn" ref={finishRef} type="button" disabled={!canFinish} onClick={() => void finish()}>{busy ? 'Entrando' : 'Concluir e entrar'}</button>
             <button className="back" type="button" onClick={() => setStep(1)}>Voltar</button>
           </section>
         </div>
@@ -535,7 +531,7 @@ export const FirstAccessPage: FC = () => {
           <div className="seal"><svg viewBox="0 0 48 48"><path d="M13 25l8 8 14-17" /></svg></div>
           <h2>Tudo pronto!</h2>
           <p>{welcomeText}</p>
-          <button className="btn" ref={enterRef} type="button" onClick={() => void enter()}>{entering ? 'Entrando...' : 'Entrar na plataforma'}</button>
+          <button className="btn" ref={enterRef} type="button" onClick={() => void enter()}>Entrando</button>
         </div>
       </section>
     </div>

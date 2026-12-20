@@ -7,6 +7,7 @@ import { extraApi } from './extraApi.js';
 import { builtinAccounts } from './auth/accounts.js';
 import { loginAccounts } from './auth/ghostAccounts.mjs';
 import { resolveRequestUser } from './auth/requestUser.mjs';
+import { withTeamAccounts } from './auth/teamAccounts.mjs';
 import { isLeader } from './auth/permissions.mjs';
 import { moodForViewer } from './postPrivacy.mjs';
 import { currentUser, employees } from '../src/data/mockData.js';
@@ -161,7 +162,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
   }
 
   async function userFrom(req: IncomingMessage) {
-    const accounts = loginAccounts(builtinAccounts());
+    const accounts = withTeamAccounts(loginAccounts(builtinAccounts()), dir);
     const account = await resolveRequestUser(req, path.join(dir, 'auth.json'), accounts) ?? (LOGIN_REQUIRED ? null : accounts[0]);
     if (!account) return null;
     return roster.get(account.id) ?? account;
