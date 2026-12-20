@@ -5,7 +5,8 @@ import type { Connect, Plugin } from 'vite';
 import { dataDir } from './dataDir.mjs';
 import { extraApi } from './extraApi.js';
 import { builtinAccounts } from './auth/accounts.js';
-import { localUserFromRequest } from './auth/localStore.mjs';
+import { loginAccounts } from './auth/ghostAccounts.mjs';
+import { resolveRequestUser } from './auth/requestUser.mjs';
 import { isLeader } from './auth/permissions.mjs';
 import { moodForViewer } from './postPrivacy.mjs';
 import { currentUser, employees } from '../src/data/mockData.js';
@@ -159,8 +160,9 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
     fs.writeFileSync(file, JSON.stringify(store, null, 2));
   }
 
-  function userFrom(req: IncomingMessage) {
-    const account = localUserFromRequest(req, path.join(dir, 'auth.json'), builtinAccounts()) ?? (LOGIN_REQUIRED ? null : builtinAccounts()[0]);
+  async function userFrom(req: IncomingMessage) {
+    const accounts = loginAccounts(builtinAccounts());
+    const account = await resolveRequestUser(req, path.join(dir, 'auth.json'), accounts) ?? (LOGIN_REQUIRED ? null : accounts[0]);
     if (!account) return null;
     return roster.get(account.id) ?? account;
   }
@@ -213,14 +215,14 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
     };
   }
 
-  function feedbackActor(req: IncomingMessage) {
+  async function feedbackActor(req: IncomingMessage) {
     if (!LOGIN_REQUIRED) {
       const demo = String(req.headers['x-unica-demo'] ?? '');
       if (demo === 'helena') return { user: roster.get('helena') ?? null, access: 'gestao' as const };
       const matheus = roster.get(currentUser.id) ?? null;
       return { user: matheus, access: 'colaborador' as const };
     }
-    const user = userFrom(req);
+    const user = await userFrom(req);
     if (!user) return { user: null, access: 'colaborador' as const };
     return { user, access: isLeader(user) ? 'gestao' as const : 'colaborador' as const };
   }
@@ -330,7 +332,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'PUT' && url === '/api/settings') {
-        const user = userFrom(req);
+        const user = await userFrom(req);
         if (!user || !isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<Settings>;
         const store = load();
@@ -368,7 +370,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'PUT' && url === '/api/wallpaper') {
-        const user = userFrom(req);
+        const user = await userFrom(req);
         if (!user || !isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const raw = JSON.parse((await readBody(req)).toString('utf8')) as { dataUrl?: string };
         const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(raw.dataUrl ?? '');
@@ -385,7 +387,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'DELETE' && url === '/api/wallpaper') {
-        const user = userFrom(req);
+        const user = await userFrom(req);
         if (!user || !isLeader(user)) return send(res, 403, { error: 'forbidden' });
         if (fs.existsSync(wallpaper)) fs.unlinkSync(wallpaper);
         const store = load();
@@ -396,7 +398,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'POST' && (url === '/api/permissions/recognition' || url === '/api/permissions/documents')) {
-        const user = userFrom(req);
+        const user = await userFrom(req);
         if (!user) return send(res, 401, { error: 'unknown' });
         const store = load();
         const policy = url.endsWith('recognition') ? store.settings.recognition : store.settings.documents;
@@ -406,7 +408,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/feedback') {
-        const { user, access } = feedbackActor(req);
+        const { user, access } = await feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
         const store = load();
         ensureSuggestions(store);
@@ -416,7 +418,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'POST' && url === '/api/feedback') {
-        const { user } = feedbackActor(req);
+        const { user } = await feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<Feedback>;
         const images = cleanAttachments(body.images).filter((file) => file.kind === 'image');
@@ -450,7 +452,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
 
       const replyMatch = /^\/api\/feedback\/([^/]+)\/replies$/.exec(url);
       if (req.method === 'POST' && replyMatch) {
-        const { user, access } = feedbackActor(req);
+        const { user, access } = await feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { text?: string; attachments?: unknown; blocks?: unknown };
         const blocks = cleanReplyBlocks(body.blocks);
@@ -485,7 +487,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
 
       const statusMatch = /^\/api\/feedback\/([^/]+)$/.exec(url);
       if (req.method === 'PATCH' && statusMatch) {
-        const { user, access } = feedbackActor(req);
+        const { user, access } = await feedbackActor(req);
         if (!user || (LOGIN_REQUIRED && access !== 'gestao')) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { status?: string };
         const next = body.status === 'resolvido' ? 'respondido' : body.status;
@@ -510,14 +512,14 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/moods') {
-        const user = userFrom(req);
+        const user = await userFrom(req);
         if (!user) return send(res, 401, { error: 'unknown' });
         send(res, 200, { moods: presentMoods(load().moods, user) });
         return;
       }
 
       if (req.method === 'PUT' && url === '/api/moods') {
-        const user = userFrom(req);
+        const user = await userFrom(req);
         if (!user) return send(res, 401, { error: 'unknown' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { emoji?: string };
         const allowed = ['😮‍💨', '😔', '😴', '😐', '😊', '🚀', '🙂'];
@@ -538,7 +540,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'PUT' && personMatch) {
-        const user = userFrom(req);
+        const user = await userFrom(req);
         const targetId = decodeURIComponent(personMatch[1]);
         if (!user || !targetId) return send(res, 401, { error: 'unknown' });
         if (LOGIN_REQUIRED && user.id !== targetId && !isLeader(user)) return send(res, 403, { error: 'forbidden' });

@@ -8,6 +8,7 @@ import { hashPassword } from './credentials.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './flow.mjs';
 import { applyAuthResult } from './http.mjs';
 import { createLocalStore, localUserFromRequest } from './localStore.mjs';
+import { resolveRequestUser } from './requestUser.mjs';
 import { guardLeader } from './permissions.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { builtinAccounts } from './builtinAccounts.mjs';
@@ -208,6 +209,33 @@ test('script de migração carrega as contas sem o frontend', () => {
   assert.equal(run.stdout.includes(stored.passwordHash), false);
   assert.equal(run.stdout.includes(stored.salt), false);
   assert.equal(fs.readFileSync(authFile).equals(before), true);
+});
+
+test('mural usa a sessão local só quando o banco não está configurado', async () => {
+  const previous = {
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+    SUPABASE_SECRET_KEY_Key: process.env.SUPABASE_SECRET_KEY_Key,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+  };
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SECRET_KEY;
+  delete process.env.SUPABASE_SECRET_KEY_Key;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    const { file } = fixture();
+    const store = createLocalStore(file, [user]);
+    const login = await performLogin(store, { email: user.email, password: '1234' });
+    const found = await resolveRequestUser({ headers: { cookie: login.cookie } }, file, [user]);
+    assert.equal(found?.id, user.id);
+    const missing = await resolveRequestUser({ headers: { cookie: '' } }, file, [user]);
+    assert.equal(missing, null);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
 
 test('migração sem configuração não altera auth.json', () => {

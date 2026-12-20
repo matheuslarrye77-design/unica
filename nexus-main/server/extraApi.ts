@@ -8,10 +8,12 @@ import { foldTeam, mergeTeamRoster } from './teamRoster.mjs';
 import { createFeedStore, FEED_LOAD_UNAVAILABLE, FEED_UNAVAILABLE } from './feedStore.mjs';
 import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
 import { builtinAccounts } from './auth/accounts.js';
+import { loginAccounts } from './auth/ghostAccounts.mjs';
+import { resolveRequestUser } from './auth/requestUser.mjs';
 import { hashPassword } from './auth/credentials.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './auth/flow.mjs';
 import { applyAuthResult } from './auth/http.mjs';
-import { createLocalStore, localUserFromRequest } from './auth/localStore.mjs';
+import { createLocalStore } from './auth/localStore.mjs';
 import { isLeader } from './auth/permissions.mjs';
 import { handleBirthdayCard } from './birthdayCard.mjs';
 import { handleCelebrations } from './celebrations/api.mjs';
@@ -178,7 +180,7 @@ function canRecognize(user: { id: string; role: string; department?: string }, d
   }
 }
 
-const accounts: Account[] = builtinAccounts();
+const accounts: Account[] = loginAccounts(builtinAccounts());
 
 function cleanImage(value: unknown) {
   if (typeof value !== 'string' || !value || value.length > 2_000 || value.includes('..')) return undefined;
@@ -701,8 +703,8 @@ export function extraApi(): Connect.NextHandleFunction {
     return result as FeedChange;
   }
 
-  function accountFrom(req: IncomingMessage) {
-    return localUserFromRequest(req, authFile, accounts) ?? (LOGIN_REQUIRED ? null : accounts[0]);
+  async function accountFrom(req: IncomingMessage) {
+    return await resolveRequestUser(req, authFile, accounts) ?? (LOGIN_REQUIRED ? null : accounts[0]);
   }
 
   function openPost(feed: FeedStore, id: string, user: Account) {
@@ -848,7 +850,7 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
-  function muralUser(req: IncomingMessage) {
+  async function muralUser(req: IncomingMessage) {
     if (!LOGIN_REQUIRED) {
       const demo = String(req.headers['x-unica-demo'] ?? '');
       if (demo === 'helena') return helena;
@@ -1616,7 +1618,7 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (stickerRoute) {
-        const handled = await handleStickerRequest(req, res, url, dir, muralUser(req));
+        const handled = await handleStickerRequest(req, res, url, dir, await muralUser(req));
         if (!handled) send(res, 404, { error: 'missing' });
         return;
       }
@@ -1626,7 +1628,7 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
-      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute) ? muralUser(req) : accountFrom(req);
+      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute) ? await muralUser(req) : await accountFrom(req);
       if (goalsRoute) {
         if (!user) return send(res, 401, { error: 'unauthorized' });
         const auth = loadAuth();
@@ -2317,7 +2319,7 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'POST' && url === '/api/recognition/likes') {
-        const user = muralUser(req);
+        const user = await muralUser(req);
         if (!user) return send(res, 401, { error: 'auth' });
         const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { id?: string; on?: boolean; seed?: unknown };
         const likes = await loadRecognitionLikes();
