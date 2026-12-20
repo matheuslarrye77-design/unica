@@ -25,6 +25,7 @@ import { gifMediaUrl, searchGifs } from './giphy.mjs';
 import { handleStickerRequest, stickerMediaUrl } from './stickers.mjs';
 import { dataDir } from './dataDir.mjs';
 import { commitDocument, readDocument } from './durable.mjs';
+import { liveAvatar, readProfilePhotos, saveProfilePhoto } from './profilePhotos.mjs';
 import { handlePhoto, handleUpload } from './uploads.js';
 import { handleGoals } from './goalsApi.mjs';
 import { canSeeMood, canSeePost, cleanAudience, cleanMood, cleanMoodAudience } from './postPrivacy.mjs';
@@ -830,6 +831,7 @@ export function extraApi(): Connect.NextHandleFunction {
     const reactions = reactionsOf(post);
     const mine = reactions.find((item) => item.userId === userId);
     const images = post.images?.length ? post.images : post.kind === 'image' && post.image ? [post.image] : [];
+    const photos = readProfilePhotos(dir);
     return {
       id: post.id,
       kind: post.kind,
@@ -837,7 +839,7 @@ export function extraApi(): Connect.NextHandleFunction {
       authorId: post.authorId,
       role: post.role,
       department: post.department,
-      avatar: post.avatar,
+      avatar: liveAvatar(photos, post.authorId, post.avatar),
       time: formatWhen(post.createdAt) || post.time,
       body: post.body,
       image: images[0],
@@ -857,7 +859,7 @@ export function extraApi(): Connect.NextHandleFunction {
         id: comment.id,
         author: comment.author,
         authorId: comment.authorId,
-        avatar: comment.avatar,
+        avatar: liveAvatar(photos, comment.authorId, comment.avatar),
         body: comment.body,
         time: formatWhen(comment.createdAt) || comment.time,
         likes: comment.likedBy?.length ?? comment.likes,
@@ -1625,7 +1627,8 @@ export function extraApi(): Connect.NextHandleFunction {
     const libraryRoute = url === '/api/library' || url.startsWith('/api/library/');
     const recognitionLikeRoute = url === '/api/recognition/likes';
     const birthdayRoute = url === '/api/birthday-card' || url.startsWith('/api/birthday-card/');
-    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && url !== '/api/first-access' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
+    const profilePhotoRoute = url === '/api/profile-photo' || url === '/api/profile-photos';
+    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && url !== '/api/first-access' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !birthdayRoute && !profilePhotoRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
       return next();
     }
     try {
@@ -1704,7 +1707,7 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
-      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute) ? await muralUser(req) : await accountFrom(req);
+      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute || profilePhotoRoute) ? await muralUser(req) : await accountFrom(req);
       if (goalsRoute) {
         if (!user) return send(res, 401, { error: 'unauthorized' });
         const auth = loadAuth();
@@ -2249,9 +2252,36 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
+      if (profilePhotoRoute) {
+        if (req.method === 'GET' && url === '/api/profile-photos') {
+          send(res, 200, { photos: readProfilePhotos(dir) });
+          return;
+        }
+        if (req.method === 'PUT' && url === '/api/profile-photo') {
+          const body = JSON.parse((await readBody(req)).toString('utf8')) as { url?: string };
+          const next = String(body.url ?? '').trim();
+          const photos = await saveProfilePhoto(dir, user.id, next);
+          if (!photos) return send(res, 400, { error: 'photo' });
+          send(res, 200, { url: photos[user.id] ?? '' });
+          return;
+        }
+        if (req.method === 'DELETE' && url === '/api/profile-photo') {
+          await saveProfilePhoto(dir, user.id, '');
+          send(res, 200, { url: '' });
+          return;
+        }
+        return send(res, 404, { error: 'missing' });
+      }
+
       if (req.method === 'GET' && url === '/api/colleagues') {
         const auth = loadAuth();
-        send(res, 200, { colleagues: auth.colleagues, patches: auth.rosterPatches ?? {}, hidden: auth.rosterHidden ?? [] });
+        const photos = readProfilePhotos(dir);
+        const colleagues = (auth.colleagues ?? []).map((item) => ({ ...item, avatar: liveAvatar(photos, item.id, item.avatar) }));
+        const patches = { ...(auth.rosterPatches ?? {}) };
+        for (const [id, photo] of Object.entries(photos)) {
+          patches[id] = { ...(patches[id] ?? {}), avatar: photo };
+        }
+        send(res, 200, { colleagues, patches, hidden: auth.rosterHidden ?? [] });
         return;
       }
 

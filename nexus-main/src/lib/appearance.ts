@@ -41,14 +41,14 @@ export function subscribeProfilePhoto(listener: () => void) {
 export function profilePhoto() {
   try {
     const value = localStorage.getItem(PHOTO_KEY) ?? '';
-    return value.startsWith('data:image/') ? value : '';
+    return value.startsWith('data:image/') || value.startsWith('/api/') || value.startsWith('https://') ? value : '';
   } catch {
     return '';
   }
 }
 
 export function setProfilePhoto(value: string) {
-  if (value && !value.startsWith('data:image/')) return;
+  if (value && !value.startsWith('data:image/') && !value.startsWith('/api/') && !value.startsWith('https://')) return;
   if (value) localStorage.setItem(PHOTO_KEY, value);
   else localStorage.removeItem(PHOTO_KEY);
   photoListeners.forEach((listener) => listener());

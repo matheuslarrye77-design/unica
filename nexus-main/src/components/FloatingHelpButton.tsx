@@ -1,8 +1,11 @@
 import { FeedbackDialog } from '@/components/FeedbackDialog';
-import { Headphones } from 'lucide-react';
+import { birthParts, inRecadoWeek } from '@/lib/birthdayWindow';
+import { useInstitution } from '@/lib/institution';
+import { actor } from '@/lib/session';
+import { Headphones, Mail } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type FC, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 const POS_KEY = 'unica-support-pos';
 const DOCK_KEY = 'unica-support-dock';
@@ -79,6 +82,11 @@ function insideFrom(dock: Dock) {
 
 export const FloatingHelpButton: FC = () => {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const institution = useInstitution();
+  const me = actor();
+  const birth = birthParts(institution.people[me.id]?.birthDate);
+  const showRecado = pathname === '/' && Boolean(birth && inRecadoWeek(birth.month, birth.day));
   const brand = pathname.startsWith('/kudos') || pathname.startsWith('/feedbacks');
   const initialDock = readDock();
   const [open, setOpen] = useState(false);
@@ -188,6 +196,17 @@ export const FloatingHelpButton: FC = () => {
       className="fixed z-[100000] touch-none select-none transition-[left,top] duration-200 ease-out"
       style={place(minimized, dock, pos)}
     >
+      {showRecado ? (
+        <button
+          type="button"
+          aria-label="Ver recado da turma"
+          title="Ver recado da turma"
+          className={`mb-2 grid h-14 w-14 place-items-center rounded-[18px] border-0 text-white ${brand ? 'bg-blue-600 shadow-lg shadow-blue-500/25 hover:bg-blue-500' : 'bg-[#6644e0] shadow-[0_12px_24px_-8px_rgba(102,68,224,.55),0_2px_6px_rgba(31,27,46,.14)] hover:bg-[#4f33b8]'}`}
+          onClick={() => navigate(`/calendar?tipo=aniversarios&pessoa=${encodeURIComponent(me.id)}&abrir=1`)}
+        >
+          <Mail className="h-6 w-6" />
+        </button>
+      ) : null}
       <button
         type="button"
         aria-label={minimized ? 'Mostrar suporte' : 'Suporte'}

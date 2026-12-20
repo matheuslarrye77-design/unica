@@ -1,4 +1,4 @@
-import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Send, Smile, Users, Video, X } from 'lucide-react';
+import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, Send, Smile, UserRound, Users, Video, X } from 'lucide-react';
 import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FC, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -1197,7 +1197,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       className={revision ? 'relative mt-3' : 'unica-surface relative p-5'}
     >
       <div className={revision ? undefined : 'flex items-start gap-3'}>
-        {revision ? null : <img src={user.avatar} alt="" className="mt-1 h-10 w-10 shrink-0 rounded-full bg-muted object-cover" />}
+        {revision ? null : user.avatar ? <img src={user.avatar} alt="" className="mt-1 h-10 w-10 shrink-0 rounded-full bg-muted object-cover" /> : <span className="mt-1 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#8a85a0]"><UserRound className="h-5 w-5" /></span>}
         <div className="min-w-0 flex-1">
           {recording ? (
             <div className="rec-bar" role="status" aria-live="polite">

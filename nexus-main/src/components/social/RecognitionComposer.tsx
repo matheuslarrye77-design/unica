@@ -97,7 +97,7 @@ export const RecognitionComposer: FC<{
   return (
     <form onSubmit={(event) => void submit(event)} className="grid gap-3">
       <div className="flex gap-3">
-        <img src={user.avatar} alt="" className="h-10 w-10 rounded-full bg-muted" />
+        {user.avatar ? <img src={user.avatar} alt="" className="h-10 w-10 rounded-full bg-muted object-cover" /> : <span className="grid h-10 w-10 place-items-center rounded-full bg-[#ece6ff] text-xs font-bold text-[#4f33b8]">{user.name.slice(0, 1)}</span>}
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold">{user.name}</p>
           <p className="text-xs text-muted-foreground">Reconheça alguém da equipe</p>

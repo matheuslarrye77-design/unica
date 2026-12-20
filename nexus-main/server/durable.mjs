@@ -11,6 +11,7 @@ const FILES = [
   ['feedbacks', 'feedbacks.json'],
   ['birthday-cards', 'birthday-cards.json'],
   ['roster', 'roster.json'],
+  ['profile-photos', 'profile-photos.json'],
 ];
 
 function blobToken() {

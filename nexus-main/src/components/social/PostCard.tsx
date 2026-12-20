@@ -4,6 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Award, FileText, Lock, MoreHorizontal } from 'lucide-react';
 import { photoSrc } from '@/lib/photoSrc';
 import { shownAvatar, useLivePhoto } from '@/lib/session';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { FeedPhoto, PhotoGallery, ZoomImage } from './PhotoGallery';
 import { shownBesideMedia } from './composerBreak';
 import { ReadMore } from './ReadMore';
@@ -130,20 +131,21 @@ export const PostCard: FC<{
   const area = [!recognition && kindLabel[post.kind] ? kindLabel[post.kind] : null, post.time].filter(Boolean).join(' · ');
   const [editing, setEditing] = useState(false);
   useLivePhoto();
+  useTeamDirectory();
   const face = shownAvatar(post.authorId, post.author, post.avatar);
 
   return (
       <article id={domId} className="unica-surface p-5">
       {repost ? (
         <div className="mb-3 flex items-center gap-2 text-[12px] text-muted-foreground">
-          <img src={shownAvatar(undefined, repost.name, repost.avatar)} alt="" className="h-6 w-6 rounded-full bg-muted" />
+          {shownAvatar(undefined, repost.name, repost.avatar) ? <img src={shownAvatar(undefined, repost.name, repost.avatar)} alt="" className="h-6 w-6 rounded-full bg-muted" /> : <span className="grid h-6 w-6 place-items-center rounded-full bg-[#ece6ff] text-[9px] font-bold text-[#4f33b8]">{repost.name.slice(0, 1)}</span>}
           <span><span className="font-medium text-foreground">{repost.name}</span> republicou</span>
         </div>
       ) : null}
       {repost?.note ? <p className="mb-3 text-[13.5px] leading-6">{repost.note}</p> : null}
       <header className="flex items-center gap-3.5">
         <span className="relative shrink-0">
-          <img src={face} alt="" className="h-12 w-12 rounded-full bg-[#ece6ff] object-cover shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff]" />
+          {face ? <img src={face} alt="" className="h-12 w-12 rounded-full bg-[#ece6ff] object-cover shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff]" /> : <span className="grid h-12 w-12 place-items-center rounded-full bg-[#ece6ff] text-sm font-bold text-[#4f33b8] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff]">{post.author.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')}</span>}
           {mood ? (
             <span className="absolute -right-1 -bottom-1 grid h-6 w-6 place-items-center rounded-full bg-white shadow-[2px_2px_5px_#d8d2ee,0_0_0_1px_#e8e4f4]" title={mood.label}>
               <Emoji emoji={mood.emoji} className="h-3.5 w-3.5" />

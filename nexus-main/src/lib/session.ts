@@ -3,6 +3,12 @@ import { profilePhoto, subscribeProfilePhoto } from '@/lib/appearance';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { useSyncExternalStore } from 'react';
 
+let rosterAvatar = (_authorId: string | undefined, _author: string) => '';
+
+export function setRosterAvatarLookup(lookup: (authorId: string | undefined, author: string) => string) {
+  rosterAvatar = lookup;
+}
+
 export type SessionUser = {
   id: string;
   name: string;
@@ -91,7 +97,9 @@ export function useLivePhoto() {
 export function shownAvatar(authorId: string | undefined, author: string, stored: string) {
   const me = actor();
   if ((authorId && authorId === me.id) || (author && author === me.name)) return me.avatar || stored;
-  return stored;
+  const live = rosterAvatar(authorId, author);
+  if (live.startsWith('/api/') || live.startsWith('data:image/') || live.includes('/api/photos/')) return live;
+  return stored || live;
 }
 
 export function actor(): SessionUser {

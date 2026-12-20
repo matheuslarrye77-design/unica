@@ -8,6 +8,7 @@ import { EdgeCarets } from './EdgeCarets';
 import { RecordingBar } from './RecordingBar';
 import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, textRowVisible } from './composerBreak';
 import { actor, shownAvatar, useLivePhoto } from '@/lib/session';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
 
 type Piece =
@@ -96,6 +97,7 @@ export const Comments: FC<{
   onSlot?: (slot: CommentSlot | null) => void;
 }> = ({ inputId, comments, onSubmit, onLike, canDelete, onDelete, onPasteFile, onAudioFile, onFile, onSlot }) => {
   useLivePhoto();
+  useTeamDirectory();
   const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const place = useRef({ id: 'texto', offset: 0 });
   const blocksRef = useRef<Piece[]>([textPiece('texto')]);

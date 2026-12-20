@@ -1,6 +1,6 @@
 import { teamRoster } from '@/data/team';
 import { mergeTeamRoster, type DirectoryPerson, type RosterPayload } from '@/lib/teamDirectory';
-import { authHeaders } from '@/lib/session';
+import { authHeaders, setRosterAvatarLookup } from '@/lib/session';
 import { useEffect, useState } from 'react';
 
 let live: DirectoryPerson[] | null = null;
@@ -12,6 +12,11 @@ const listeners = new Set<(people: DirectoryPerson[]) => void>();
 export function currentTeam() {
   return live ?? teamRoster;
 }
+
+setRosterAvatarLookup((authorId, author) => {
+  const person = currentTeam().find((item) => (authorId && item.id === authorId) || (author && item.name === author));
+  return person?.avatar ?? '';
+});
 
 function publish(people: DirectoryPerson[]) {
   live = people;

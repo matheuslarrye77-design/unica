@@ -18,14 +18,15 @@ import {
   type BirthdayText,
   type TextStyle,
 } from '@/lib/birthdayCard';
+import { birthParts, daysAfterBirthday, inRecadoWeek, isBirthdayPerson } from '@/lib/birthdayWindow';
 import { celebrationPersonId } from '@/lib/celebrations';
 import { fitPhoto, removePhotoBackground } from '@/lib/cutout';
 import { agendaParts, birthdayAnchor, birthdayDate, useAgendaEvents } from '@/lib/events';
 import { directoryPeople, useInstitution } from '@/lib/institution';
-import { useDemoProfile } from '@/lib/session';
+import { actor, useDemoProfile } from '@/lib/session';
 import { listStickers, saveSticker } from '@/lib/stickers';
 import { cn } from '@/lib/utils';
-import { AlignCenter, AlignLeft, AlignRight, Cake, ChevronDown, Copy, Eraser, FlipHorizontal, ImagePlus, Info, Move, Paintbrush, Pencil, Pipette, Redo2, RotateCw, Sticker, Trash2, Type, Undo2 } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Cake, ChevronDown, Copy, Eraser, FlipHorizontal, ImagePlus, Info, Mail, Move, Paintbrush, Pencil, Pipette, Redo2, RotateCw, Sticker, Trash2, Type, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FC, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -474,7 +475,8 @@ export const BirthdayTicket: FC = () => {
   const [uploading, setUploading] = useState<'plain' | 'cut' | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
-  const [asGuest, setAsGuest] = useState(false);
+  const [envelopeOpen, setEnvelopeOpen] = useState(false);
+  const me = actor();
   const boardRef = useRef<HTMLDivElement>(null);
   const past = useRef<{ undo: () => void | Promise<void>; redo: () => void | Promise<void> }[]>([]);
   const future = useRef<{ undo: () => void | Promise<void>; redo: () => void | Promise<void> }[]>([]);
@@ -517,13 +519,18 @@ export const BirthdayTicket: FC = () => {
       const anchor = birthdayAnchor(parts.month, parts.day);
       map.set(id, { id, name, avatar: member?.avatar ?? '', day: anchor.getDate(), month: anchor.getMonth() });
     }
+    const birth = birthParts(institution.people[me.id]?.birthDate);
+    if (birth && inRecadoWeek(birth.month, birth.day)) {
+      const known = [...map.values()].find((item) => isBirthdayPerson(item, me));
+      if (!known) map.set(me.id, { id: me.id, name: me.name, avatar: me.avatar, day: birth.day, month: birth.month });
+    }
     const now = new Date();
     const month = now.getMonth();
     const day = now.getDate();
     return [...map.values()]
-      .filter((item) => item.month === month && item.day >= day)
+      .filter((item) => (item.month === month && item.day >= day) || (isBirthdayPerson(item, me) && inRecadoWeek(item.month, item.day, now)))
       .sort((a, b) => a.day - b.day || a.name.localeCompare(b.name, 'pt-BR'));
-  }, [saved, institution.people, roster]);
+  }, [saved, institution.people, roster, me.id, me.name, me.avatar]);
 
   useEffect(() => {
     let alive = true;
@@ -533,7 +540,8 @@ export const BirthdayTicket: FC = () => {
     return () => { alive = false; };
   }, [demo]);
 
-  const person = people.find((item) => item.id === params.get('pessoa')) ?? null;
+  const askedPerson = params.get('pessoa');
+  const person = people.find((item) => item.id === askedPerson || (askedPerson === me.id && isBirthdayPerson(item, me))) ?? null;
 
   const historyPerson = useRef(person?.id);
   useEffect(() => {
@@ -552,7 +560,7 @@ export const BirthdayTicket: FC = () => {
     if (!person) return;
     let alive = true;
     setLift(null);
-    setAsGuest(false);
+    setEnvelopeOpen(false);
     setCardReady(false);
     setDraftArt(null);
     setDraftMessage('');
@@ -591,7 +599,14 @@ export const BirthdayTicket: FC = () => {
 
   useEffect(() => {
     const asked = params.get('pessoa');
-    if (params.get('tipo') !== 'aniversarios' || people.length === 0 || (asked && people.some((item) => item.id === asked))) return;
+    if (params.get('tipo') !== 'aniversarios' || people.length === 0 || (asked && people.some((item) => item.id === asked || (asked === me.id && isBirthdayPerson(item, me))))) return;
+    const own = people.find((item) => isBirthdayPerson(item, me) && inRecadoWeek(item.month, item.day));
+    if (own) {
+      const next = new URLSearchParams(params);
+      next.set('pessoa', own.id);
+      setParams(next, { replace: true });
+      return;
+    }
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const nextPerson = [...people].sort((a, b) => {
@@ -604,7 +619,7 @@ export const BirthdayTicket: FC = () => {
     const next = new URLSearchParams(params);
     next.set('pessoa', nextPerson.id);
     setParams(next, { replace: true });
-  }, [params, people, setParams]);
+  }, [params, people, setParams, me.id, me.name]);
 
   function chooseArt(id: string) {
     if (!draftMessage.trim()) {
@@ -1044,7 +1059,7 @@ export const BirthdayTicket: FC = () => {
   }
 
   function beginMarkDrag(event: ReactPointerEvent<HTMLElement>, item: BirthdayMark) {
-    if (!composing || asGuest || item.authorId !== viewerId || selectedMark !== item.id) return;
+    if (!composing || item.authorId !== viewerId || selectedMark !== item.id) return;
     const board = boardRef.current?.getBoundingClientRect();
     if (!board) return;
     event.preventDefault();
@@ -1093,7 +1108,7 @@ export const BirthdayTicket: FC = () => {
   }
 
   function beginTextDrag(event: ReactPointerEvent<HTMLElement>, item: BirthdayText) {
-    if (!composing || asGuest || item.authorId !== viewerId || editingText !== item.id) return;
+    if (!composing || item.authorId !== viewerId || editingText !== item.id) return;
     const board = boardRef.current?.getBoundingClientRect();
     if (!board) return;
     event.preventDefault();
@@ -1541,7 +1556,11 @@ export const BirthdayTicket: FC = () => {
 
   const lifted = lift ? stickers.find((item) => item.id === lift.id) : null;
   const liftedArt = lifted ? birthdayStickerArt(lifted.stickerId) : null;
-  const reading = cardReady && (!composing || asGuest);
+  const ownCard = Boolean(person && isBirthdayPerson(person, me));
+  const ownDays = person ? daysAfterBirthday(person.month, person.day) : -1;
+  const waitingOwn = ownCard && ownDays === 0;
+  const sealedOwn = ownCard && inRecadoWeek(person?.month ?? 0, person?.day ?? 0) && !envelopeOpen;
+  const reading = cardReady && !composing && !waitingOwn && !sealedOwn;
   const draftPreview = draftArt ? birthdayStickerArt(draftArt) : null;
 
   return (
@@ -1580,14 +1599,28 @@ export const BirthdayTicket: FC = () => {
           );
         })}
       </div>
-      {person ? (
+      {person && waitingOwn ? (
+        <p className="mt-6 text-center text-sm text-gray-500">O envelope com os recados da equipe abre amanhã.</p>
+      ) : null}
+      {person && sealedOwn ? (
+        <div className="mt-6 grid place-items-center">
+          <button type="button" onClick={() => setEnvelopeOpen(true)} aria-label="Abrir envelope dos recados" className="relative h-52 w-72 rounded-[18px] bg-[#6644e0] text-white shadow-[0_18px_40px_-18px_rgba(102,68,224,0.8)]">
+            <span className="absolute inset-x-0 top-0 h-24 origin-top rounded-t-[18px] bg-[#7c5cf5]" style={{ clipPath: 'polygon(0 0, 100% 0, 50% 100%)' }} />
+            <span className="absolute inset-x-0 bottom-6 flex items-center justify-center gap-2 text-sm font-semibold">
+              <Mail className="h-4 w-4" />
+              Abrir recados
+            </span>
+          </button>
+        </div>
+      ) : null}
+      {person && !waitingOwn && !sealedOwn ? (
         <div className="mt-2 flex flex-col gap-4 lg:flex-row lg:items-stretch">
           <div ref={boardRef} onPointerDown={(event) => { if (event.target === event.currentTarget) releaseSelection(); }} onClick={(event) => { if (lift && event.target === event.currentTarget) closeLift(); }} className={cn('relative aspect-[967/577] w-full flex-1 overflow-visible rounded-[28px]', lift && 'z-50')} style={{ backgroundColor: cardColor }}>
             <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
               <rect x="3.6%" y="6%" width="92.8%" height="88%" rx="18" fill="none" stroke="rgba(255,248,240,0.9)" strokeWidth="1.75" strokeDasharray="2 7" strokeLinecap="round" />
             </svg>
             {reading ? <p className="pointer-events-none absolute bottom-4 left-4 text-sm font-medium text-white/90">Toque em um adesivo para ler o recado.</p> : null}
-            {composing && !asGuest && draftPreview ? (
+            {composing && draftPreview ? (
               <div className={cn('absolute z-30', draftLive && 'cursor-grab touch-none')} style={{ left: `${draftPos.x}%`, top: `${draftPos.y}%`, width: `${draftWidth}%`, transform: 'translate(-50%, -50%)' }} onPointerDown={(event) => { if (draftLive) beginDraftDrag(event); }}>
                 {draftLive ? <SelectionBox label="adesivo" onMove={beginDraftDrag} onResize={beginDraftResize} onRotate={beginDraftRotate} onFlip={() => setDraftFlip((value) => !value)} onDuplicate={() => void copyDraftSticker()} /> : (
                   <button type="button" aria-label="Editar adesivo" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setDraftLive(true); setEditingId(null); setEditingText(null); setSelectedMark(null); setTextLive(false); }} className="absolute -right-1 -top-1 z-20 grid h-7 w-7 place-items-center rounded-full border border-gray-100 bg-white text-gray-700 shadow-[0_8px_24px_rgba(15,23,42,0.06)]"><Pencil className="h-3.5 w-3.5" /></button>
@@ -1602,7 +1635,7 @@ export const BirthdayTicket: FC = () => {
                 <div key={sticker.id} className="group absolute" style={{ left: `${sticker.x}%`, top: `${sticker.y}%`, width: `${sticker.width}%`, transform: 'translate(-50%, -50%)', zIndex: editingId === sticker.id ? 30 : 1, visibility: lift?.id === sticker.id ? 'hidden' : 'visible' }}>
                   <div className="relative aspect-square" style={{ containerType: 'inline-size', perspective: '900px' }}>
                     {editingId === sticker.id ? <SelectionBox label="adesivo" onMove={(event) => beginDrag(event, sticker)} onResize={(event) => beginResize(event, sticker)} onRotate={(event) => beginRotate(event, sticker)} onFlip={() => flipSticker(sticker)} onDuplicate={() => void copySticker(sticker)} onDelete={() => void removeSticker(sticker)} /> : null}
-                    {composing && !asGuest && own && editingId !== sticker.id && !draftArt ? (
+                    {composing && own && editingId !== sticker.id && !draftArt ? (
                       <span className="pointer-events-none absolute -right-1 -top-1 z-20 flex gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100">
                         <button type="button" aria-label="Editar adesivo" onClick={() => unlock(sticker)} className="grid h-7 w-7 place-items-center rounded-full border border-gray-100 bg-white text-gray-700 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
                           <Pencil className="h-3.5 w-3.5" />
@@ -1631,10 +1664,10 @@ export const BirthdayTicket: FC = () => {
               const live = open ? { ...item, ...look, body: letter.trim() || item.body } : item;
               const own = item.authorId === viewerId;
               return (
-                <div key={item.id} ref={open ? textScaleRef : undefined} className={cn('group absolute z-20 w-max max-w-[92%]', open ? 'cursor-grab touch-none' : (draftArt || editingId) && 'pointer-events-none')} style={{ left: `${item.x}%`, top: `${item.y}%`, transform: pose(live.rotation) }} onPointerDown={(event) => { if (asGuest) return; if (open) beginTextDrag(event, item); else { event.stopPropagation(); setEditingId(null); setSelectedMark(null); setTextLive(false); setDraftLive(false); if (editingText && editingText !== item.id) { setEditingText(null); setLetter(''); setLook(EMPTY_LOOK); } } }}>
+                <div key={item.id} ref={open ? textScaleRef : undefined} className={cn('group absolute z-20 w-max max-w-[92%]', open ? 'cursor-grab touch-none' : (draftArt || editingId) && 'pointer-events-none')} style={{ left: `${item.x}%`, top: `${item.y}%`, transform: pose(live.rotation) }} onPointerDown={(event) => {  if (open) beginTextDrag(event, item); else { event.stopPropagation(); setEditingId(null); setSelectedMark(null); setTextLive(false); setDraftLive(false); if (editingText && editingText !== item.id) { setEditingText(null); setLetter(''); setLook(EMPTY_LOOK); } } }}>
                   <div className="relative">
-                    {open && !asGuest ? <SelectionBox label="texto" onMove={(event) => beginTextDrag(event, item)} onResize={(event) => beginTextResize(event, item)} onRotate={(event) => beginTextRotate(event, item)} onDuplicate={() => void copyLetter(item)} onDelete={() => void removeLetter(item)} /> : null}
-                    {composing && !asGuest && own && !open ? (
+                    {open ? <SelectionBox label="texto" onMove={(event) => beginTextDrag(event, item)} onResize={(event) => beginTextResize(event, item)} onRotate={(event) => beginTextRotate(event, item)} onDuplicate={() => void copyLetter(item)} onDelete={() => void removeLetter(item)} /> : null}
+                    {composing && own && !open ? (
                       <span className="pointer-events-none absolute -right-1 -top-1 z-20 flex gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100" onPointerDown={(event) => event.stopPropagation()}>
                         <button type="button" aria-label="Editar texto" onClick={() => editLetter(item)} className="grid h-7 w-7 place-items-center rounded-full border border-gray-100 bg-white text-gray-700 shadow-[0_8px_24px_rgba(15,23,42,0.06)]"><Pencil className="h-3.5 w-3.5" /></button>
                         <button type="button" aria-label="Excluir texto" onClick={() => void removeLetter(item)} className="grid h-7 w-7 place-items-center rounded-full border border-gray-100 bg-white text-[#9D174D] shadow-[0_8px_24px_rgba(15,23,42,0.06)]"><Trash2 className="h-3.5 w-3.5" /></button>
@@ -1646,9 +1679,9 @@ export const BirthdayTicket: FC = () => {
               );
             })}
             {composing && !editingText && letter.trim() ? (
-              <div ref={textLive ? textScaleRef : undefined} className={cn('group absolute z-20 w-max max-w-[92%]', textLive && !asGuest && 'cursor-grab touch-none', (draftArt || editingId) && 'pointer-events-none')} style={{ left: `${letterPos.x}%`, top: `${letterPos.y}%`, transform: pose(look.rotation) }} onPointerDown={(event) => { if (asGuest) return; if (textLive) beginLetterDrag(event); else event.stopPropagation(); }}>
+              <div ref={textLive ? textScaleRef : undefined} className={cn('group absolute z-20 w-max max-w-[92%]', textLive && 'cursor-grab touch-none', (draftArt || editingId) && 'pointer-events-none')} style={{ left: `${letterPos.x}%`, top: `${letterPos.y}%`, transform: pose(look.rotation) }} onPointerDown={(event) => {  if (textLive) beginLetterDrag(event); else event.stopPropagation(); }}>
                 <div className="relative">
-                  {textLive && !asGuest ? <SelectionBox label="texto" onMove={beginLetterDrag} onResize={beginLetterResize} onRotate={beginLetterRotate} onDuplicate={() => void copyLetter()} /> : !asGuest ? (
+                  {textLive ? <SelectionBox label="texto" onMove={beginLetterDrag} onResize={beginLetterResize} onRotate={beginLetterRotate} onDuplicate={() => void copyLetter()} /> : true ? (
                     <button type="button" aria-label="Editar texto" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setTextLive(true); setEditingId(null); setSelectedMark(null); setDraftLive(false); }} className="pointer-events-none absolute -right-1 -top-1 z-20 grid h-7 w-7 place-items-center rounded-full border border-gray-100 bg-white text-gray-700 opacity-0 shadow-[0_8px_24px_rgba(15,23,42,0.06)] group-hover:pointer-events-auto group-hover:opacity-100"><Pencil className="h-3.5 w-3.5" /></button>
                   ) : null}
                   <p style={letterStyle(look)}>{letter}</p>
@@ -1659,10 +1692,10 @@ export const BirthdayTicket: FC = () => {
               const own = mark.authorId === viewerId;
               const open = selectedMark === mark.id;
               return (
-                <div key={mark.id} className={cn('group absolute z-20', open ? 'cursor-grab touch-none' : (draftArt || editingId) && 'pointer-events-none')} style={{ left: `${mark.x}%`, top: `${mark.y}%`, width: mark.size, height: mark.size, transform: 'translate(-50%, -50%)', color: mark.color }} onPointerDown={(event) => { if (asGuest) return; if (open) beginMarkDrag(event, mark); else { event.stopPropagation(); setEditingId(null); setTextLive(false); setDraftLive(false); if (editingTextRef.current) { setEditingText(null); setLetter(''); setLook(EMPTY_LOOK); } if (selectedMark !== mark.id) setSelectedMark(null); } }}>
+                <div key={mark.id} className={cn('group absolute z-20', open ? 'cursor-grab touch-none' : (draftArt || editingId) && 'pointer-events-none')} style={{ left: `${mark.x}%`, top: `${mark.y}%`, width: mark.size, height: mark.size, transform: 'translate(-50%, -50%)', color: mark.color }} onPointerDown={(event) => {  if (open) beginMarkDrag(event, mark); else { event.stopPropagation(); setEditingId(null); setTextLive(false); setDraftLive(false); if (editingTextRef.current) { setEditingText(null); setLetter(''); setLook(EMPTY_LOOK); } if (selectedMark !== mark.id) setSelectedMark(null); } }}>
                   <div className="relative h-full w-full">
-                    {open && !asGuest ? <SelectionBox label="desenho" onMove={(event) => beginMarkDrag(event, mark)} onResize={(event) => beginMarkResize(event, mark)} onRotate={(event) => beginMarkRotate(event, mark)} onFlip={() => flipMark(mark)} onDuplicate={() => void copyMark(mark)} onDelete={() => void removeMark(mark)} /> : null}
-                    {composing && !asGuest && own && !open ? (
+                    {open ? <SelectionBox label="desenho" onMove={(event) => beginMarkDrag(event, mark)} onResize={(event) => beginMarkResize(event, mark)} onRotate={(event) => beginMarkRotate(event, mark)} onFlip={() => flipMark(mark)} onDuplicate={() => void copyMark(mark)} onDelete={() => void removeMark(mark)} /> : null}
+                    {composing && own && !open ? (
                       <span className="pointer-events-none absolute -right-1 -top-1 z-20 flex gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100" onPointerDown={(event) => event.stopPropagation()}>
                         <button type="button" aria-label="Editar desenho" onClick={() => unlockMark(mark)} className="grid h-7 w-7 place-items-center rounded-full border border-gray-100 bg-white text-gray-700 shadow-[0_8px_24px_rgba(15,23,42,0.06)]"><Pencil className="h-3.5 w-3.5" /></button>
                         <button type="button" aria-label="Excluir desenho" onClick={() => void removeMark(mark)} className="grid h-7 w-7 place-items-center rounded-full border border-gray-100 bg-white text-[#9D174D] shadow-[0_8px_24px_rgba(15,23,42,0.06)]"><Trash2 className="h-3.5 w-3.5" /></button>
@@ -1674,7 +1707,7 @@ export const BirthdayTicket: FC = () => {
               );
             })}
           </div>
-          {composing && !asGuest ? (
+          {composing ? (
             <div className="flex w-full shrink-0 lg:w-[340px]">
               <aside className="flex h-full max-h-[70vh] min-h-0 w-full flex-col overflow-hidden rounded-[22px] bg-white p-4 shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]">
                 <div className="mb-4 flex shrink-0 gap-2.5" role="tablist" aria-label="Ferramentas do cartão">
