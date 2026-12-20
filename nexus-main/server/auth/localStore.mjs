@@ -103,6 +103,17 @@ export function createLocalStore(file, accounts) {
   };
 }
 
+export function setLocalPassword(file, email, nextPassword) {
+  const key = String(email ?? '').trim().toLowerCase();
+  if (!key || !nextPassword) return false;
+  const auth = readAuth(file);
+  const salt = randomBytes(16).toString('hex');
+  auth.passwords = auth.passwords ?? {};
+  auth.passwords[key] = { salt, hash: hashPassword(nextPassword, salt), mustChange: false };
+  writeAuth(file, auth);
+  return true;
+}
+
 export function localUserFromRequest(req, file, accounts) {
   const token = readCookie(req.headers?.cookie, SESSION_COOKIE);
   if (!token) return null;

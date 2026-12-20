@@ -13,7 +13,9 @@ import { resolveRequestUser } from './auth/requestUser.mjs';
 import { hashPassword } from './auth/credentials.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './auth/flow.mjs';
 import { applyAuthResult } from './auth/http.mjs';
-import { createLocalStore } from './auth/localStore.mjs';
+import { createLocalStore, setLocalPassword } from './auth/localStore.mjs';
+import { supabaseAuthStore, supabaseConfigError } from './auth/supabaseStore.mjs';
+import { respondFirstAccess } from './firstAccess.mjs';
 import { isLeader } from './auth/permissions.mjs';
 import { handleBirthdayCard } from './birthdayCard.mjs';
 import { handleCelebrations } from './celebrations/api.mjs';
@@ -668,11 +670,11 @@ export function extraApi(): Connect.NextHandleFunction {
     saveEvents(events);
     try {
       const file = path.join(dir, 'institution.json');
-      const store = JSON.parse(fs.readFileSync(file, 'utf8')) as { people?: Record<string, { ramal?: string; birthDate?: string }> };
+      const store = JSON.parse(fs.readFileSync(file, 'utf8')) as { people?: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }> };
       const person = store.people?.[id];
       if (!person?.birthDate) return;
       delete person.birthDate;
-      if (!person.ramal) delete store.people?.[id];
+      if (!person.ramal && !person.onboarded) delete store.people?.[id];
       fs.writeFileSync(file, JSON.stringify(store));
     } catch {
       /* a instituição ainda não tem essa pessoa */
@@ -1579,7 +1581,7 @@ export function extraApi(): Connect.NextHandleFunction {
     const libraryRoute = url === '/api/library' || url.startsWith('/api/library/');
     const recognitionLikeRoute = url === '/api/recognition/likes';
     const birthdayRoute = url === '/api/birthday-card' || url.startsWith('/api/birthday-card/');
-    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
+    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && url !== '/api/first-access' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !birthdayRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
       return next();
     }
     try {
@@ -1614,6 +1616,19 @@ export function extraApi(): Connect.NextHandleFunction {
           return;
         }
         applyAuthResult(res, await performPasswordChange(createLocalStore(authFile, accounts), body));
+        return;
+      }
+
+      if (url === '/api/first-access') {
+        const user = await accountFrom(req);
+        await respondFirstAccess(req, res, {
+          dir,
+          user,
+          setPassword: async (account, password) => {
+            if (!supabaseConfigError()) return supabaseAuthStore().setPasswordForUser(account.id, password);
+            return setLocalPassword(authFile, account.email ?? '', password);
+          },
+        });
         return;
       }
 

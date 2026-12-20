@@ -1,0 +1,123 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function passwordRules(password) {
+  const value = String(password ?? '');
+  return {
+    up: /[A-ZÀ-Ý]/.test(value),
+    len: value.length >= 8,
+    num: /\d/.test(value),
+  };
+}
+
+export function passwordOk(password) {
+  const value = String(password ?? '');
+  const rules = passwordRules(value);
+  return rules.up && rules.len && rules.num && value.length <= 72;
+}
+
+export function validBirthDate(value, now = new Date()) {
+  const birthDate = String(value ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return '';
+  const year = Number(birthDate.slice(0, 4));
+  const month = Number(birthDate.slice(5, 7));
+  const day = Number(birthDate.slice(8, 10));
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return '';
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (date > today) return '';
+  if (year < today.getFullYear() - 100 || year > today.getFullYear()) return '';
+  return birthDate;
+}
+
+export function personNeedsFirstAccess(person) {
+  if (person?.onboarded) return false;
+  if (person?.birthDate) return false;
+  return true;
+}
+
+function institutionFile(dir) {
+  return path.join(dir, 'institution.json');
+}
+
+function loadInstitution(dir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(institutionFile(dir), 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readFirstAccess(dir, userId) {
+  const store = loadInstitution(dir);
+  const person = store.people?.[userId];
+  return {
+    needed: personNeedsFirstAccess(person),
+    birthDate: person?.birthDate ?? '',
+  };
+}
+
+export function saveFirstAccess(dir, userId, birthDate) {
+  const store = loadInstitution(dir);
+  store.people = store.people && typeof store.people === 'object' ? store.people : {};
+  store.people[userId] = { ...(store.people[userId] ?? {}), birthDate, onboarded: true };
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(institutionFile(dir), JSON.stringify(store, null, 2));
+  return store.people;
+}
+
+function send(res, status, body) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify(body));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > 20_000) {
+        reject(new Error('payload'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+export async function respondFirstAccess(req, res, { dir, user, setPassword }) {
+  if (!user) return send(res, 401, { error: 'unauthorized' });
+  if (req.method === 'GET') return send(res, 200, readFirstAccess(dir, user.id));
+  if (req.method !== 'POST') return send(res, 405, { error: 'method' });
+
+  const current = readFirstAccess(dir, user.id);
+  if (!current.needed) return send(res, 200, { ok: true, needed: false, birthDate: current.birthDate });
+
+  let body = {};
+  try {
+    body = JSON.parse((await readBody(req)) || '{}');
+  } catch {
+    return send(res, 400, { error: 'fields' });
+  }
+
+  const password = String(body.password ?? '');
+  const birthDate = validBirthDate(body.birthDate);
+  if (!passwordOk(password)) return send(res, 400, { error: 'password' });
+  if (!birthDate) return send(res, 400, { error: 'birthDate' });
+
+  try {
+    const saved = await setPassword(user, password);
+    if (!saved) return send(res, 500, { error: 'password' });
+    saveFirstAccess(dir, user.id, birthDate);
+    return send(res, 200, { ok: true, needed: false, birthDate });
+  } catch {
+    return send(res, 503, { error: 'unavailable' });
+  }
+}

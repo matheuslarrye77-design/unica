@@ -56,7 +56,7 @@ type Snapshot = {
   settings: InstitutionSettings;
   hasWallpaper: boolean;
   moods: Record<string, string>;
-  people: Record<string, { ramal?: string; birthDate?: string }>;
+  people: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }>;
 };
 
 const DEFAULTS: InstitutionSettings = {

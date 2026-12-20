@@ -23,10 +23,12 @@ import { TimeOffPage } from './pages/TimeOffPage';
 import { FeedbacksPage } from './pages/FeedbacksPage';
 import { FeedbacksChatPage } from './pages/FeedbacksChatPage';
 import { LoginPage } from './pages/LoginPage';
+import { FirstAccessPage } from './pages/FirstAccessPage';
 import { PostPage } from './pages/PostPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { LOGIN_REQUIRED } from './lib/loginGate';
-import { restoreSession } from './lib/session';
+import { restoreSession, actor } from './lib/session';
+import { useInstitution } from './lib/institution';
 
 const RequireSession: FC<{ children: ReactNode }> = ({ children }) => {
   const [state, setState] = useState<'loading' | 'in' | 'out'>(LOGIN_REQUIRED ? 'loading' : 'in');
@@ -36,6 +38,16 @@ const RequireSession: FC<{ children: ReactNode }> = ({ children }) => {
   }, []);
   if (state === 'loading') return null;
   if (state === 'out') return <Navigate to="/login" replace />;
+  return children;
+};
+
+const FirstAccessGate: FC<{ children: ReactNode }> = ({ children }) => {
+  const institution = useInstitution();
+  const user = actor();
+  if (!LOGIN_REQUIRED) return children;
+  if (!institution.ready) return null;
+  const person = institution.people[user.id];
+  if (!person?.onboarded && !person?.birthDate) return <FirstAccessPage />;
   return children;
 };
 
@@ -127,12 +139,14 @@ const App: FC = () => {
                 <Route path="/*" element={
               <RequireSession>
               <InstitutionProvider>
+              <FirstAccessGate>
               <AppFrame>
                 <ScrollToTop />
                 <AppRoutes />
                 <FloatingHelpButton />
                 <Toaster />
               </AppFrame>
+              </FirstAccessGate>
               </InstitutionProvider>
               </RequireSession>
                 } />

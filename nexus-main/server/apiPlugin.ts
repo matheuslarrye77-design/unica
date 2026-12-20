@@ -84,7 +84,7 @@ type Store = {
   settings: Settings;
   feedback: Feedback[];
   moods: Record<string, string | { emoji?: string; visibility?: string; shared?: string; postId?: string }>;
-  people: Record<string, { ramal?: string; birthDate?: string }>;
+  people: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }>;
 };
 
 const THEMES = ['padrao', 'halloween', 'natal', 'junina', 'anonovo'];
@@ -558,7 +558,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
           if (birthDate) next.birthDate = birthDate;
           else delete next.birthDate;
         }
-        if (!next.ramal && !next.birthDate) delete store.people[targetId];
+        if (!next.ramal && !next.birthDate && !next.onboarded) delete store.people[targetId];
         else store.people[targetId] = next;
         save(store);
         send(res, 200, { people: store.people });

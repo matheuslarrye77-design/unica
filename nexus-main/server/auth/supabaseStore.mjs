@@ -100,5 +100,16 @@ export function supabaseAuthStore(env = process.env) {
       if (saved.error) fail(saved.error);
       return true;
     },
+    async setPasswordForUser(userId, nextPassword) {
+      const id = String(userId ?? '').trim();
+      if (!id || !nextPassword) return false;
+      const salt = randomBytes(16).toString('hex');
+      const saved = await db.from('unica_users').update({
+        password_hash: hashPassword(nextPassword, salt),
+        password_salt: salt,
+      }).eq('id', id).select('id').maybeSingle();
+      if (saved.error) fail(saved.error);
+      return Boolean(saved.data);
+    },
   };
 }

@@ -163,7 +163,7 @@ export const EmployeeDirectoryPage: FC = () => {
     }
     const saved = await response.json().catch(() => ({})) as { colleague?: { id?: string } };
     const personId = editing?.id || saved.colleague?.id || '';
-    if (personId) {
+    if (editing && personId) {
       try {
         await saveBirthDate(personId, form.birthDate);
       } catch {
@@ -417,10 +417,12 @@ export const EmployeeDirectoryPage: FC = () => {
                 <input inputMode="numeric" value={form.ramal} onChange={(event) => { setForm({ ...form, ramal: event.target.value.replace(/\D/g, '').slice(0, 4) }); setFormError((current) => ({ ...current, ramal: false })); }} placeholder="1018" className={cn(field, formError.ramal && 'border-[#e5484d]')} />
               </label>
             </div>
-            <label className="mb-3.5 block">
-              <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Data de nascimento</span>
-              <input type="date" value={form.birthDate} onChange={(event) => setForm({ ...form, birthDate: event.target.value })} className={field} />
-            </label>
+            {editing ? (
+              <label className="mb-3.5 block">
+                <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Data de nascimento</span>
+                <input type="date" value={form.birthDate} onChange={(event) => setForm({ ...form, birthDate: event.target.value })} className={field} />
+              </label>
+            ) : null}
             <div className="mb-3.5">
               <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Função</span>
               <div className="flex flex-wrap items-center gap-1.5">
