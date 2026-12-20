@@ -732,7 +732,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 
   function flowNodes() {
     const nodes: ReactNode[] = [];
-    let pack: Array<Exclude<FlowPiece, { type: 'text' }>> = [];
+    let pack: Array<{ piece: Exclude<FlowPiece, { type: 'text' }>; gap?: Extract<FlowPiece, { type: 'text' }> }> = [];
     const hasMedia = flow.some((piece) => piece.type !== 'text');
     const hasText = flow.some((piece) => piece.type === 'text' && piece.text.trim());
     const flush = () => {
@@ -740,8 +740,40 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       const items = pack;
       pack = [];
       nodes.push(
-        <div key={items.map((item) => item.id).join('-')} className="flex w-full flex-wrap items-end gap-2">
-          {items.map((piece) => flowChip(piece))}
+        <div key={items.map((item) => item.piece.id).join('-')} className="flex w-full flex-wrap items-end gap-2">
+          {items.map((item) => (
+            <span key={item.piece.id} className="inline-flex items-end">
+              {flowChip(item.piece)}
+              {item.gap ? (
+                <textarea
+                  ref={(node) => { flowFields.current[item.gap!.id] = node; }}
+                  value={item.gap.text}
+                  maxLength={MAX}
+                  rows={1}
+                  aria-label="Quebrar linha"
+                  onPaste={pasteMedia}
+                  onChange={(event) => {
+                    const value = event.target.value.slice(0, MAX);
+                    flowCaret.current = { id: item.gap!.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
+                    setFlow((current) => current.map((row) => (row.id === item.gap!.id && row.type === 'text' ? { ...row, text: value } : row)));
+                  }}
+                  onSelect={(event) => { flowCaret.current = { id: item.gap!.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+                  onKeyDown={(event) => {
+                    const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+                    const enter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey;
+                    if (!typing && !enter) return;
+                    event.preventDefault();
+                    const node = event.currentTarget;
+                    const start = node.selectionStart ?? item.gap!.text.length;
+                    const end = node.selectionEnd ?? start;
+                    const inserted = enter ? '\n' : event.key;
+                    typeFlow(item.gap!.id, `${item.gap!.text.slice(0, start)}${inserted}${item.gap!.text.slice(end)}`, start + inserted.length);
+                  }}
+                  className="h-24 w-3 shrink-0 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
+                />
+              ) : null}
+            </span>
+          ))}
         </div>,
       );
     };
@@ -782,7 +814,10 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           return;
         }
         const keep = piece.text.length > 0 || index === flow.length - 1;
-        if (!keep) return;
+        if (!keep) {
+          if (pack.length) pack[pack.length - 1].gap = piece;
+          return;
+        }
         flush();
         const next = flow[index + 1];
         const beforeMedia = Boolean(next && next.type !== 'text');
@@ -817,7 +852,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         return;
       }
       if (piece.type === 'gif' || piece.type === 'sticker') {
-        pack.push(piece);
+        pack.push({ piece });
         return;
       }
       flush();

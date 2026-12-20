@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { Emoji, EmojiText } from '@/components/Emoji';
 import { MOODS } from '@/components/shell/TeamMood';
 import { isImageFile, uploadMedia } from '@/lib/feed';
-import { actor } from '@/lib/session';
+import { actor, useLivePhoto } from '@/lib/session';
 import { AudioTrim } from './AudioTrim';
 import { WaveAudio } from './WaveAudio';
 import { ComposerExtras } from './ComposerExtras';
@@ -950,6 +950,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     setPollDraft(null);
     if (!blocks.some((block) => block.type === 'poll')) insertPiece({ id: `enquete-${Date.now()}`, type: 'poll' });
   }
+  useLivePhoto();
   const user = actor();
   const feeling = MOODS.find((item) => item.id === moodId);
   const moodLabel = moodAudience === 'self' ? 'Somente eu' : moodAudience === 'management' ? 'Somente a gestão' : 'Público';

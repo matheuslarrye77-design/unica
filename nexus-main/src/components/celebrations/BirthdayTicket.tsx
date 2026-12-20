@@ -528,7 +528,12 @@ export const BirthdayTicket: FC = () => {
       const anchor = birthdayAnchor(parts.month, parts.day);
       map.set(id, { id, name, avatar: member?.avatar ?? '', day: anchor.getDate(), month: anchor.getMonth() });
     }
-    return [...map.values()].sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name, 'pt-BR'));
+    const now = new Date();
+    const month = now.getMonth();
+    const day = now.getDate();
+    return [...map.values()]
+      .filter((item) => item.month === month && item.day >= day)
+      .sort((a, b) => a.day - b.day || a.name.localeCompare(b.name, 'pt-BR'));
   }, [saved, institution.people, roster]);
 
   useEffect(() => {
@@ -1572,12 +1577,8 @@ export const BirthdayTicket: FC = () => {
             <p className="text-sm text-gray-500">Celebre as pessoas especiais do nosso time!</p>
           </div>
         </div>
-        {composing ? (
-          <button type="button" aria-pressed={asGuest} onClick={() => setAsGuest((value) => !value)} className="h-11 shrink-0 rounded-[11px] bg-white px-4 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">
-            {asGuest ? 'Voltar a montar' : 'Ver como aniversariante'}
-          </button>
-        ) : null}
       </div>
+      {people.length === 0 ? <p className="mt-5 text-center text-sm text-gray-500">Nenhum aniversariante restante neste mês.</p> : null}
       <div className="mt-5 flex flex-wrap justify-center gap-5">
         {people.map((item) => {
           const active = person?.id === item.id;

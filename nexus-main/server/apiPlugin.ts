@@ -9,6 +9,7 @@ import { localUserFromRequest } from './auth/localStore.mjs';
 import { isLeader } from './auth/permissions.mjs';
 import { moodForViewer } from './postPrivacy.mjs';
 import { currentUser, employees } from '../src/data/mockData.js';
+import { teamRoster } from '../src/data/team.js';
 import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
 
 type Person = { id: string; name: string; role: string; department?: string };
@@ -92,6 +93,9 @@ roster.set(currentUser.id, currentUser);
 roster.set('helena', { id: 'helena', name: 'Helena Duarte', role: 'Gerente', department: 'Gestão' });
 for (const employee of employees) {
   if (!roster.has(employee.id)) roster.set(employee.id, employee);
+}
+for (const member of teamRoster) {
+  if (!roster.has(member.id)) roster.set(member.id, { id: member.id, name: member.name, role: member.role });
 }
 
 const defaultSettings = (): Settings => ({
@@ -482,7 +486,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       const statusMatch = /^\/api\/feedback\/([^/]+)$/.exec(url);
       if (req.method === 'PATCH' && statusMatch) {
         const { user, access } = feedbackActor(req);
-        if (!user || access !== 'gestao') return send(res, 403, { error: 'forbidden' });
+        if (!user || (LOGIN_REQUIRED && access !== 'gestao')) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { status?: string };
         const next = body.status === 'resolvido' ? 'respondido' : body.status;
         if (next !== 'novo' && next !== 'analise' && next !== 'respondido') return send(res, 400, { error: 'status' });
@@ -536,8 +540,8 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       if (req.method === 'PUT' && personMatch) {
         const user = userFrom(req);
         const targetId = decodeURIComponent(personMatch[1]);
-        if (!user || !roster.has(targetId)) return send(res, 401, { error: 'unknown' });
-        if (user.id !== targetId && !isLeader(user)) return send(res, 403, { error: 'forbidden' });
+        if (!user || !targetId) return send(res, 401, { error: 'unknown' });
+        if (LOGIN_REQUIRED && user.id !== targetId && !isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { ramal?: string; birthDate?: string };
         const store = load();
         const next = { ...store.people[targetId] };

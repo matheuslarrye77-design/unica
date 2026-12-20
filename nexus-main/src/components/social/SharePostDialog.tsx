@@ -1,6 +1,7 @@
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
+import { shownAvatar, useLivePhoto } from '@/lib/session';
 import type { SocialPost } from './types';
 
 function initials(name: string) {
@@ -134,6 +135,7 @@ export const SharePostDialog: FC<{
   onClose: () => void;
   onShared: (id: string) => void;
 }> = ({ post, onClose, onShared }) => {
+  useLivePhoto();
   const [more, setMore] = useState(false);
   const [copied, setCopied] = useState(false);
   const urlRef = useRef<HTMLInputElement>(null);
@@ -196,8 +198,8 @@ export const SharePostDialog: FC<{
               <button type="button" aria-label="Fechar" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full text-[19px] leading-none text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
             </div>
             <div className="mb-[26px] flex items-center gap-3.5 rounded-[20px] bg-white p-4 shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4] [@media(max-height:640px)]:mb-4">
-              {post.avatar ? (
-                <img src={post.avatar} alt="" className="h-[42px] w-[42px] shrink-0 rounded-full object-cover" />
+              {shownAvatar(post.authorId, post.author, post.avatar) ? (
+                <img src={shownAvatar(post.authorId, post.author, post.avatar)} alt="" className="h-[42px] w-[42px] shrink-0 rounded-full object-cover" />
               ) : (
                 <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[13px] font-bold text-[#4f33b8]">{initials(post.author)}</span>
               )}

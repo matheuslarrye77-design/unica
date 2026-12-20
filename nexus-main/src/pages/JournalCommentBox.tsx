@@ -386,14 +386,54 @@ export const JournalCommentBox: FC<{
     );
   }
 
+  function stickerGap(piece: Extract<Piece, { type: 'text' }>) {
+    return (
+      <textarea
+        key={piece.id}
+        ref={(node) => { fields.current[piece.id] = node; }}
+        value={piece.text}
+        rows={1}
+        aria-label="Quebrar linha"
+        onChange={(event) => { updateText(piece.id, event.target.value); remember(piece.id, event.target); }}
+        onFocus={(event) => remember(piece.id, event.currentTarget)}
+        onSelect={(event) => remember(piece.id, event.currentTarget)}
+        onKeyDown={(event) => {
+          const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+          const enter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey;
+          if (!typing && !enter) return;
+          event.preventDefault();
+          const node = event.currentTarget;
+          const start = node.selectionStart ?? piece.text.length;
+          const end = node.selectionEnd ?? start;
+          const inserted = enter ? '\n' : event.key;
+          const value = `${piece.text.slice(0, start)}${inserted}${piece.text.slice(end)}`;
+          const offset = start + inserted.length;
+          updateText(piece.id, value);
+          caret.current = { id: piece.id, start: offset, end: offset };
+          focusPiece(piece.id, offset);
+        }}
+        className="h-24 w-3 shrink-0 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
+      />
+    );
+  }
+
   function composerNodes() {
     const nodes: ReactNode[] = [];
-    let pack: Array<Exclude<Piece, { type: 'text' }>> = [];
+    let pack: Array<{ piece: Exclude<Piece, { type: 'text' }>; gap?: Extract<Piece, { type: 'text' }> }> = [];
     const flush = () => {
       if (!pack.length) return;
       const items = pack;
       pack = [];
-      nodes.push(<div key={items.map((item) => item.id).join('-')} className="flex w-full flex-wrap items-end gap-2">{items.map((item) => chip(item))}</div>);
+      nodes.push(
+        <div key={items.map((item) => item.piece.id).join('-')} className="flex w-full flex-wrap items-end gap-2">
+          {items.map((item) => (
+            <span key={item.piece.id} className="inline-flex items-end">
+              {chip(item.piece)}
+              {item.gap ? stickerGap(item.gap) : null}
+            </span>
+          ))}
+        </div>,
+      );
     };
     pieces.forEach((piece, index) => {
       if (piece.type === 'text') {
@@ -431,14 +471,17 @@ export const JournalCommentBox: FC<{
           return;
         }
         const keep = piece.text.length > 0 || index === pieces.length - 1;
-        if (!keep) return;
+        if (!keep) {
+          if (pack.length) pack[pack.length - 1].gap = piece;
+          return;
+        }
         flush();
         const next = pieces[index + 1];
         nodes.push(field(piece, true, Boolean(next && next.type !== 'text')));
         return;
       }
       if (piece.type === 'gif' || piece.type === 'sticker') {
-        pack.push(piece);
+        pack.push({ piece });
         return;
       }
       flush();

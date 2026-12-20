@@ -5,7 +5,7 @@ import { TEAM_FUNCOES, type TeamFuncao, type TeamMember } from '@/data/team';
 import { foldTeam } from '@/lib/teamDirectory';
 import { refreshTeam, useTeamDirectory } from '@/lib/useTeamDirectory';
 import { cn } from '@/lib/utils';
-import { isLeader } from '@/lib/institution';
+import { isLeader, saveBirthDate, useInstitution } from '@/lib/institution';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { ChevronDown, FileText, Filter, KeyRound, LayoutGrid, List, Mail, MessageCircle, Pencil, Phone, Plus, Search, Trash2, User, UserRound } from 'lucide-react';
@@ -43,7 +43,7 @@ function nextRamal(people: TeamMember[]) {
   return String(highest + 1);
 }
 
-const emptyForm = { name: '', email: '', funcao: 'Chat' as TeamFuncao, ramal: '' };
+const emptyForm = { name: '', email: '', funcao: 'Chat' as TeamFuncao, ramal: '', birthDate: '' };
 
 export const EmployeeDirectoryPage: FC = () => {
   const { query, setQuery } = usePageSearch();
@@ -51,6 +51,7 @@ export const EmployeeDirectoryPage: FC = () => {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const roster = useTeamDirectory();
+  const institution = useInstitution();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TeamMember | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -101,7 +102,7 @@ export const EmployeeDirectoryPage: FC = () => {
     setEditing(null);
     setMailTouched(false);
     setFormError({ name: false, email: false, ramal: false });
-    setForm({ ...emptyForm, ramal: nextRamal(roster) });
+    setForm({ ...emptyForm, ramal: nextRamal(roster), birthDate: '' });
     setOpen(true);
   }
 
@@ -114,6 +115,7 @@ export const EmployeeDirectoryPage: FC = () => {
       email: person.email,
       funcao: person.funcao,
       ramal: person.ramal,
+      birthDate: institution.people[person.id]?.birthDate ?? '',
     });
     setOpen(true);
   }
@@ -148,7 +150,7 @@ export const EmployeeDirectoryPage: FC = () => {
       method: editing ? 'PUT' : 'POST',
       credentials: 'include',
       headers: authHeaders(),
-      body: JSON.stringify({ ...form, name, email, ramal, funcao: form.funcao, role: form.funcao }),
+      body: JSON.stringify({ name, email, ramal, funcao: form.funcao, role: form.funcao }),
     });
     if (response.status === 409) {
       const data = await response.json().catch(() => ({})) as { error?: string };
@@ -158,6 +160,19 @@ export const EmployeeDirectoryPage: FC = () => {
     if (!response.ok) {
       toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail e função.');
       return;
+    }
+    const saved = await response.json().catch(() => ({})) as { colleague?: { id?: string } };
+    const personId = editing?.id || saved.colleague?.id || '';
+    if (personId) {
+      try {
+        await saveBirthDate(personId, form.birthDate);
+      } catch {
+        toast.error('Os dados foram salvos, mas a data de nascimento não pôde ser atualizada.');
+        await refreshTeam();
+        closeForm();
+        setForm(emptyForm);
+        return;
+      }
     }
     await refreshTeam();
     closeForm();
@@ -402,6 +417,10 @@ export const EmployeeDirectoryPage: FC = () => {
                 <input inputMode="numeric" value={form.ramal} onChange={(event) => { setForm({ ...form, ramal: event.target.value.replace(/\D/g, '').slice(0, 4) }); setFormError((current) => ({ ...current, ramal: false })); }} placeholder="1018" className={cn(field, formError.ramal && 'border-[#e5484d]')} />
               </label>
             </div>
+            <label className="mb-3.5 block">
+              <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Data de nascimento</span>
+              <input type="date" value={form.birthDate} onChange={(event) => setForm({ ...form, birthDate: event.target.value })} className={field} />
+            </label>
             <div className="mb-3.5">
               <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Função</span>
               <div className="flex flex-wrap items-center gap-1.5">

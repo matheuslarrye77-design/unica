@@ -64,7 +64,7 @@ export const ResourcesPage: FC = () => {
   const [search, setSearch] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
-  const [sort, setSort] = useState<SortMode>('az');
+  const [sort, setSort] = useState<SortMode>('recent');
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [selected, setSelected] = useState<CompanyDocument | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -128,9 +128,9 @@ export const ResourcesPage: FC = () => {
     return list.sort((a, b) => {
       if (sort === 'az') return a.title.localeCompare(b.title, 'pt-BR');
       if (sort === 'za') return b.title.localeCompare(a.title, 'pt-BR');
-      if (sort === 'old') return a.updatedAt.localeCompare(b.updatedAt);
+      if (sort === 'old') return a.publishedAt.localeCompare(b.publishedAt);
       if (sort === 'accessed') return b.downloads - a.downloads;
-      return b.updatedAt.localeCompare(a.updatedAt);
+      return b.publishedAt.localeCompare(a.publishedAt);
     });
   }, [documents, category, system, search, sort]);
 
@@ -189,7 +189,7 @@ export const ResourcesPage: FC = () => {
     setEditorOpen(true);
   }
 
-  const filtering = category !== 'todos' || system !== 'todos' || sort !== 'az';
+  const filtering = category !== 'todos' || system !== 'todos' || sort !== 'recent';
   const listed = savedOnly ? visible.filter(isSaved) : visible;
 
   return (
@@ -218,7 +218,7 @@ export const ResourcesPage: FC = () => {
             </button>
             {filterOpen ? (
               <div data-doc-filter className="absolute top-12 right-0 z-20 max-h-80 w-56 overflow-y-auto rounded-2xl border border-gray-100 bg-white p-1 shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
-                <button type="button" onClick={() => { setCategory('todos'); setSystem('todos'); setSort('az'); setFilterOpen(false); }} className="block w-full rounded-xl px-3 py-2 text-left text-base font-semibold text-gray-600 hover:text-blue-600">Limpar filtros</button>
+                <button type="button" onClick={() => { setCategory('todos'); setSystem('todos'); setSort('recent'); setFilterOpen(false); }} className="block w-full rounded-xl px-3 py-2 text-left text-base font-semibold text-gray-600 hover:text-blue-600">Limpar filtros</button>
                 {ORIGIN_SYSTEMS.map((item) => (
                   <button key={item.id} type="button" onClick={() => { setSystem(item.id); setFilterOpen(false); }} className={cn('block w-full rounded-xl px-3 py-2 text-left text-base font-semibold', system === item.id ? 'bg-blue-600 text-white' : 'text-gray-600 hover:text-blue-600')}>{item.label}</button>
                 ))}
@@ -405,6 +405,9 @@ const DocumentEditor: FC<{
   const [grown, setGrown] = useState<'title' | 'desc' | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const saving = useRef(false);
+  const draftId = useRef(document?.id ?? newDocumentId());
+  const [busy, setBusy] = useState(false);
   const attached = file
     ? { fileName: file.name, size: file.size }
     : !replacing && document
@@ -422,6 +425,9 @@ const DocumentEditor: FC<{
     setOver(false);
     setFeatured(document?.featured ?? false);
     setGrown(null);
+    setBusy(false);
+    saving.current = false;
+    draftId.current = document?.id ?? newDocumentId();
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [open, document]);
 
@@ -447,27 +453,38 @@ const DocumentEditor: FC<{
   }
 
   async function submit(published: boolean) {
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
     try {
       await assertPermission('documents');
     } catch {
       toast.error('Você não tem permissão para enviar documentos.');
+      saving.current = false;
+      setBusy(false);
       return;
     }
     if (system !== 'pincel' && system !== 'prominas') {
       toast.error('Selecione Pincel ou Prominas.');
+      saving.current = false;
+      setBusy(false);
       return;
     }
     if (!title.trim() || !description.trim()) {
       toast.error('Preencha o título e a descrição.');
+      saving.current = false;
+      setBusy(false);
       return;
     }
     if ((!document || replacing) && !file) {
       toast.error('Envie o arquivo do documento.');
+      saving.current = false;
+      setBusy(false);
       return;
     }
     const storedFile = file ? new Blob([await file.arrayBuffer()], { type: file.type || 'application/octet-stream' }) : document!.file;
     const next: CompanyDocument = {
-      id: document?.id ?? newDocumentId(),
+      id: document?.id ?? draftId.current,
       title: title.trim(),
       subtitle: description.trim().split('\n')[0].slice(0, 120),
       description: description.trim(),
@@ -486,10 +503,16 @@ const DocumentEditor: FC<{
       downloads: document?.downloads ?? 0,
       favorites: document?.favorites ?? [],
     };
-    const saved = withPinLimit(next, documents);
-    const stored = await Promise.all(saved.map(saveDocument));
-    toast.success(published ? 'Documento publicado.' : 'Documento salvo como rascunho.');
-    onSaved(stored);
+    try {
+      const saved = withPinLimit(next, documents);
+      const stored = await Promise.all(saved.map(saveDocument));
+      toast.success(published ? 'Documento publicado.' : 'Documento salvo como rascunho.');
+      onSaved(stored);
+    } catch {
+      toast.error('Não foi possível salvar o documento.');
+      saving.current = false;
+      setBusy(false);
+    }
   }
 
   const legend = 'mb-1.5 block text-[13.5px] font-semibold text-[#1f1b2e]';
@@ -558,7 +581,7 @@ const DocumentEditor: FC<{
         </div>
         {cropFile ? <ImageCrop file={cropFile} onCancel={() => setCropFile(null)} onConfirm={(ready) => { setCropFile(null); setFile(ready); setReplacing(false); }} /> : null}
         <div className="flex shrink-0 items-center gap-2.5 border-t border-[#e8e4f4] bg-white px-[26px] pt-3 pb-3.5">
-          <button type="button" onClick={() => void submit(false)} className="h-11 rounded-full px-4 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Rascunho</button>
+          <button type="button" disabled={busy} onClick={() => void submit(false)} className="h-11 rounded-full px-4 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8] disabled:cursor-not-allowed disabled:opacity-50">Rascunho</button>
           <span className="flex-1" />
           <div className="group relative">
             <button type="button" aria-pressed={featured} aria-label={pinLabel} onClick={() => setFeatured((value) => !value)} className={cn('grid h-11 w-11 place-items-center rounded-full', featured ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] hover:text-blue-600')}>
@@ -570,9 +593,9 @@ const DocumentEditor: FC<{
               <span className="absolute top-full right-[18px] border-[7px] border-transparent border-t-[#1f1b2e]" />
             </span>
           </div>
-          <button type="button" onClick={() => void submit(true)} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500">
+          <button type="button" disabled={busy} onClick={() => void submit(true)} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" /></svg>
-            Publicar
+            {busy ? 'Publicando...' : 'Publicar'}
           </button>
         </div>
       </DialogContent>

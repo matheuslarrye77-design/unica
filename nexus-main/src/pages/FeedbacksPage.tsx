@@ -68,6 +68,7 @@ export const FeedbacksPage: FC = () => {
   const demo = useDemoProfile();
   const user = actor();
   const gestao = LOGIN_REQUIRED ? isLeader(user) : demo === 'helena';
+  const canChangeStatus = !LOGIN_REQUIRED || gestao;
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -153,7 +154,7 @@ export const FeedbacksPage: FC = () => {
 
   async function changeStatus(item: FeedbackItem, status: SuggestionStatus) {
     setStatusItem(null);
-    if (!gestao || item.status === status || savingStatus) return;
+    if (!canChangeStatus || item.status === status || savingStatus) return;
     setSavingStatus(item.id);
     try {
       const saved = await updateFeedbackStatus(item.id, status);
@@ -260,7 +261,7 @@ export const FeedbacksPage: FC = () => {
                       <span className="rounded-full bg-[#f6f5fa] px-2.5 py-1 text-[12px] font-semibold text-[#4a4560]">{DESTINATION[item.destination]}</span>
                       <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
                         <div className="relative">
-                          {gestao ? (
+                          {canChangeStatus ? (
                             <button
                               type="button"
                               className={cn('inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]', savingStatus === item.id && 'opacity-60')}

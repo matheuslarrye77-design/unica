@@ -1,5 +1,5 @@
 import { currentUser } from '@/data/mockData';
-import { profilePhoto } from '@/lib/appearance';
+import { profilePhoto, subscribeProfilePhoto } from '@/lib/appearance';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { useSyncExternalStore } from 'react';
 
@@ -82,6 +82,16 @@ export function getSessionUser(): SessionUser | null {
   } catch {
     return null;
   }
+}
+
+export function useLivePhoto() {
+  return useSyncExternalStore(subscribeProfilePhoto, profilePhoto, () => '');
+}
+
+export function shownAvatar(authorId: string | undefined, author: string, stored: string) {
+  const me = actor();
+  if ((authorId && authorId === me.id) || (author && author === me.name)) return me.avatar || stored;
+  return stored;
 }
 
 export function actor(): SessionUser {

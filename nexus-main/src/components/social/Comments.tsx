@@ -7,7 +7,7 @@ import { ComposerExtras } from './ComposerExtras';
 import { EdgeCarets } from './EdgeCarets';
 import { RecordingBar } from './RecordingBar';
 import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, textRowVisible } from './composerBreak';
-import { actor } from '@/lib/session';
+import { actor, shownAvatar, useLivePhoto } from '@/lib/session';
 import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
 
 type Piece =
@@ -95,6 +95,7 @@ export const Comments: FC<{
   onAudioFile?: (file: File) => void;
   onSlot?: (slot: CommentSlot | null) => void;
 }> = ({ inputId, comments, onSubmit, onLike, canDelete, onDelete, onPasteFile, onAudioFile, onFile, onSlot }) => {
+  useLivePhoto();
   const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const place = useRef({ id: 'texto', offset: 0 });
   const blocksRef = useRef<Piece[]>([textPiece('texto')]);
@@ -488,14 +489,33 @@ export const Comments: FC<{
 
   function composerNodes() {
     const nodes: ReactNode[] = [];
-    let pack: Array<Exclude<Piece, { type: 'text' }>> = [];
+    let pack: Array<{ piece: Exclude<Piece, { type: 'text' }>; gap?: Extract<Piece, { type: 'text' }>; gapIndex?: number }> = [];
     const flush = () => {
       if (!pack.length) return;
       const items = pack;
       pack = [];
       nodes.push(
-        <div key={items.map((item) => item.id).join('-')} className="flex w-full flex-wrap items-end gap-2">
-          {items.map((item) => mediaPiece(item))}
+        <div key={items.map((item) => item.piece.id).join('-')} className="flex w-full flex-wrap items-end gap-2">
+          {items.map((item) => (
+            <span key={item.piece.id} className="inline-flex items-end">
+              {mediaPiece(item.piece)}
+              {item.gap ? (
+                <textarea
+                  ref={(node) => { fields.current[item.gap!.id] = node; }}
+                  data-block={item.gap.id}
+                  value={item.gap.text}
+                  rows={1}
+                  aria-label="Quebrar linha"
+                  onChange={(event) => { write(item.gap!.id, event.target.value); mark(event.target); }}
+                  onSelect={(event) => mark(event.currentTarget)}
+                  onKeyUp={(event) => mark(event.currentTarget)}
+                  onPaste={onPaste}
+                  onKeyDown={(event) => onKey(event, item.gapIndex ?? 0)}
+                  className="h-24 w-3 shrink-0 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
+                />
+              ) : null}
+            </span>
+          ))}
         </div>,
       );
     };
@@ -507,14 +527,20 @@ export const Comments: FC<{
           return;
         }
         const keep = piece.text.length > 0 || index === blocks.length - 1;
-        if (!keep) return;
+        if (!keep) {
+          if (pack.length) {
+            pack[pack.length - 1].gap = piece;
+            pack[pack.length - 1].gapIndex = index;
+          }
+          return;
+        }
         flush();
         const next = blocks[index + 1];
         nodes.push(textField(piece, index, false, Boolean(next && next.type !== 'text')));
         return;
       }
       if (piece.type === 'gif' || piece.type === 'sticker') {
-        pack.push(piece);
+        pack.push({ piece });
         return;
       }
       flush();
@@ -621,7 +647,7 @@ function nestComments(comments: SocialComment[], me: string, canDelete?: (id: st
   const map = (comment: SocialComment, replies: ThreadComment[]): ThreadComment => ({
     id: comment.id,
     author: comment.author,
-    avatar: comment.avatar,
+    avatar: shownAvatar(comment.authorId, comment.author, comment.avatar),
     body: comment.body,
     blocks: comment.blocks,
     ...commentClock(comment.time, comment.createdAt),

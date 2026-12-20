@@ -29,6 +29,15 @@ export function setPlatformColor(color: string) {
   applyStoredAppearance();
 }
 
+const photoListeners = new Set<() => void>();
+
+export function subscribeProfilePhoto(listener: () => void) {
+  photoListeners.add(listener);
+  return () => {
+    photoListeners.delete(listener);
+  };
+}
+
 export function profilePhoto() {
   try {
     const value = localStorage.getItem(PHOTO_KEY) ?? '';
@@ -42,4 +51,5 @@ export function setProfilePhoto(value: string) {
   if (value && !value.startsWith('data:image/')) return;
   if (value) localStorage.setItem(PHOTO_KEY, value);
   else localStorage.removeItem(PHOTO_KEY);
+  photoListeners.forEach((listener) => listener());
 }

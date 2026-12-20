@@ -137,7 +137,17 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
               </div>
               <div>
                 <label htmlFor="feedback-mensagem" className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Mensagem</label>
-                <textarea id="feedback-mensagem" value={message} maxLength={MESSAGE_LIMIT} rows={3} onChange={(event) => { setMessage(event.target.value.slice(0, MESSAGE_LIMIT)); const node = event.target; node.style.height = 'auto'; node.style.height = `${node.scrollHeight}px`; }} placeholder="Escreva sua mensagem" className={`min-h-[88px] resize-none overflow-hidden py-[11px] leading-normal ${field}`} />
+                <textarea id="feedback-mensagem" value={message} maxLength={MESSAGE_LIMIT} rows={3} onChange={(event) => { setMessage(event.target.value.slice(0, MESSAGE_LIMIT)); const node = event.target; node.style.height = 'auto'; node.style.height = `${node.scrollHeight}px`; }} onPaste={(event) => {
+                  const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
+                  const fromItems = files.length ? files : [...event.clipboardData.items].flatMap((item) => {
+                    if (!item.type.startsWith('image/')) return [];
+                    const file = item.getAsFile();
+                    return file ? [file] : [];
+                  });
+                  if (!fromItems.length) return;
+                  event.preventDefault();
+                  void addImages(fromItems);
+                }} placeholder="Escreva sua mensagem" className={`min-h-[88px] resize-none overflow-hidden py-[11px] leading-normal ${field}`} />
                 <div className="mt-2 flex flex-wrap gap-2">
                   {images.map((item) => (
                     <span key={item.url} className="relative">
@@ -147,7 +157,6 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
                   ))}
                 </div>
                 <input ref={imageRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files); }} />
-                <button type="button" onClick={() => imageRef.current?.click()} className="mt-2 inline-flex items-center gap-2 text-[13px] font-semibold text-[#6644e0]"><ImagePlus className="h-4 w-4" />Anexar imagem</button>
                 {progress !== null ? (
                   <div className="mt-2">
                     <p className="mb-1 text-xs text-[#8a85a0]">{progress <= 0 ? 'Preparando...' : `Enviando ${Math.round(progress * 100)}%`}</p>
@@ -165,13 +174,20 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-[#e8e4f4] px-[26px] py-3.5">
+        <div className="flex items-center justify-between gap-2 border-t border-[#e8e4f4] px-[26px] py-3.5">
+          {preview ? <span /> : (
+            <button type="button" aria-label="Adicionar imagem" onClick={() => imageRef.current?.click()} className="grid h-[42px] min-w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:text-[#6644e0]">
+              <ImagePlus className="h-[19px] w-[19px]" strokeWidth={2} />
+            </button>
+          )}
+          <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={() => (preview ? setPreview(false) : close(false))}>{preview ? 'Editar' : 'Cancelar'}</Button>
           {preview ? (
             <Button type="button" disabled={sending} onClick={() => void send()}>{sending ? 'Enviando...' : 'Enviar'}</Button>
           ) : (
             <Button type="button" disabled={!ready} onClick={() => setPreview(true)}>Visualizar</Button>
           )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

@@ -5,7 +5,7 @@ import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { CHANNEL_LABEL, STATUS_LABEL, canSeeMission, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
 import { parseAgendaDate, useAgendaEvents } from '@/lib/events';
 import { saveMood, useInstitution } from '@/lib/institution';
-import { actor } from '@/lib/session';
+import { actor, useLivePhoto } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -115,6 +115,7 @@ const SortableFace: FC<{ person: Person; mood?: string; birthday?: boolean; pick
 };
 
 export const MuralTop: FC = () => {
+  useLivePhoto();
   const user = actor();
   const { moods } = useInstitution();
   const agenda = useAgendaEvents();
