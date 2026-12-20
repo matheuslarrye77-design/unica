@@ -424,7 +424,6 @@ export const LoginPage: FC = () => {
                   <button className="login-btn" type="submit" disabled={resetBusy}>{resetBusy ? 'Enviando…' : 'Enviar instruções'}</button>
                 </div>
               )}
-              <button className="login-back" type="button" onClick={() => go('entrar')}>← Voltar para entrar</button>
             </form>
           </section>
         </div>
