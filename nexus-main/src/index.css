@@ -151,19 +151,19 @@ span.unica-emoji {
   --card-foreground: #1F2937;
   --popover: #FFFFFF;
   --popover-foreground: #1F2937;
-  --primary: #2563EB;
+  --primary: #4a00f5;
   --primary-foreground: #FFFFFF;
   --secondary: #FFFFFF;
   --secondary-foreground: #1F2937;
   --muted: #F1F5F9;
   --muted-foreground: #6B7280;
   --accent: #EFF6FF;
-  --accent-foreground: #2563EB;
+  --accent-foreground: #4a00f5;
   --destructive: #C2415B;
   --destructive-foreground: #FFFFFF;
   --border: rgba(15, 23, 42, 0.08);
   --input: rgba(15, 23, 42, 0.1);
-  --ring: #2563EB;
+  --ring: #4a00f5;
   --chart-1: #8878D6;
   --chart-2: #3D9A6A;
   --chart-3: #C48A1A;
@@ -184,7 +184,7 @@ span.unica-emoji {
   --unica-lilac: #8878D6;
   --unica-lavender: #F1EEFC;
   --unica-ice: #F7F8FA;
-  --unica-brand: #2563EB;
+  --unica-brand: #4a00f5;
   --unica-rail: #6B33F6;
   --unica-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
   --ds-font: Manrope, "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -733,7 +733,7 @@ textarea.journal-share {
 
 /* A sombra azul do Tailwind mistura a cor em oklab. Em alguns aparelhos isso vira uma mancha amarela ao lado do botão. */
 [class*="shadow-blue-500/25"] {
-  --tw-shadow-color: rgb(37 99 235 / 0.25);
+  --tw-shadow-color: rgb(74 0 245 / 0.25);
 }
 
 .feed-frame {
@@ -1018,7 +1018,9 @@ svg.lucide {
 .team-acts.is-row { margin-top: 0; }
 .team-acts.is-row .team-act { flex: none; width: 44px; }
 
-html .bg-blue-600 { background-color: var(--unica-brand); }
+html .bg-blue-600,
+html button.bg-blue-500,
+html a.bg-blue-500 { background-color: var(--unica-brand); }
 html .text-blue-600 { color: var(--unica-brand); }
 html .border-blue-600 { border-color: var(--unica-brand); }
 html .hover\:bg-blue-500:hover { background-color: color-mix(in srgb, var(--unica-brand) 88%, white); }

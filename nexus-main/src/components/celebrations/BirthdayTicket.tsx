@@ -1618,7 +1618,7 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
         </div>
       ) : null}
       {person && !sealedOwn ? (
-        <div className="mt-2 flex flex-col gap-4 lg:flex-row lg:items-stretch">
+        <div className={cn('flex flex-col gap-4 lg:flex-row lg:items-stretch', embedded ? 'mt-0' : 'mt-2')}>
           <div ref={boardRef} onPointerDown={(event) => { if (event.target === event.currentTarget) releaseSelection(); }} onClick={(event) => { if (lift && event.target === event.currentTarget) closeLift(); }} className={cn('relative aspect-[967/577] w-full flex-1 overflow-visible rounded-[28px]', lift && 'z-50')} style={{ backgroundColor: cardColor }}>
             <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
               <rect x="3.6%" y="6%" width="92.8%" height="88%" rx="18" fill="none" stroke="rgba(255,248,240,0.9)" strokeWidth="1.75" strokeDasharray="2 7" strokeLinecap="round" />
@@ -1884,9 +1884,9 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
       ) : null}
       {lift && lifted && liftedArt ? createPortal(
         <>
-          <button type="button" aria-label="Fechar bilhete" className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-md" onClick={closeLift} />
+          <button type="button" aria-label="Fechar bilhete" className="fixed inset-0 z-[100230] bg-slate-900/25 backdrop-blur-md" onClick={closeLift} />
           <div
-            className="fixed z-[70]"
+            className="fixed z-[100240]"
             style={{
               left: lift.zoom && !lift.closing ? '50%' : lift.from.left,
               top: lift.zoom && !lift.closing ? '50%' : lift.from.top,

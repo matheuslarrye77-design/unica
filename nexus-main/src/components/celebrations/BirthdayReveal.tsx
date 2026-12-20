@@ -44,7 +44,7 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
 
     const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches;
     const g = bg.getContext('2d');
-    const c = cv.getContext('2d');
+    const c = cv.getContext('2d', { alpha: true, desynchronized: true });
     if (!g || !c) return;
 
     let state: 'hidden' | 'idle' | 'opening' | 'open' | 'closing' = 'hidden';
@@ -52,9 +52,12 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
     const anims: Animation[] = [];
     let parts: { x: number; y: number; vx: number; vy: number; w: number; h: number; r: number; vr: number; f: number; vf: number; s: number; c: string }[] = [];
     let looping = false;
+    let lastFrame = 0;
     let W = 0;
     let H = 0;
+    let pixel = 1;
     let rodando = false;
+    let fundoSujo = true;
     let mx = -999;
     let my = -999;
     const R = 36;
@@ -69,24 +72,27 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
     const peca = (x: number, y: number, vx: number, vy: number) => {
       parts.push({ x, y, vx, vy, w: rnd(6, 11), h: rnd(4, 7), r: rnd(0, 6.3), vr: rnd(-.14, .14), f: rnd(0, 6.3), vf: rnd(.06, .18), s: Math.random() * 3 | 0, c: CORES[Math.random() * CORES.length | 0] });
     };
-    const quadro = () => {
+    const quadro = (now: number) => {
+      const dt = Math.min(2, Math.max(.4, (now - (lastFrame || now)) / 16.67));
+      lastFrame = now;
+      c.setTransform(pixel, 0, 0, pixel, 0, 0);
       c.clearRect(0, 0, W, H);
       for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i];
-        p.vx *= .982;
-        p.vy = p.vy < 3 ? p.vy + .2 : p.vy * .96;
-        p.x += p.vx + Math.sin(p.f) * .4;
-        p.y += p.vy;
-        p.r += p.vr;
-        p.f += p.vf;
+        p.vx *= Math.pow(.982, dt);
+        p.vy = p.vy < 3 ? p.vy + .18 * dt : p.vy * Math.pow(.96, dt);
+        p.x += (p.vx + Math.sin(p.f) * .35) * dt;
+        p.y += p.vy * dt;
+        p.r += p.vr * dt;
+        p.f += p.vf * dt;
         if (p.y > H + 20) {
           parts.splice(i, 1);
           continue;
         }
-        c.save();
-        c.translate(p.x, p.y);
-        c.rotate(p.r);
-        c.scale(1, Math.cos(p.f) || .05);
+        const flip = Math.cos(p.f) || .05;
+        const cos = Math.cos(p.r);
+        const sin = Math.sin(p.r);
+        c.setTransform(pixel * cos, pixel * sin, -pixel * sin * flip, pixel * cos * flip, pixel * p.x, pixel * p.y);
         c.fillStyle = p.c;
         if (p.s === 0) c.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
         else if (p.s === 1) {
@@ -94,10 +100,14 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
           c.arc(0, 0, p.h * .6, 0, 7);
           c.fill();
         } else c.fillRect(-p.w, -1.3, p.w * 2, 2.6);
-        c.restore();
       }
+      c.setTransform(pixel, 0, 0, pixel, 0, 0);
       if (parts.length) requestAnimationFrame(quadro);
-      else looping = false;
+      else {
+        looping = false;
+        lastFrame = 0;
+        if (state !== 'hidden') acordaFundo();
+      }
     };
     const explode = (x: number, y: number, n: number, forca: number, ang: number, abertura: number) => {
       if (reduce) return;
@@ -108,14 +118,16 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
       }
       if (!looping) {
         looping = true;
+        lastFrame = 0;
         requestAnimationFrame(quadro);
       }
     };
     const chuva = (n: number) => {
       if (reduce) return;
-      for (let i = 0; i < n; i++) peca(rnd(0, W), -rnd(10, H * .6), rnd(-.5, .5), rnd(1, 3));
+      for (let i = 0; i < n; i++) peca(rnd(0, W), -rnd(10, H * .6), rnd(-.5, .5), rnd(1.1, 2.6));
       if (!looping) {
         looping = true;
+        lastFrame = 0;
         requestAnimationFrame(quadro);
       }
     };
@@ -138,15 +150,17 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
       return `rgb(${l},${l},${l + 2})`;
     };
     const size = () => {
-      const k = Math.min(devicePixelRatio || 1, 2);
+      const k = Math.min(devicePixelRatio || 1, 1.5);
+      pixel = k;
       W = innerWidth;
       H = innerHeight;
-      for (const canvas of [cv, bg]) {
-        canvas.width = W * k;
-        canvas.height = H * k;
-      }
+      cv.width = W * k;
+      cv.height = H * k;
+      bg.width = W * k;
+      bg.height = H * k;
       c.setTransform(k, 0, 0, k, 0, 0);
       g.setTransform(k, 0, 0, k, 0, 0);
+      fundoSujo = true;
       cells = [];
       const w = R * Math.sqrt(3);
       for (let j = 0; j * R * 1.5 < H + R; j++) {
@@ -159,15 +173,17 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
       }
     };
     const desenhaFundo = () => {
-      if (state === 'hidden') {
+      if (state === 'hidden' || looping) {
         rodando = false;
         return;
       }
+      let vivos = 0;
       g.clearRect(0, 0, W, H);
       cells.forEach((h) => {
         const near = Math.max(0, 1 - Math.hypot(h.x - mx, h.y - my) / 230);
         h.g = Math.max(Math.min(1, near * 1.8), h.g * .95);
         if (h.g < .01) return;
+        vivos += 1;
         const dx = Math.max(-1, Math.min(1, (h.x - mx) / 230));
         const dy = Math.max(-1, Math.min(1, (h.y - my) / 230));
         const top = pts(h.x, h.y, R - 2);
@@ -204,12 +220,24 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
         }
         g.globalAlpha = 1;
       });
-      requestAnimationFrame(desenhaFundo);
+      fundoSujo = vivos > 0;
+      if (fundoSujo) requestAnimationFrame(desenhaFundo);
+      else rodando = false;
+    };
+    const acordaFundo = () => {
+      fundoSujo = true;
+      if (!rodando && !looping && state !== 'hidden') {
+        rodando = true;
+        requestAnimationFrame(desenhaFundo);
+      }
     };
 
     const finalRect = () => {
-      const w = Math.min(780, innerWidth - 24);
-      return { left: (innerWidth - w) / 2, top: 12, width: w, height: innerHeight - 24 };
+      const width = Math.min(920, innerWidth - 48);
+      const height = Math.min(width * 577 / 967, innerHeight - 96);
+      const fitted = Math.min(width, height * 967 / 577);
+      const fittedH = fitted * 577 / 967;
+      return { left: (innerWidth - fitted) / 2, top: (innerHeight - fittedH) / 2, width: fitted, height: fittedH };
     };
     const setRect = (r: { left: number; top: number; width: number; height: number }) => {
       paper.style.left = `${r.left}px`;
@@ -226,7 +254,7 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
       later(() => {
         const r = letter.getBoundingClientRect();
         const f = finalRect();
-        corpo.style.width = `${f.width}px`;
+        corpo.style.width = '100%';
         corpo.scrollTop = 0;
         setRect(r);
         paper.style.borderRadius = '12px';
@@ -236,8 +264,8 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
         setRect(f);
         paper.style.borderRadius = '32px';
         root.classList.add('is-expand');
-        explode(-10, H * .9, 70, 24, -1.1, .35);
-        explode(W + 10, H * .9, 70, 24, -2.04, .35);
+        explode(-10, H * .9, 42, 22, -1.1, .35);
+        explode(W + 10, H * .9, 42, 22, -2.04, .35);
       }, 1200);
       later(() => {
         paper.classList.add('ready');
@@ -292,7 +320,7 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
       ], { duration: dur * .75, delay: dur * .25, easing: 'cubic-bezier(.7,0,.2,1)', fill: 'both' }));
       later(() => {
         reset();
-        explode(bx, by - 20, 34, 11, -1.75, .9);
+        explode(bx, by - 20, 22, 11, -1.75, .9);
         closeCb.current();
       }, dur + 30);
     };
@@ -300,18 +328,26 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
     const onMove = (event: PointerEvent) => {
       mx = event.clientX;
       my = event.clientY;
+      acordaFundo();
     };
     const onLeave = () => {
       mx = my = -999;
+      acordaFundo();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeCard();
+      if (event.key !== 'Escape') return;
+      const bilhete = document.querySelector('[aria-label="Fechar bilhete"]');
+      if (bilhete instanceof HTMLElement) {
+        bilhete.click();
+        return;
+      }
+      closeCard();
     };
     const onResize = () => {
       size();
       if (state === 'open') {
         const f = finalRect();
-        corpo.style.width = `${f.width}px`;
+        corpo.style.width = '100%';
         setRect(f);
       }
     };
@@ -319,11 +355,8 @@ export const BirthdayReveal: FC<Props> = ({ open, nome, personId, hoje = false, 
     size();
     state = 'idle';
     root.classList.add('show');
-    chuva(80);
-    if (!rodando) {
-      rodando = true;
-      requestAnimationFrame(desenhaFundo);
-    }
+    chuva(48);
+    acordaFundo();
     later(() => root.focus({ preventScroll: true }), 1200);
 
     env.addEventListener('click', openCard);

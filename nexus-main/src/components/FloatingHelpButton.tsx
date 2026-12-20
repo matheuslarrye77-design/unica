@@ -1,3 +1,4 @@
+import { BirthdayHint } from '@/components/celebrations/BirthdayHint';
 import { BirthdayReveal } from '@/components/celebrations/BirthdayReveal';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
 import { daysAfterBirthday } from '@/lib/birthdayWindow';
@@ -98,6 +99,7 @@ export const FloatingHelpButton: FC = () => {
   const recadoBtn = useRef<HTMLButtonElement>(null);
   const [reveal, setReveal] = useState(false);
   const [hint, setHint] = useState(true);
+  const [hintTarget, setHintTarget] = useState<HTMLButtonElement | null>(null);
   const [, setFrame] = useState(0);
 
   useEffect(() => {
@@ -202,24 +204,24 @@ export const FloatingHelpButton: FC = () => {
     >
       {showRecado ? (
         <div className="relative mb-2">
-          {hint && !reveal ? (
-            <div className="absolute right-0 bottom-[calc(100%+10px)] w-[220px] rounded-2xl bg-white px-3 py-2 text-left text-[12px] font-medium leading-snug text-[#1a1626] shadow-[0_12px_28px_-12px_rgba(31,27,46,.35)]">
-              clique aqui pra visualizar o que sua equipe te preparou de aniversário
-              <span className="absolute -bottom-1.5 right-5 h-3 w-3 rotate-45 bg-white" />
-            </div>
-          ) : null}
           <button
-            ref={recadoBtn}
+            ref={(node) => {
+              recadoBtn.current = node;
+              setHintTarget(node);
+            }}
             type="button"
             aria-label="Ver recado da turma"
             title="Ver recado da turma"
-            className={`grid h-14 w-14 place-items-center rounded-[18px] border-0 text-[28px] leading-none ${brand ? 'bg-blue-600 shadow-lg shadow-blue-500/25 hover:bg-blue-500' : 'bg-[#6644e0] shadow-[0_12px_24px_-8px_rgba(102,68,224,.55),0_2px_6px_rgba(31,27,46,.14)] hover:bg-[#4f33b8]'}`}
+            className={`grid h-14 w-14 place-items-center rounded-[18px] border-0 text-white ${brand ? 'bg-blue-600 shadow-lg shadow-blue-500/25 hover:bg-blue-500' : 'bg-[#6644e0] shadow-[0_12px_24px_-8px_rgba(102,68,224,.55),0_2px_6px_rgba(31,27,46,.14)] hover:bg-[#4f33b8]'}`}
             onClick={() => {
               setHint(false);
               setReveal(true);
             }}
           >
-            <span aria-hidden="true">🎉</span>
+            <svg viewBox="0 0 24 24" className="pointer-events-none h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 20l4.5-12.5 8 8z" />
+              <path d="M13 5l.6 1.6M19 11l-1.6-.6M16 3v2M21 8h-2" />
+            </svg>
           </button>
         </div>
       ) : null}
@@ -240,6 +242,16 @@ export const FloatingHelpButton: FC = () => {
   return (
     <>
       {typeof document === 'undefined' ? button : createPortal(button, document.body)}
+      {showRecado && hint && !reveal ? (
+        <BirthdayHint
+          target={hintTarget}
+          onOpen={() => {
+            setHint(false);
+            setReveal(true);
+          }}
+          onClose={() => setHint(false)}
+        />
+      ) : null}
       <BirthdayReveal
         open={reveal}
         nome={me.name}
