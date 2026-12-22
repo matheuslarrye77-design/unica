@@ -16,11 +16,12 @@ export const ActivityColumn: FC<{
   status: ActivityStatus;
   activities: Activity[];
   canMoveLeadership?: boolean;
+  canEditLeadership?: boolean;
   onCreate: () => void;
   onEdit: (activity: Activity) => void;
   onDelete: (activity: Activity) => void;
   onMove: (activity: Activity, status: ActivityStatus) => void;
-}> = ({ status, activities, canMoveLeadership = false, onCreate, onEdit, onDelete, onMove }) => {
+}> = ({ status, activities, canMoveLeadership = false, canEditLeadership = false, onCreate, onEdit, onDelete, onMove }) => {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   const [leadershipOpen, setLeadershipOpen] = useState(true);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -82,8 +83,8 @@ export const ActivityColumn: FC<{
               collapsed={folded[activity.id] === true}
               canMove={activity.origin !== 'leadership' || canMoveLeadership}
               onToggle={() => toggle(activity.id)}
-              onEdit={() => onEdit(activity)}
-              onDelete={() => onDelete(activity)}
+              onEdit={activity.origin !== 'leadership' || canEditLeadership ? () => onEdit(activity) : undefined}
+              onDelete={activity.origin !== 'leadership' || canEditLeadership ? () => onDelete(activity) : undefined}
               onMove={(next) => onMove(activity, next)}
             />
           ))}

@@ -46,6 +46,15 @@ const who=person();
 const ME=who.name;
 const MY_ID=who.id;
 const mineOf=item=>item&&(item.authorId?item.authorId===MY_ID:item.a===ME);
+function isGestao(){
+  const demo=localStorage.getItem('unica-demo-profile')||'matheus';
+  if(demo==='helena') return true;
+  try{
+    const saved=JSON.parse(localStorage.getItem('unica-user')||'null');
+    return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(String(saved&&saved.role||''));
+  }catch(_){return false}
+}
+const GESTAO=isGestao();
 function apiHeaders(){
   const headers={'Content-Type':'application/json'};
   const demo=localStorage.getItem('unica-demo-profile')||'matheus';
@@ -885,12 +894,14 @@ function openMsgMenu(btn,m){
   const it=[{k:'save',l:m.saved?'Remover dos salvos':'Salvar mensagem'}];
   if(plainText(m))it.push({k:'copy',l:'Copiar texto'});
   if(m.mine){it.push({k:'edit',l:'Editar'});it.push({k:'del',l:'Excluir',d:1})}
+  else if(GESTAO) it.push({k:'del',l:'Excluir',d:1});
   openMenu(btn,it,{m:m.id});
 }
 function openRmenu(btn,m,path){
   const r=getR(m,path); if(!r) return; const mine=mineOf(r),it=[];
   if(plainText(r))it.push({k:'copy',l:'Copiar texto'});
   if(mine){it.push({k:'edit',l:'Editar'});it.push({k:'del',l:'Excluir',d:1})}
+  else if(GESTAO) it.push({k:'del',l:'Excluir',d:1});
   if(!it.length) return;
   openMenu(btn,it,{m:m.id,path});
 }
@@ -1926,7 +1937,8 @@ function openBb(){
   $('bbov').classList.add('open');$('bbov').setAttribute('aria-hidden','false');$('bbMsg').focus();
 }
 function closeBb(){$('bbov').classList.remove('open');$('bbov').setAttribute('aria-hidden','true')}
-$('btnBb').onclick=openBb;$('bbx').onclick=closeBb;$('bbc').onclick=closeBb;
+if(!GESTAO&&$('btnBb')) $('btnBb').style.display='none';
+$('btnBb').onclick=()=>{if(GESTAO)openBb()};$('bbx').onclick=closeBb;$('bbc').onclick=closeBb;
 $('bbov').onmousedown=e=>{if(e.target===$('bbov'))closeBb()};
 $('bbOn').onchange=()=>{cfg.on=$('bbOn').checked;drawCfg()};
 $('bbDays').onclick=e=>{const b=e.target.closest('[data-d]');if(!b)return;const d=+b.dataset.d,i=cfg.days.indexOf(d);i>=0?cfg.days.splice(i,1):cfg.days.push(d);drawCfg()};

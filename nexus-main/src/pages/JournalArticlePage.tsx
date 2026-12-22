@@ -24,6 +24,7 @@ import {
 } from '@/data/journal';
 import { JournalShareDialog } from '@/components/journal/JournalShareDialog';
 import { currentUser } from '@/data/mockData';
+import { actor } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Bookmark, FileText, Heart, Megaphone, MessageCircle, Pencil, Pin, RotateCcw, Trash2 } from 'lucide-react';
 import { JournalCommentBox } from '@/pages/JournalCommentBox';
@@ -60,7 +61,7 @@ export const JournalArticlePage: FC = () => {
   const [reveal, setReveal] = useState<{ id: string; tick: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const canManage = canManageJournal(currentUser);
+  const canManage = canManageJournal(actor());
 
   if (!article || ((article.status === 'draft' || article.status === 'removed') && !canManage)) {
     return (

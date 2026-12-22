@@ -20,11 +20,21 @@ export function cleanMoodAudience(value) {
 }
 
 export function isManagement(user) {
-  return /admin|líder|lider|coordena|diret|vp\b|chief|head|gerente/i.test(String(user?.role ?? ''));
+  return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(String(user?.role ?? ''));
+}
+
+function foldName(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 export function canSeePost(post, user) {
   if (!post) return false;
+  if (post.kind === 'recognition') {
+    if (isManagement(user) || post.authorId === user?.id) return true;
+    const target = foldName(post.recognizedName);
+    const mine = foldName(user?.name);
+    return Boolean(target && mine && target === mine);
+  }
   if (post.audience !== 'management') return true;
   return post.authorId === user?.id || isManagement(user);
 }

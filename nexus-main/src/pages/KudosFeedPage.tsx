@@ -5,6 +5,7 @@ import { recognitionHeadline } from '@/lib/recognitionText';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { foldTeam } from '@/lib/teamDirectory';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
+import { isLeader } from '@/lib/institution';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { usePageSearch } from '@/lib/pageSearch';
 import { GoalsAssistant, GoalsCenter, GoalsProvider, type GoalsPayload } from '@/components/recognition/GoalsCenter';
@@ -79,6 +80,7 @@ export const KudosFeedPage: FC = () => {
   const [extra, setExtra] = useState<Recognition[]>(readExtra);
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)); }, [extra]);
   const me = actor().id;
+  const gestao = isLeader(actor());
   const [hearts, setHearts] = useState<Record<string, string[]>>(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem(LIKE_KEY) ?? '{}') as Record<string, boolean>;
@@ -209,6 +211,7 @@ export const KudosFeedPage: FC = () => {
   const podiumKey = months.includes(podiumMonth) ? podiumMonth : months.includes(goals?.currentPodiumKey ?? '') ? (goals?.currentPodiumKey ?? '') : months[months.length - 1] || '';
   const needle = query.trim().toLowerCase();
   const items = [...extra, ...RECENT].filter((item) => {
+    if (!gestao && foldTeam(item.to) !== foldTeam(actor().name)) return false;
     if (!needle) return true;
     const blocks = (item.blocks ?? []).map((block) => (block.type === 'text' ? block.text : block.type === 'document' ? block.name : '')).join(' ');
     return `${item.to} ${item.from} ${item.quote} ${item.area} ${item.caption ?? ''} ${item.comment ?? ''} ${blocks}`.toLowerCase().includes(needle);
@@ -249,10 +252,12 @@ export const KudosFeedPage: FC = () => {
                         <Target className="h-4 w-4" />
                       </button>
                     ) : null}
+                    {gestao ? (
                     <button type="button" onClick={() => setComposer(true)} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500">
                       <Star className="h-4 w-4 fill-current" />
                       Postar reconhecimento
                     </button>
+                    ) : null}
                   </div>
                 )}
               />
@@ -291,6 +296,7 @@ export const KudosFeedPage: FC = () => {
                             <button type="button" aria-pressed={(hearts[item.id] ?? []).includes(me)} onClick={() => void toggleHeart(item.id)} className={`inline-flex h-11 items-center gap-1.5 rounded-2xl bg-white px-3 text-sm font-semibold shadow-[0_8px_24px_rgba(15,23,42,0.06)] ${(hearts[item.id] ?? []).includes(me) ? 'text-[#6D32F5]' : 'text-gray-600'}`}>
                               <Heart className="h-4 w-4" fill={(hearts[item.id] ?? []).includes(me) ? 'currentColor' : 'none'} /> {item.likes + (hearts[item.id]?.length ?? 0)}
                             </button>
+                            {gestao ? (
                             <button
                               type="button"
                               aria-label="Postar no mural"
@@ -300,6 +306,7 @@ export const KudosFeedPage: FC = () => {
                             >
                               <Megaphone className="h-4 w-4" />
                             </button>
+                            ) : null}
                           </div>
                         </div>
                         {item.blocks?.some((block) => block.type !== 'text' && block.type !== 'poll') ? item.blocks.map((block, index) => {

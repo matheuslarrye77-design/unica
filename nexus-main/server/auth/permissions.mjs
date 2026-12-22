@@ -1,5 +1,5 @@
 export function isLeader(user) {
-  return /admin|líder|lider|coordena|diret|vp\b|chief|head|gerente/i.test(user?.role ?? '')
+  return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(user?.role ?? '')
     || /comunica/i.test(user?.department ?? '');
 }
 

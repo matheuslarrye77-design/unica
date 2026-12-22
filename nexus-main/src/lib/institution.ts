@@ -87,7 +87,7 @@ function subscribe(listener: () => void) {
 }
 
 export function isLeader(user: { role: string; department?: string }) {
-  return /admin|líder|lider|coordena|diret|vp\b|chief|head|gerente/i.test(user.role)
+  return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(user.role)
     || /comunica/i.test(user.department ?? '');
 }
 
@@ -188,7 +188,7 @@ export function useInstitution() {
   return {
     ...value,
     isLeader: isLeader(user),
-    canRecognize: value.ready ? allows(user, value.settings.recognition) : true,
+    canRecognize: isLeader(user),
     canUploadDocuments: value.ready ? allows(user, value.settings.documents) : isLeader(user),
     muralAvailable: !value.ready || value.settings.muralEnabled || isLeader(user),
   };

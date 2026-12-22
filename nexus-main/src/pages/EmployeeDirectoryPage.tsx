@@ -71,16 +71,8 @@ export const EmployeeDirectoryPage: FC = () => {
   const removingRef = useRef(false);
   const filterRef = useRef<HTMLDivElement>(null);
   const leader = isLeader(actor());
-  const canManageTeam = leader || !LOGIN_REQUIRED;
-  const [canAliases, setCanAliases] = useState(leader);
-
-  useEffect(() => {
-    if (leader) return;
-    void fetch('/api/goals', { credentials: 'include', headers: { ...authHeaders(), ...(LOGIN_REQUIRED ? {} : { 'x-unica-demo': getDemoId() }) } })
-      .then((response) => response.ok ? response.json() as Promise<{ canManage?: boolean }> : null)
-      .then((data) => { if (data?.canManage) setCanAliases(true); })
-      .catch(() => undefined);
-  }, [leader]);
+  const canManageTeam = leader;
+  const canAliases = leader;
 
   useEffect(() => {
     if (!filtersOpen) return;

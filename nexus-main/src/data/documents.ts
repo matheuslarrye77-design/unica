@@ -62,7 +62,7 @@ const STORAGE_VERSION = 'foto-2026-10-15';
 const SEED_IDS = new Set(['doc-pontividade', 'doc-certificados', 'doc-declaracao', 'doc-prominas', 'doc-boletim', 'doc-financeiro', 'doc-rematricula', 'doc-atendimento']);
 
 export function canManageDocuments(user: { role: string; department?: string }) {
-  return /admin|líder|lider|coordena|diret|vp\b|chief|head|gerente/i.test(user.role)
+  return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(user.role)
     || /comunica/i.test(user.department ?? '');
 }
 

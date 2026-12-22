@@ -205,6 +205,10 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     return authorName === user.name;
   }
 
+  function foldName(value: string | undefined) {
+    return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
   function canDelete(post: SocialPost, commentId: string) {
     const comment = post.comments.find((item) => item.id === commentId);
     if (!comment) return false;
@@ -227,8 +231,9 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     return texts.join('\n').toLowerCase().includes(needle);
   }
 
-  const visiblePosts = (mode === 'recognition' ? posts.filter((post) => post.kind === 'recognition') : posts).filter((post) => (!savedOnly || post.saved) && matchesQuery(post));
+  const visiblePosts = (mode === 'recognition' ? posts.filter((post) => post.kind === 'recognition') : posts).filter((post) => (!savedOnly || post.saved) && matchesQuery(post) && (post.kind !== 'recognition' || gestao || sameAuthor(post.authorId, post.author) || foldName(post.recognizedName) === foldName(user.name)));
   function canRemove(post: SocialPost) {
+    if (post.kind === 'recognition') return gestao;
     return sameAuthor(post.authorId, post.author);
   }
   const visibleReposts = (mode === 'recognition'

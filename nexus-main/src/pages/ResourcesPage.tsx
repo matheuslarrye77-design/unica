@@ -20,11 +20,10 @@ import {
   type DocumentCategory,
   type DocumentSystem,
 } from '@/data/documents';
-import { currentUser } from '@/data/mockData';
+import { actor, authHeaders } from '@/lib/session';
 import { assertPermission, useInstitution } from '@/lib/institution';
 import { cn } from '@/lib/utils';
 import { Bookmark, CalendarDays, ChevronRight, Download, FileText, Filter, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { authHeaders } from '@/lib/session';
 import { useEffect, useMemo, useRef, useState, type FC, type FocusEvent } from 'react';
 import { toast } from 'sonner';
 
@@ -71,9 +70,13 @@ export const ResourcesPage: FC = () => {
   const [previewText, setPreviewText] = useState('');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<CompanyDocument | null>(null);
+  const user = actor();
   const { canUploadDocuments: canSend } = useInstitution();
-  const canManage = canManageDocuments(currentUser);
+  const canManage = canManageDocuments(user);
   const canEdit = canSend || canManage;
+  function canTouch(document: CompanyDocument) {
+    return canManage || fold(document.author) === fold(user.name);
+  }
 
   useEffect(() => {
     loadDocuments().then(setDocuments).catch(() => toast.error('Não foi possível abrir a central de documentos.'));
@@ -135,8 +138,8 @@ export const ResourcesPage: FC = () => {
   }, [documents, category, system, search, sort]);
 
   const featured = documents.filter((document) => document.featured && document.published && (category === 'todos' || document.category === category) && (system === 'todos' || document.system === system)).sort((a, b) => pinAge(b).localeCompare(pinAge(a))).slice(0, 3);
-  const drafts = canEdit ? documents.filter((document) => !document.published).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : [];
-  const showingDrafts = canEdit && drafts.length > 0 && !search.trim() && !savedOnly && category === 'todos' && system === 'todos';
+  const drafts = documents.filter((document) => !document.published && canTouch(document)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const showingDrafts = drafts.length > 0 && !search.trim() && !savedOnly && category === 'todos' && system === 'todos';
 
   function upsert(document: CompanyDocument) {
     setDocuments((current) => {
@@ -150,19 +153,19 @@ export const ResourcesPage: FC = () => {
     const previousIds = favoriteIds;
     let next: CompanyDocument;
     try {
-      next = await toggleFavorite(document, currentUser.id);
+      next = await toggleFavorite(document, user.id);
     } catch {
       toast.error('Não foi possível salvar.');
       return;
     }
-    const ids = next.favorites.includes(currentUser.id)
+    const ids = next.favorites.includes(user.id)
       ? [...new Set([...favoriteIds, next.id])]
       : favoriteIds.filter((id) => id !== next.id);
     upsert(next);
     setFavoriteIds(ids);
     const response = await fetch('/api/document-favorites', { method: 'PUT', credentials: 'include', headers: authHeaders(), body: JSON.stringify({ ids }) }).catch(() => null);
     if (!response?.ok) {
-      await toggleFavorite(next, currentUser.id).catch(() => undefined);
+      await toggleFavorite(next, user.id).catch(() => undefined);
       upsert(document);
       setFavoriteIds(previousIds);
       toast.error('Não foi possível salvar.');
@@ -170,7 +173,7 @@ export const ResourcesPage: FC = () => {
   }
 
   function isSaved(document: CompanyDocument) {
-    return favoriteIds.includes(document.id) || document.favorites.includes(currentUser.id);
+    return favoriteIds.includes(document.id) || document.favorites.includes(user.id);
   }
 
   async function download(document: CompanyDocument) {
@@ -298,19 +301,19 @@ export const ResourcesPage: FC = () => {
                         <button type="button" aria-label={saved ? 'Remover dos salvos' : 'Salvar'} aria-pressed={saved} onClick={() => void favorite(document)} className={cn('grid h-11 w-11 place-items-center rounded-2xl bg-white shadow-[0_8px_24px_rgba(15,23,42,0.06)]', saved ? 'text-blue-600' : 'text-gray-400 hover:text-blue-600')}>
                           <Bookmark className="h-4 w-4" fill={saved ? 'currentColor' : 'none'} />
                         </button>
-                        {canEdit ? <button type="button" aria-label="Editar documento" onClick={() => openEditor(document)} className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600"><Pencil className="h-4 w-4" /></button> : null}
+                        {canTouch(document) ? <button type="button" aria-label="Editar documento" onClick={() => openEditor(document)} className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600"><Pencil className="h-4 w-4" /></button> : null}
                         <button type="button" aria-label="Baixar" onClick={() => void download(document)} className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
                           <Download className="h-4 w-4" />
                         </button>
-                        {canEdit ? (
+                        {canTouch(document) || canManage ? (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <button type="button" aria-label="Mais ações" className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600"><MoreHorizontal className="h-4 w-4" /></button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => openEditor(document)}>Editar</DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => { const saved = withPinLimit({ ...document, featured: !document.featured }, documents); void Promise.all(saved.map(saveDocument)).then(() => saved.forEach(upsert)); }}>{document.featured ? 'Desafixar' : 'Fixar'}</DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => { if (window.confirm('Excluir este documento?')) void remove(document); }}>Excluir</DropdownMenuItem>
+                              {canTouch(document) ? <DropdownMenuItem onClick={() => openEditor(document)}>Editar</DropdownMenuItem> : null}
+                              {canManage ? <DropdownMenuItem onClick={() => { const saved = withPinLimit({ ...document, featured: !document.featured }, documents); void Promise.all(saved.map(saveDocument)).then(() => saved.forEach(upsert)); }}>{document.featured ? 'Desafixar' : 'Fixar'}</DropdownMenuItem> : null}
+                              {canTouch(document) ? <DropdownMenuItem onClick={() => { if (window.confirm('Excluir este documento?')) void remove(document); }}>Excluir</DropdownMenuItem> : null}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         ) : null}
@@ -356,7 +359,7 @@ export const ResourcesPage: FC = () => {
                 <div className="ml-auto flex gap-2 p-[3px]">
                   {previewUrl ? <button type="button" className="rounded-[11px] bg-white px-[18px] py-2.5 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]" onClick={() => window.open(previewUrl, '_blank')}>Abrir</button> : null}
                   <button type="button" className="rounded-[11px] bg-white px-[18px] py-2.5 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]" onClick={() => void download(selected)}>Baixar</button>
-                  {canEdit ? <button type="button" aria-label="Editar" className="grid h-[42px] w-[42px] place-items-center rounded-[11px] bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]" onClick={() => { const current = selected; setSelected(null); openEditor(current); }}><Pencil className="h-4 w-4" /></button> : null}
+                  {selected && canTouch(selected) ? <button type="button" aria-label="Editar" className="grid h-[42px] w-[42px] place-items-center rounded-[11px] bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]" onClick={() => { const current = selected; setSelected(null); openEditor(current); }}><Pencil className="h-4 w-4" /></button> : null}
                   <button type="button" aria-pressed={isSaved(selected)} className={cn('inline-flex items-center gap-[7px] rounded-[11px] px-[18px] py-2.5 text-sm font-semibold', isSaved(selected) ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500' : 'bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-blue-600')} onClick={() => void favorite(selected)}>
                     <Bookmark className="h-3.5 w-3.5" fill={isSaved(selected) ? 'currentColor' : 'none'} />
                     {isSaved(selected) ? 'Salvo' : 'Salvar'}
@@ -368,15 +371,14 @@ export const ResourcesPage: FC = () => {
         </DialogContent>
       </Dialog>
 
-      {canEdit ? (
-        <DocumentEditor
-          open={editorOpen}
-          document={editing}
-          onOpenChange={setEditorOpen}
-          documents={documents}
-          onSaved={(saved) => { saved.forEach(upsert); setEditorOpen(false); }}
-        />
-      ) : null}
+      <DocumentEditor
+        open={editorOpen}
+        document={editing}
+        canPin={canManage}
+        onOpenChange={setEditorOpen}
+        documents={documents}
+        onSaved={(saved) => { saved.forEach(upsert); setEditorOpen(false); }}
+      />
     </>
   );
 };
@@ -390,9 +392,10 @@ const DocumentEditor: FC<{
   open: boolean;
   document: CompanyDocument | null;
   documents: CompanyDocument[];
+  canPin: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: (documents: CompanyDocument[]) => void;
-}> = ({ open, document, documents, onOpenChange, onSaved }) => {
+}> = ({ open, document, documents, canPin, onOpenChange, onSaved }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<DocumentCategory>('procedimentos');
@@ -490,12 +493,12 @@ const DocumentEditor: FC<{
       description: description.trim(),
       category,
       system,
-      author: document?.author?.trim() || currentUser.name,
+      author: document?.author?.trim() || actor().name,
       publishedAt: document?.publishedAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       published,
-      featured,
-      pinnedAt: featured ? (document?.featured ? document.pinnedAt || document.publishedAt : new Date().toISOString()) : undefined,
+      featured: canPin ? featured : Boolean(document?.featured),
+      pinnedAt: (canPin ? featured : document?.featured) ? (document?.featured ? document.pinnedAt || document.publishedAt : new Date().toISOString()) : undefined,
       fileName: file?.name ?? document!.fileName,
       fileType: file?.type || document?.fileType || 'application/octet-stream',
       file: storedFile,
@@ -583,7 +586,7 @@ const DocumentEditor: FC<{
         <div className="flex shrink-0 items-center gap-2.5 border-t border-[#e8e4f4] bg-white px-[26px] pt-3 pb-3.5">
           <button type="button" disabled={busy} onClick={() => void submit(false)} className="h-11 rounded-full px-4 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8] disabled:cursor-not-allowed disabled:opacity-50">Rascunho</button>
           <span className="flex-1" />
-          <div className="group relative">
+          {canPin ? <div className="group relative">
             <button type="button" aria-pressed={featured} aria-label={pinLabel} onClick={() => setFeatured((value) => !value)} className={cn('grid h-11 w-11 place-items-center rounded-full', featured ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] hover:text-blue-600')}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z" /></svg>
             </button>
@@ -592,7 +595,7 @@ const DocumentEditor: FC<{
               É possível manter até três documentos fixados. Ao atingir esse limite, o documento fixado há mais tempo será desafixado automaticamente. Para escolher qual será removido, desafixe-o manualmente antes de fixar um novo.
               <span className="absolute top-full right-[18px] border-[7px] border-transparent border-t-[#1f1b2e]" />
             </span>
-          </div>
+          </div> : null}
           <button type="button" disabled={busy} onClick={() => void submit(true)} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" /></svg>
             {busy ? 'Publicando...' : 'Publicar'}

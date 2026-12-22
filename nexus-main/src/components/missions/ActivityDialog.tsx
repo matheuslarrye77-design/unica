@@ -2,6 +2,7 @@ import { type FC, type FocusEvent, type FormEvent, useEffect, useRef, useState }
 import { Calendar } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { ACTIVITY_ASSIGNEES, CHANNEL_LABEL, PRIORITY_LABEL, missionChannels, type Activity, type ActivityDraft, type ActivityPriority, type ActivityStatus, type MissionChannel } from '@/data/activities';
+import { isLeader } from '@/lib/institution';
 import { actor } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -19,9 +20,10 @@ export const ActivityDialog: FC<{
   status: ActivityStatus;
   categories: string[];
   leadership?: boolean;
+  canMission?: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (draft: ActivityDraft) => void;
-}> = ({ open, mode, activity, status, categories, leadership = false, onOpenChange, onSubmit }) => {
+}> = ({ open, mode, activity, status, categories, leadership = false, canMission = isLeader(actor()), onOpenChange, onSubmit }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [assignee, setAssignee] = useState(defaultAssignee);
@@ -44,10 +46,10 @@ export const ActivityDialog: FC<{
     setCategory(activity?.category ?? categories[0] ?? 'Geral');
     setDueDate(activity?.dueDate ?? '');
     setChannels(activity ? (missionChannels(activity).length ? missionChannels(activity) : ['chat']) : ['chat']);
-    setMissionMode(leadership || activity?.origin === 'leadership');
+    setMissionMode(canMission && (leadership || activity?.origin === 'leadership'));
     setError('');
     setGrown(null);
-  }, [open, activity, categories, mode, leadership]);
+  }, [open, activity, categories, mode, leadership, canMission]);
 
   useEffect(() => () => window.clearTimeout(scrollTimer.current), []);
 
@@ -81,19 +83,20 @@ export const ActivityDialog: FC<{
       setError('Informe o título da atividade.');
       return;
     }
-    if (missionMode && channels.length === 0) {
+    const asMission = canMission && missionMode;
+    if (asMission && channels.length === 0) {
       setError('Escolha quem vê a missão.');
       return;
     }
-    const audience = missionMode ? channels : [];
+    const audience = asMission ? channels : [];
     onSubmit({
       title,
       description,
       assignee,
       priority,
-      category: missionMode ? audience.map((item) => CHANNEL_LABEL[item]).join(', ') : (category || 'Pessoal'),
-      source: missionMode ? 'Missão da liderança' : (activity?.source || 'Pessoal'),
-      origin: missionMode ? 'leadership' : 'mine',
+      category: asMission ? audience.map((item) => CHANNEL_LABEL[item]).join(', ') : (category || 'Pessoal'),
+      source: asMission ? 'Missão da liderança' : (activity?.source || 'Pessoal'),
+      origin: asMission ? 'leadership' : 'mine',
       channel: audience[0] ?? null,
       channels: audience.length ? audience : null,
       dueDate: dueDate || null,
@@ -169,7 +172,7 @@ export const ActivityDialog: FC<{
           <div className="flex shrink-0 items-center gap-2.5 border-t border-[#e8e4f4] bg-white px-[26px] pt-3.5 pb-[18px]">
             <button type="button" onClick={() => onOpenChange(false)} className="h-11 rounded-full px-[18px] text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Cancelar</button>
             <span className="flex-1" />
-            <div className="group relative">
+            {canMission ? <div className="group relative">
               <button type="button" aria-pressed={missionMode} aria-label={missionLabel} onClick={toggleMission} className={cn('grid h-11 w-11 place-items-center rounded-full', missionMode ? 'bg-[#6644e0] text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)]' : 'bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] hover:text-[#6644e0]')}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" />
@@ -181,7 +184,7 @@ export const ActivityDialog: FC<{
                 {missionLabel}
                 <span className="absolute top-full right-3.5 border-[6px] border-transparent border-t-[#1f1b2e]" />
               </div>
-            </div>
+            </div> : null}
             <button type="submit" className="h-11 rounded-full bg-[#6644e0] px-6 text-[14.5px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]">{mode === 'create' ? 'Criar atividade' : 'Salvar'}</button>
           </div>
         </form>

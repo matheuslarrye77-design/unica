@@ -5,6 +5,7 @@ import { PageFrame } from '@/components/shell/PageFrame';
 import { useJournalArticles, useJournalSaved } from '@/components/journal/useJournal';
 import { archiveJournalArticle, articleSummary, canManageJournal, deleteJournalArticle, journalPlainText, purgeJournalArticle, readingMinutes, restoreJournalArticle, toggleJournalPin, toggleJournalSave, type JournalArticle, type JournalCategory } from '@/data/journal';
 import { currentUser } from '@/data/mockData';
+import { actor } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { PageHero } from '@/components/social/LilacWash';
 import { Bookmark, Calendar, ChevronDown, ChevronRight, Clock, Filter, Newspaper, Pin, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
@@ -97,7 +98,7 @@ export const CompanyAnnouncementsPage: FC = () => {
   const [trashOpen, setTrashOpen] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
   const [seenTrash, setSeenTrash] = useState(0);
-  const canManage = canManageJournal(currentUser);
+  const canManage = canManageJournal(actor());
 
   const published = useMemo(
     () => articles.filter((article) => article.status === 'published').sort((a, b) => b.date.localeCompare(a.date)),

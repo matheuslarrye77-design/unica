@@ -217,8 +217,8 @@ export const SortableActivityCard: FC<{
   collapsed?: boolean;
   canMove?: boolean;
   onToggle?: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
   onMove: (status: ActivityStatus) => void;
 }> = ({ activity, collapsed, canMove = true, onToggle, onEdit, onDelete, onMove }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: activity.id, disabled: !canMove });

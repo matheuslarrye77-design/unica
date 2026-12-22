@@ -1,7 +1,8 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { foldTeam } from '@/lib/teamDirectory';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
-import { saveBirthDate } from '@/lib/institution';
+import { isLeader, saveBirthDate } from '@/lib/institution';
+import { actor } from '@/lib/session';
 import { createEvent, notifyEvents, updateEvent, type AgendaEvent, type AgendaType } from '@/lib/events';
 import { cn } from '@/lib/utils';
 import { useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
@@ -94,6 +95,7 @@ export const EventDialog: FC<{
   const birthdayRef = useRef<HTMLDivElement>(null);
 
   const roster = useTeamDirectory();
+  const gestao = isLeader(actor());
   const people = useMemo<Person[]>(() => roster.map((member) => ({
     id: member.id,
     name: member.name,
@@ -121,7 +123,7 @@ export const EventDialog: FC<{
     setAllDay(next.type === 'aniversario' || next.type === 'ferias' || next.type === 'folga' || (!event ? false : !next.startTime && !next.endTime));
     setPerDay(false);
     setDayTimes({});
-    setMode(event?.everyone ? 'all' : event && event.participantIds.length ? 'pick' : 'me');
+    setMode(!gestao ? 'me' : event?.everyone ? 'all' : event && event.participantIds.length ? 'pick' : 'me');
     setSectors([]);
     setPicked(event?.everyone ? [] : event?.participantIds ?? []);
     setQuery('');
@@ -131,7 +133,7 @@ export const EventDialog: FC<{
     setBirthdayOpen(false);
     setTitleError(false);
     setPersonError(false);
-  }, [open, event, initialType]);
+  }, [open, event, initialType, gestao]);
 
   useEffect(() => {
     if (!open) return;
@@ -217,8 +219,8 @@ export const EventDialog: FC<{
         return;
       }
     }
-    const everyone = mode === 'all';
-    const participantIds = everyone || onlyOrganizer ? [] : invited.map((person) => person.id);
+    const everyone = gestao && mode === 'all';
+    const participantIds = !gestao || everyone || onlyOrganizer ? [] : invited.map((person) => person.id);
     const base = {
       ...form,
       title: birthday ? `Aniversário de ${form.personName}` : form.title.trim(),
@@ -378,6 +380,8 @@ export const EventDialog: FC<{
                 </div>
                 <div className="mb-0">
                   <span className={label}>Participantes</span>
+                  {gestao ? (
+                  <>
                   <div className={cn('flex items-center gap-2', mode === 'all' && 'justify-end')}>
                     {mode === 'all' ? null : (
                       <div ref={searchRef} className="relative min-w-0 flex-1">
@@ -437,6 +441,8 @@ export const EventDialog: FC<{
                       ))}
                     </div>
                   )}
+                  </>
+                  ) : <p className="text-[13px] text-[#8a85a0]"><b className="font-bold text-[#4f33b8]">Só você</b></p>}
                 </div>
               </>
             )}

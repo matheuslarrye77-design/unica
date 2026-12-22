@@ -17,6 +17,7 @@ export type AgendaEvent = {
   personId: string;
   personName: string;
   avatar: string;
+  ownerId?: string;
 };
 
 export type AgendaDraft = Partial<AgendaEvent> & { title: string; type: AgendaType; date: string };

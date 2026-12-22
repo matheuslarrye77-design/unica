@@ -171,18 +171,21 @@ type AgendaEvent = {
   personId: string;
   personName: string;
   avatar: string;
+  ownerId?: string;
 };
 
-function canRecognize(user: { id: string; role: string; department?: string }, dir: string) {
-  try {
-    const store = JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8')) as { settings?: { recognition?: { mode?: string; userIds?: string[] } } };
-    const policy = store.settings?.recognition ?? { mode: 'everyone', userIds: [] };
-    if (policy.mode === 'everyone') return true;
-    if (policy.mode === 'selected') return (policy.userIds ?? []).includes(user.id);
-    return isLeader(user);
-  } catch {
-    return true;
-  }
+function canRecognize(user: { id: string; role: string; department?: string }) {
+  return isLeader(user);
+}
+
+function foldPerson(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function samePerson(left: string | undefined, right: string | undefined) {
+  const a = foldPerson(String(left ?? ''));
+  const b = foldPerson(String(right ?? ''));
+  return Boolean(a && b && a === b);
 }
 
 const accounts: Account[] = loginAccounts(builtinAccounts());
@@ -610,7 +613,20 @@ export function extraApi(): Connect.NextHandleFunction {
       personId: String(body.personId ?? current?.personId ?? ''),
       personName,
       avatar: String(body.avatar ?? current?.avatar ?? ''),
+      ownerId: String(body.ownerId ?? current?.ownerId ?? ''),
     };
+  }
+
+  function canSeeEvent(event: AgendaEvent, user: Account) {
+    if (isLeader(user)) return true;
+    if (event.type === 'aniversario' || event.everyone) return true;
+    if (event.ownerId && event.ownerId === user.id) return true;
+    if ((event.participantIds ?? []).includes(user.id)) return true;
+    return !event.ownerId;
+  }
+
+  function personalEvent(event: AgendaEvent, user: Account): AgendaEvent {
+    return { ...event, everyone: false, participantIds: [], ownerId: user.id, type: event.type === 'aniversario' ? 'reuniao' : event.type, personId: '', personName: '', avatar: '' };
   }
 
   function readRoster(): { colleagues: Colleague[]; patches: Record<string, Partial<Colleague>>; hidden: string[] } | null {
@@ -1189,7 +1205,7 @@ export function extraApi(): Connect.NextHandleFunction {
     return out;
   }
 
-  function mergeReplyList(incoming: ChatReply[], stored: ChatReply[], user: Account, removed: Set<string>): ChatReply[] {
+  function mergeReplyList(incoming: ChatReply[], stored: ChatReply[], user: Account, removed: Set<string>, leader = false): ChatReply[] {
     const previous = new Map(stored.map((item) => [item.id, item]));
     const seen = new Set<string>();
     const merged: ChatReply[] = incoming.map((item): ChatReply => {
@@ -1197,16 +1213,16 @@ export function extraApi(): Connect.NextHandleFunction {
       const old = previous.get(item.id);
       const rx = mergeReactions(item.rx, old?.rx, user.name);
       if (!old) return { ...item, authorId: user.id, a: user.name, rx };
-      if (old.authorId !== user.id) return { ...old, rx, kids: mergeReplyList(item.kids, old.kids, user, removed) };
+      if (old.authorId !== user.id) return { ...old, rx, kids: mergeReplyList(item.kids, old.kids, user, removed, leader) };
       const poll = mergePoll(item.poll, old.poll, user.name, true);
       return attachPoll(
-        { ...item, authorId: old.authorId, a: old.a, rx, kids: mergeReplyList(item.kids, old.kids, user, removed) },
+        { ...item, authorId: old.authorId, a: old.a, rx, kids: mergeReplyList(item.kids, old.kids, user, removed, leader) },
         { poll, pollMultiple: item.pollMultiple, pollShowVoters: item.pollShowVoters, pollClosesAt: item.pollClosesAt },
       );
     });
     for (const item of stored) {
       if (seen.has(item.id)) continue;
-      if (removed.has(item.id) && item.authorId === user.id) continue;
+      if (removed.has(item.id) && (item.authorId === user.id || leader)) continue;
       merged.push(item);
     }
     return merged.slice(0, 80);
@@ -1779,7 +1795,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const moodAudience = mood ? cleanMoodAudience(body.moodAudience) : undefined;
         const shareMood = Boolean(mood) && body.shareMood !== false;
         const recognition = body.kind === 'recognition';
-        if (recognition && !canRecognize(user, dir)) return send(res, 403, { error: 'forbidden' });
+        if (recognition && !canRecognize(user)) return send(res, 403, { error: 'forbidden' });
         const recognizedName = String(body.recognizedName ?? '').trim();
         if (recognition && !recognizedName) return send(res, 400, { error: 'person' });
         const recognizedBy = String(body.recognizedBy ?? '').trim();
@@ -2168,7 +2184,7 @@ export function extraApi(): Connect.NextHandleFunction {
           if (index < 0) return { skip: true, missing: true, store: feed };
           const post = feed.posts[index];
           if (!canSeePost(post, user)) return { skip: true, missing: true, store: feed };
-          const allowed = wroteIt(post.authorId, post.author, user.id, user.name);
+          const allowed = post.kind === 'recognition' ? isLeader(user) : wroteIt(post.authorId, post.author, user.id, user.name);
           if (!allowed) return { skip: true, forbidden: true, store: feed };
           const removedReposts = feed.reposts.filter((item) => item.originalId === post.id).map((item) => item.id);
           feed.deletedIds = [...new Set([...(feed.deletedIds ?? []), post.id])];
@@ -2490,10 +2506,13 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!item) return send(res, 400, { error: 'document' });
         const documents = await loadLibrary();
         const index = documents.findIndex((entry) => entry.id === item.id);
-        if (index >= 0) documents[index] = item;
-        else documents.unshift(item);
+        const previous = index >= 0 ? documents[index] : null;
+        if (previous && !isLeader(user) && !samePerson(previous.author, user.name)) return send(res, 403, { error: 'forbidden' });
+        const next = isLeader(user) ? item : { ...item, featured: previous?.featured === true, pinnedAt: previous?.pinnedAt, author: previous?.author || user.name };
+        if (index >= 0) documents[index] = next;
+        else documents.unshift(next);
         await saveLibrary(documents.slice(0, 200));
-        send(res, 200, { document: item });
+        send(res, 200, { document: next });
         return;
       }
 
@@ -2501,8 +2520,11 @@ export function extraApi(): Connect.NextHandleFunction {
       if (libraryItem && req.method === 'DELETE') {
         if (!user) return send(res, 401, { error: 'auth' });
         const id = decodeURIComponent(libraryItem[1]);
-        const documents = (await loadLibrary()).filter((entry) => entry.id !== id);
-        await saveLibrary(documents);
+        const current = await loadLibrary();
+        const target = current.find((entry) => entry.id === id);
+        if (!target) return send(res, 404, { error: 'missing' });
+        if (!isLeader(user) && !samePerson(target.author, user.name)) return send(res, 403, { error: 'forbidden' });
+        await saveLibrary(current.filter((entry) => entry.id !== id));
         send(res, 200, { ok: true });
         return;
       }
@@ -2536,6 +2558,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const incomingById = new Map(incoming.map((item) => [item.id, item]));
         const seen = new Set<number>();
         const merged: typeof current.messages = [];
+        const leader = isLeader(user);
         const placed = (item: (typeof incoming)[number], old: (typeof current.messages)[number] | undefined) => {
           if (!old) return { ...item, authorId: user.id, a: user.name, rx: mergeReactions(item.rx, undefined, user.name) };
           const owner = old.authorId === user.id;
@@ -2544,12 +2567,12 @@ export function extraApi(): Connect.NextHandleFunction {
           const flags = owner ? item : old;
           const rx = mergeReactions(item.rx, old.rx, user.name);
           const next = owner
-            ? { ...item, authorId: old.authorId, a: old.a, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) }
-            : { ...old, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed) };
+            ? { ...item, authorId: old.authorId, a: old.a, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed, leader) }
+            : { ...old, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed, leader) };
           return attachPoll(next, { poll, pollMultiple: flags.pollMultiple, pollShowVoters: flags.pollShowVoters, pollClosesAt: flags.pollClosesAt });
         };
         for (const old of current.messages) {
-          if (removed.has(String(old.id)) && old.authorId === user.id) continue;
+          if (removed.has(String(old.id)) && (old.authorId === user.id || leader)) continue;
           seen.add(old.id);
           const item = incomingById.get(old.id);
           merged.push(item ? placed(item, old) : old);
@@ -2561,7 +2584,7 @@ export function extraApi(): Connect.NextHandleFunction {
         }
         const next = {
           messages: merged.slice(0, 200),
-          announcement: cleanAnnouncement(body.announcement, cleanAnnouncement(current.announcement, emptyAnnouncement())),
+          announcement: leader ? cleanAnnouncement(body.announcement, cleanAnnouncement(current.announcement, emptyAnnouncement())) : cleanAnnouncement(current.announcement, emptyAnnouncement()),
           seeded: true,
           examples: current.examples,
         };
@@ -2617,15 +2640,16 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/events') {
-        send(res, 200, { events: loadEvents() });
+        send(res, 200, { events: loadEvents().filter((item) => canSeeEvent(item, user)) });
         return;
       }
 
       if (req.method === 'POST' && url === '/api/events') {
-        if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<AgendaEvent>;
-        const event = readEvent(body);
-        if (!event) return send(res, 400, { error: 'fields' });
+        const parsed = readEvent(body);
+        if (!parsed) return send(res, 400, { error: 'fields' });
+        if (!isLeader(user) && parsed.type === 'aniversario') return send(res, 403, { error: 'forbidden' });
+        const event = isLeader(user) ? { ...parsed, ownerId: parsed.ownerId || user.id } : personalEvent(parsed, user);
         const events = loadEvents();
         if (event.type === 'aniversario' && event.personId) {
           const existing = events.find((item) => item.type === 'aniversario' && item.personId === event.personId);
@@ -2644,10 +2668,11 @@ export function extraApi(): Connect.NextHandleFunction {
 
       const eventMatch = /^\/api\/events\/([^/]+)$/.exec(url);
       if (eventMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
-        if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const events = loadEvents();
         const current = events.find((item) => item.id === eventMatch[1]);
         if (!current) return send(res, 404, { error: 'missing' });
+        const owns = Boolean(current.ownerId) && current.ownerId === user.id;
+        if (!isLeader(user) && !owns) return send(res, 403, { error: 'forbidden' });
         if (req.method === 'DELETE') {
           saveEvents(events.filter((item) => item.id !== current.id));
           if (current.type === 'aniversario') dropBirthday(current.personId, current.personName);
@@ -2655,8 +2680,10 @@ export function extraApi(): Connect.NextHandleFunction {
           return;
         }
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<AgendaEvent>;
-        const event = readEvent(body, current);
-        if (!event) return send(res, 400, { error: 'fields' });
+        const parsed = readEvent(body, current);
+        if (!parsed) return send(res, 400, { error: 'fields' });
+        if (!isLeader(user) && parsed.type === 'aniversario') return send(res, 403, { error: 'forbidden' });
+        const event = isLeader(user) ? { ...parsed, ownerId: current.ownerId || user.id } : personalEvent({ ...parsed, ownerId: current.ownerId || user.id }, user);
         if (event.type === 'aniversario' && event.personId && events.some((item) => item.id !== current.id && item.type === 'aniversario' && item.personId === event.personId)) {
           return send(res, 409, { error: 'birthday' });
         }

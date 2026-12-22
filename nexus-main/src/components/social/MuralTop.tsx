@@ -2,7 +2,7 @@ import { NotificationDropdown } from '@/components/NotificationDropdown';
 import { MOODS } from '@/components/shell/TeamMood';
 import { calendarEvents } from '@/data/mockData';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
-import { CHANNEL_LABEL, STATUS_LABEL, canSeeMission, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
+import { CHANNEL_LABEL, STATUS_LABEL, canSeeActivity, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
 import { parseAgendaDate, useAgendaEvents } from '@/lib/events';
 import { saveMood, useInstitution } from '@/lib/institution';
 import { actor, useLivePhoto } from '@/lib/session';
@@ -189,7 +189,7 @@ export const MuralTop: FC = () => {
     return ranked;
   }, [directory, order, user.id, user.name]);
 
-  const missionItems = loadActivityStore().activities.filter((activity) => activity.status !== 'done' && canSeeMission(activity));
+  const missionItems = loadActivityStore().activities.filter((activity) => activity.status !== 'done' && canSeeActivity(activity));
   const missions = missionItems.length;
   const monthLabel = days[3].toLocaleDateString('pt-BR', { month: 'long' });
   const mine = moods[user.id];

@@ -19,6 +19,17 @@ test('publicação da gestão não aparece para quem não é da gestão', () => 
   assert.equal(canSeePost(post, newsroom), false);
   assert.equal(canSeePost(post, author), true);
   assert.equal(canSeePost(post, leader), true);
+  assert.equal(canSeePost(post, { id: 'super', role: 'Supervisor', department: 'Gestão' }), true);
+});
+
+test('reconhecimento aparece para a gestão e para quem recebeu', () => {
+  const post = { id: 'rec', kind: 'recognition', authorId: 'helena', recognizedName: 'Camila Souza', body: 'parabéns' };
+  const winner = { id: 'camila', name: 'Camila Souza', role: 'Colaborador', department: 'Chat' };
+  const other = { id: 'ana', name: 'Ana Santos', role: 'Colaborador', department: 'Chat' };
+  assert.equal(canSeePost(post, other), false);
+  assert.equal(canSeePost(post, winner), true);
+  assert.equal(canSeePost(post, leader), true);
+  assert.equal(canSeePost(post, { id: 'helena', name: 'Helena Duarte', role: 'Gerente' }), true);
 });
 
 test('sentimento privado não volta para colegas nem para a gestão quando é só do autor', () => {

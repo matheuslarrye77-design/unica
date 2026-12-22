@@ -68,7 +68,7 @@ export const FeedbacksPage: FC = () => {
   const demo = useDemoProfile();
   const user = actor();
   const gestao = LOGIN_REQUIRED ? isLeader(user) : demo === 'helena';
-  const canChangeStatus = !LOGIN_REQUIRED || gestao;
+  const canChangeStatus = gestao;
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);

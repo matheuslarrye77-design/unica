@@ -29,6 +29,7 @@ import {
   ACTIVITY_STATUSES,
   activitiesInStatus,
   createActivity,
+  canSeeActivity,
   canSeeMission,
   isOverdue,
   loadActivityStore,
@@ -41,6 +42,8 @@ import {
   type ActivityDraft,
   type ActivityStatus,
 } from '@/data/activities';
+import { isLeader } from '@/lib/institution';
+import { actor } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { ActivityCardView } from './ActivityCard';
 import { ActivityColumn } from './ActivityColumn';
@@ -72,7 +75,8 @@ export const ActivityBoard: FC = () => {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const allowed = activities.filter(canSeeMission);
+  const gestao = isLeader(actor());
+  const allowed = activities.filter(canSeeActivity);
   const leadershipCount = allowed.filter((activity) => activity.origin === 'leadership').length;
 
   const visible = useMemo(() => {
@@ -102,7 +106,8 @@ export const ActivityBoard: FC = () => {
 
   function canMove(activity: Activity | undefined) {
     if (!activity) return false;
-    return activity.origin !== 'leadership' || canSeeMission(activity);
+    if (activity.origin === 'leadership') return gestao && canSeeMission(activity);
+    return canSeeActivity(activity);
   }
 
   function onDragEnd(event: DragEndEvent) {
@@ -127,7 +132,7 @@ export const ActivityBoard: FC = () => {
     const next: ActivityDraft = {
       ...draft,
       source: draft.source?.trim() || editing?.source || 'Pessoal',
-      origin: draft.origin ?? editing?.origin ?? 'mine',
+      origin: gestao ? (draft.origin ?? editing?.origin ?? 'mine') : 'mine',
       completedOn: (editing?.status ?? createStatus) === 'done' ? editing?.completedOn ?? today : null,
     };
     setCategories((current) => current.includes(next.category) ? current : [...current, next.category]);
@@ -186,10 +191,11 @@ export const ActivityBoard: FC = () => {
               key={status}
               status={status}
               activities={columns(status)}
-              canMoveLeadership
+              canMoveLeadership={gestao}
+              canEditLeadership={gestao}
               onCreate={() => openCreate(status)}
-              onEdit={(activity) => { setEditing(activity); setDialogOpen(true); }}
-              onDelete={setPendingDelete}
+              onEdit={(activity) => { if (activity.origin === 'leadership' && !gestao) return; setEditing(activity); setDialogOpen(true); }}
+              onDelete={(activity) => { if (activity.origin === 'leadership' && !gestao) return; setPendingDelete(activity); }}
               onMove={(activity, next) => {
                 if (!canMove(activity)) return;
                 setActivities((current) => moveActivity(current, activity.id, next));
@@ -206,7 +212,8 @@ export const ActivityBoard: FC = () => {
         activity={editing}
         status={createStatus}
         categories={categories}
-        leadership={editing ? editing.origin === 'leadership' : tab === 'leadership'}
+        leadership={gestao && (editing ? editing.origin === 'leadership' : tab === 'leadership')}
+        canMission={gestao}
         onOpenChange={setDialogOpen}
         onSubmit={submit}
       />

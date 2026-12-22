@@ -87,7 +87,13 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
   const theme = institution.settings.calendar.theme;
   const savedEvents = useAgendaEvents();
   const roster = useTeamDirectory();
-  const leader = isLeader(actor());
+  const me = actor();
+  const leader = isLeader(me);
+  function canEditSaved(id: string) {
+    const item = savedEvents.find((event) => event.id === id);
+    if (!item) return false;
+    return leader || item.ownerId === me.id;
+  }
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<AgendaEvent | null>(null);
   const [createType, setCreateType] = useState<'reuniao' | 'aniversario'>('reuniao');
@@ -539,7 +545,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
                       ) : <span className="block truncate text-xs text-[#8a97ad]">{event.type === 'birthday' ? 'Aniversário' : [event.time, event.place].filter(Boolean).join(' · ')}</span>}
                     </span>
                   </button>
-                  {open && savedEvents.some((item) => item.id === event.id) ? (
+                  {open && canEditSaved(event.id) ? (
                     <span className="mt-2 flex gap-2 pl-4">
                       <button type="button" className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#4f33b8] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff]" onClick={() => { setEditingEvent(savedEvents.find((item) => item.id === event.id) ?? null); setPinnedDay(null); setHoverDay(null); setEditorOpen(true); }}>Editar</button>
                       <button type="button" className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#e5484d] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff]" onClick={() => { if (!window.confirm('Excluir este evento?')) return; void deleteEvent(event.id).then(() => { notifyEvents(); setPinnedDay(null); setHoverDay(null); }).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button>
@@ -620,7 +626,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
           <div className={cn('flex items-center justify-between gap-2', compact ? 'mb-2' : 'mb-4')}>
             <h2 className={cn('font-semibold', compact ? 'text-sm' : 'text-xl')}>{monthLabel}</h2>
             <div className="flex items-center gap-2">
-              {compact || !leader ? null : (
+              {compact ? null : (
                 <button type="button" onClick={() => { setEditingEvent(null); setEditorOpen(true); }} className="inline-flex h-9 items-center gap-1 rounded-[11px] bg-[#6644e0] px-3 text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8]">
                   <Plus className="h-4 w-4" />
                   Novo evento
@@ -758,7 +764,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
             {active.event.participants?.length ? <div><dt className="inline">Participantes: </dt><dd className="inline text-foreground">{active.event.participants.join(', ')}</dd></div> : null}
           </dl>
           {active.event.description ? <p className="mt-3 leading-5">{active.event.description}</p> : null}
-          {leader && savedEvents.some((event) => event.id === active.event.id) ? (
+          {canEditSaved(active.event.id) ? (
             <div className="mt-3 flex gap-2">
               <Button size="sm" variant="outline" onClick={() => { setEditingEvent(savedEvents.find((event) => event.id === active.event.id) ?? null); setActive(null); setEditorOpen(true); }}>Editar</Button>
               <Button size="sm" variant="outline" onClick={() => { if (!window.confirm('Excluir este evento?')) return; void deleteEvent(active.event.id).then(() => { notifyEvents(); setActive(null); }); }}>Excluir</Button>

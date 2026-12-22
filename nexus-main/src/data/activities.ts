@@ -28,6 +28,8 @@ export type Activity = {
   channel?: MissionChannel | null;
   channels?: MissionChannel[] | null;
   assignee: string;
+  ownerId?: string;
+  ownerName?: string;
   dueDate: string | null;
   completedOn: string | null;
   position: number;
@@ -246,6 +248,17 @@ export function missionChannel(activity: Pick<Activity, 'origin' | 'source' | 'c
   return missionChannels(activity)[0] ?? null;
 }
 
+function foldActivity(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+export function canSeeActivity(activity: Activity) {
+  if (activity.origin === 'leadership') return canSeeMission(activity);
+  const user = actor();
+  if (activity.ownerId) return activity.ownerId === user.id;
+  return foldActivity(activity.ownerName || activity.assignee) === foldActivity(user.name);
+}
+
 export function canSeeMission(activity: Activity) {
   if (activity.origin !== 'leadership') return true;
   const channels = missionChannels(activity);
@@ -409,6 +422,8 @@ export function createActivity(activities: Activity[], draft: ActivityDraft): Ac
     source: draft.source?.trim() || 'Pessoal',
     origin: draft.origin ?? 'mine',
     assignee: draft.assignee,
+    ownerId: actor().id,
+    ownerName: actor().name,
     dueDate: draft.dueDate,
     completedOn: draft.completedOn ?? null,
     channel: draft.channel ?? draft.channels?.[0] ?? null,
