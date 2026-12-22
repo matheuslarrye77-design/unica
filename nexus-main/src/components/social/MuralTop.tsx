@@ -2,8 +2,8 @@ import { NotificationDropdown } from '@/components/NotificationDropdown';
 import { MOODS } from '@/components/shell/TeamMood';
 import { calendarEvents } from '@/data/mockData';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
-import { CHANNEL_LABEL, STATUS_LABEL, canSeeActivity, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
-import { parseAgendaDate, useAgendaEvents } from '@/lib/events';
+import { CHANNEL_LABEL, STATUS_LABEL, canSeeActivity, hydrateActivities, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
+import { parseAgendaDate, readDeletedEvents, useAgendaEvents } from '@/lib/events';
 import { saveMood, useInstitution } from '@/lib/institution';
 import { actor, useLivePhoto } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -119,6 +119,13 @@ export const MuralTop: FC = () => {
   const user = actor();
   const { moods } = useInstitution();
   const agenda = useAgendaEvents();
+  const [activityTick, setActivityTick] = useState(0);
+  useEffect(() => {
+    const refresh = () => { void hydrateActivities().then(() => setActivityTick((value) => value + 1)); };
+    refresh();
+    window.addEventListener('unica-activities', refresh);
+    return () => window.removeEventListener('unica-activities', refresh);
+  }, []);
   const [cursor, setCursor] = useState(() => startOfWeek(new Date()));
   const [selected, setSelected] = useState(() => {
     const now = new Date();
@@ -150,8 +157,9 @@ export const MuralTop: FC = () => {
       date: event.type === 'aniversario' ? nextOccurrenceDate(event.date) : parseAgendaDate(event.date),
       time: event.startTime,
     }));
+    const deleted = new Set(readDeletedEvents());
     const seeded = calendarEvents
-      .filter((event) => event.type !== 'birthday')
+      .filter((event) => event.type !== 'birthday' && !deleted.has(event.id))
       .map((event) => ({ id: event.id, title: event.title, date: event.date, time: event.time }));
     return [...saved, ...seeded];
   }, [agenda]);
@@ -190,6 +198,7 @@ export const MuralTop: FC = () => {
   }, [directory, order, user.id, user.name]);
 
   const missionItems = loadActivityStore().activities.filter((activity) => activity.status !== 'done' && canSeeActivity(activity));
+  void activityTick;
   const missions = missionItems.length;
   const monthLabel = days[3].toLocaleDateString('pt-BR', { month: 'long' });
   const mine = moods[user.id];

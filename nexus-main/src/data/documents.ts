@@ -262,11 +262,15 @@ function fromServer(row: CompanyDocument): CompanyDocument {
   };
 }
 
-async function fetchLibrary(): Promise<CompanyDocument[]> {
+async function fetchLibrary(): Promise<{ documents: CompanyDocument[]; deletedIds: string[]; initialized: boolean }> {
   const response = await fetch('/api/library', { credentials: 'include', headers: authHeaders() });
-  if (!response.ok) return [];
-  const data = await response.json() as { documents?: CompanyDocument[] };
-  return Array.isArray(data.documents) ? data.documents.map(fromServer) : [];
+  if (!response.ok) return { documents: [], deletedIds: [], initialized: false };
+  const data = await response.json() as { documents?: CompanyDocument[]; deletedIds?: string[]; initialized?: boolean };
+  return {
+    documents: Array.isArray(data.documents) ? data.documents.map(fromServer) : [],
+    deletedIds: Array.isArray(data.deletedIds) ? data.deletedIds.filter((id) => typeof id === 'string') : [],
+    initialized: data.initialized === true,
+  };
 }
 
 function hiddenSeedIds() {
@@ -309,15 +313,26 @@ export async function loadDocuments(): Promise<CompanyDocument[]> {
   try {
     refreshSeed = localStorage.getItem(VERSION_KEY) !== STORAGE_VERSION;
     localStorage.setItem(VERSION_KEY, STORAGE_VERSION);
-    if (refreshSeed) localStorage.removeItem(HIDDEN_KEY);
   } catch {
     /* the list still comes from the server */
   }
   if (refreshSeed) await dropIds([...SEED_IDS]).catch(() => undefined);
   const local = await readLocal().catch(() => [] as CompanyDocument[]);
-  const remote = await fetchLibrary().catch(() => [] as CompanyDocument[]);
+  const library = await fetchLibrary().catch(() => ({ documents: [] as CompanyDocument[], deletedIds: [] as string[], initialized: false }));
+  const hidden = hiddenSeedIds();
+  const missingDeletes = [...hidden].filter((id) => !library.deletedIds.includes(id));
+  if (missingDeletes.length) {
+    await fetch('/api/library', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: authHeaders(),
+      body: JSON.stringify({ deletedIds: missingDeletes }),
+    }).catch(() => undefined);
+  }
+  const remote = library.documents;
+  const blocked = new Set([...library.deletedIds, ...hidden, ...missingDeletes]);
   const remoteIds = new Set(remote.map((item) => item.id));
-  const unsynced = local.filter((item) => !SEED_IDS.has(item.id) && !remoteIds.has(item.id) && item.file.size > 0);
+  const unsynced = local.filter((item) => !SEED_IDS.has(item.id) && !remoteIds.has(item.id) && !blocked.has(item.id) && item.file.size > 0);
   const uploaded: CompanyDocument[] = [];
   for (const item of unsynced) {
     try {
@@ -327,14 +342,13 @@ export async function loadDocuments(): Promise<CompanyDocument[]> {
     }
   }
   const localById = new Map(local.map((item) => [item.id, item]));
-  const hidden = refreshSeed ? new Set<string>() : hiddenSeedIds();
   const byId = new Map<string, CompanyDocument>();
   for (const item of seed()) {
-    if (hidden.has(item.id)) continue;
+    if (blocked.has(item.id)) continue;
     const saved = localById.get(item.id);
     byId.set(item.id, saved ? preferSavedSeed(item, saved) : item);
   }
-  for (const item of remote) byId.set(item.id, item);
+  for (const item of remote) if (!blocked.has(item.id)) byId.set(item.id, item);
   for (const item of uploaded) byId.set(item.id, item);
   return [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -400,10 +414,7 @@ export async function deleteDocument(id: string) {
   const tx = db.transaction(STORE, 'readwrite');
   tx.objectStore(STORE).delete(id);
   await txDone(tx);
-  if (SEED_IDS.has(id)) {
-    hideSeed(id);
-    return;
-  }
+  if (SEED_IDS.has(id)) hideSeed(id);
   await fetch(`/api/library/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include', headers: authHeaders() }).catch(() => undefined);
 }
 

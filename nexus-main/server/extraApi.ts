@@ -394,18 +394,58 @@ export function extraApi(): Connect.NextHandleFunction {
     send(res, 503, { error: 'storage', message: load ? FEED_LOAD_UNAVAILABLE : FEED_UNAVAILABLE });
   }
 
-  function loadEvents(): AgendaEvent[] {
+  function readDeletedIds(value: unknown) {
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 80) : [];
+  }
+
+  function loadEventStore() {
     try {
-      const parsed = JSON.parse(fs.readFileSync(eventsFile, 'utf8')) as { events?: AgendaEvent[] };
-      return Array.isArray(parsed.events) ? parsed.events : [];
+      const parsed = JSON.parse(fs.readFileSync(eventsFile, 'utf8')) as { events?: AgendaEvent[]; deletedIds?: unknown };
+      return {
+        events: Array.isArray(parsed.events) ? parsed.events : [],
+        deletedIds: readDeletedIds(parsed.deletedIds),
+      };
     } catch {
-      return [];
+      return { events: [] as AgendaEvent[], deletedIds: [] as string[] };
     }
   }
 
-  function saveEvents(events: AgendaEvent[]) {
+  function loadEvents(): AgendaEvent[] {
+    const store = loadEventStore();
+    const blocked = new Set(store.deletedIds);
+    return store.events.filter((item) => item?.id && !blocked.has(item.id));
+  }
+
+  function writeEventsFile(events: AgendaEvent[], deletedIds = loadEventStore().deletedIds) {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(eventsFile, JSON.stringify({ events }, null, 2));
+    fs.writeFileSync(eventsFile, JSON.stringify({ events, deletedIds: [...new Set(deletedIds)], initialized: true }, null, 2));
+  }
+
+  function saveEvents(events: AgendaEvent[], deletedIds = loadEventStore().deletedIds) {
+    writeEventsFile(events, deletedIds);
+    void commitDocument('events', { events, deletedIds: [...new Set(deletedIds)], initialized: true }).catch(() => {
+      console.error('[unica] events write', 'failed');
+    });
+  }
+
+  async function loadEventsDurable() {
+    try {
+      const remote = await readDocument('events');
+      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { events?: AgendaEvent[]; deletedIds?: unknown } }).payload : null;
+      if (payload && typeof payload === 'object' && Array.isArray(payload.events)) {
+        const local = loadEventStore();
+        const deletedIds = [...new Set([...local.deletedIds, ...readDeletedIds(payload.deletedIds)])];
+        const blocked = new Set(deletedIds);
+        const byId = new Map<string, AgendaEvent>();
+        for (const item of [...local.events, ...payload.events]) {
+          if (item?.id && !blocked.has(item.id)) byId.set(item.id, item);
+        }
+        writeEventsFile([...byId.values()], deletedIds);
+      }
+    } catch {
+      /* o arquivo local segue valendo */
+    }
+    return loadEventStore();
   }
 
   const journalFile = path.join(dir, 'journal.json');
@@ -1704,39 +1744,48 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
-  async function loadLibrary(): Promise<LibraryDocument[]> {
+  function readLibraryFile() {
     const file = path.join(dir, 'library.json');
-    let local: LibraryDocument[] = [];
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { documents?: unknown };
-      local = Array.isArray(parsed.documents) ? parsed.documents.flatMap((item) => {
-        const clean = cleanLibraryDocument(item);
-        return clean ? [clean] : [];
-      }) : [];
-    } catch {
-      local = [];
-    }
-    let remote: LibraryDocument[] = [];
-    try {
-      const stored = await readDocument('library');
-      const payload = stored && typeof stored === 'object' && 'payload' in stored ? (stored as { payload?: { documents?: unknown } }).payload : null;
-      if (payload && Array.isArray(payload.documents)) {
-        remote = payload.documents.flatMap((item) => {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { documents?: unknown; deletedIds?: unknown; initialized?: unknown };
+      return {
+        documents: Array.isArray(parsed.documents) ? parsed.documents.flatMap((item) => {
           const clean = cleanLibraryDocument(item);
           return clean ? [clean] : [];
-        });
-      }
+        }) : [],
+        deletedIds: readDeletedIds(parsed.deletedIds),
+        initialized: parsed.initialized === true,
+      };
     } catch {
-      remote = [];
+      return { documents: [] as LibraryDocument[], deletedIds: [] as string[], initialized: false };
     }
-    const byId = new Map<string, LibraryDocument>();
-    for (const item of remote) byId.set(item.id, item);
-    for (const item of local) if (!byId.has(item.id)) byId.set(item.id, item);
-    return [...byId.values()].slice(0, 200);
   }
 
-  async function saveLibrary(documents: LibraryDocument[]) {
-    const payload = { documents };
+  async function loadLibraryStore() {
+    const local = readLibraryFile();
+    try {
+      const stored = await readDocument('library');
+      const payload = stored && typeof stored === 'object' && 'payload' in stored ? (stored as { payload?: { documents?: unknown; deletedIds?: unknown; initialized?: unknown } }).payload : null;
+      if (payload && typeof payload === 'object' && Array.isArray(payload.documents)) {
+        const deletedIds = [...new Set([...local.deletedIds, ...readDeletedIds(payload.deletedIds)])];
+        const blocked = new Set(deletedIds);
+        const byId = new Map<string, LibraryDocument>();
+        for (const item of [...local.documents, ...payload.documents]) {
+          const clean = cleanLibraryDocument(item);
+          if (clean && !blocked.has(clean.id)) byId.set(clean.id, clean);
+        }
+        const documents = [...byId.values()];
+        return { documents: documents.slice(0, 200), deletedIds, initialized: payload.initialized === true || local.initialized || documents.length > 0 || deletedIds.length > 0 };
+      }
+    } catch {
+      /* o arquivo local segue valendo */
+    }
+    const blocked = new Set(local.deletedIds);
+    return { documents: local.documents.filter((item) => !blocked.has(item.id)).slice(0, 200), deletedIds: local.deletedIds, initialized: local.initialized || local.documents.length > 0 || local.deletedIds.length > 0 };
+  }
+
+  async function saveLibrary(documents: LibraryDocument[], deletedIds = readLibraryFile().deletedIds) {
+    const payload = { documents, deletedIds: [...new Set(deletedIds)], initialized: true };
     const file = path.join(dir, 'library.json');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(file, JSON.stringify(payload));
@@ -1744,6 +1793,96 @@ export function extraApi(): Connect.NextHandleFunction {
       await commitDocument('library', payload);
     } catch {
       console.error('[unica] library write', 'failed');
+    }
+  }
+
+  function cleanActivity(value: unknown) {
+    if (!value || typeof value !== 'object') return null;
+    const row = value as Record<string, unknown>;
+    const id = clip(row.id, 80).trim();
+    const title = clip(row.title, 180).trim();
+    const status = clip(row.status, 20);
+    const priority = clip(row.priority, 20);
+    const origin = clip(row.origin, 20);
+    if (!id || !title) return null;
+    if (!['todo', 'in_progress', 'done'].includes(status)) return null;
+    if (!['high', 'medium', 'low'].includes(priority)) return null;
+    if (origin !== 'mine' && origin !== 'leadership') return null;
+    return {
+      id,
+      title,
+      description: clip(row.description, 4000),
+      status,
+      priority,
+      category: clip(row.category, 80).trim() || 'Atendimento',
+      source: clip(row.source, 80).trim() || 'Pessoal',
+      origin,
+      channel: row.channel === 'email' || row.channel === 'ligacao' || row.channel === 'chat' ? row.channel : null,
+      channels: Array.isArray(row.channels) ? row.channels.filter((item) => item === 'email' || item === 'ligacao' || item === 'chat').slice(0, 3) : null,
+      assignee: clip(row.assignee, 80).trim() || 'Equipe',
+      ownerId: clip(row.ownerId, 80).trim() || undefined,
+      ownerName: clip(row.ownerName, 80).trim() || undefined,
+      dueDate: typeof row.dueDate === 'string' ? row.dueDate.slice(0, 10) : null,
+      completedOn: typeof row.completedOn === 'string' ? row.completedOn.slice(0, 10) : null,
+      position: Number.isFinite(Number(row.position)) ? Number(row.position) : 0,
+      createdAt: clip(row.createdAt, 40) || new Date().toISOString(),
+      updatedAt: clip(row.updatedAt, 40) || new Date().toISOString(),
+    };
+  }
+
+  function readActivityFile() {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.join(dir, 'activities.json'), 'utf8')) as { activities?: unknown; categories?: unknown; deletedIds?: unknown; initialized?: unknown };
+      return {
+        activities: (Array.isArray(parsed.activities) ? parsed.activities : []).flatMap((item) => {
+          const clean = cleanActivity(item);
+          return clean ? [clean] : [];
+        }),
+        categories: Array.isArray(parsed.categories) ? parsed.categories.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 40) : [],
+        deletedIds: readDeletedIds(parsed.deletedIds),
+        initialized: parsed.initialized === true,
+      };
+    } catch {
+      return { activities: [] as NonNullable<ReturnType<typeof cleanActivity>>[], categories: [] as string[], deletedIds: [] as string[], initialized: false };
+    }
+  }
+
+  async function loadActivities() {
+    const local = readActivityFile();
+    try {
+      const remote = await readDocument('activities');
+      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { activities?: unknown; categories?: unknown; deletedIds?: unknown; initialized?: unknown } }).payload : null;
+      if (payload && typeof payload === 'object' && (payload.initialized || Array.isArray(payload.activities))) {
+        const deletedIds = [...new Set([...local.deletedIds, ...readDeletedIds(payload.deletedIds)])];
+        const blocked = new Set(deletedIds);
+        const byId = new Map<string, NonNullable<ReturnType<typeof cleanActivity>>>();
+        for (const item of [...local.activities, ...(Array.isArray(payload.activities) ? payload.activities : [])]) {
+          const clean = cleanActivity(item);
+          if (clean && !blocked.has(clean.id)) byId.set(clean.id, clean);
+        }
+        const activities = [...byId.values()];
+        return {
+          activities,
+          categories: Array.isArray(payload.categories) ? payload.categories.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 40) : local.categories,
+          deletedIds,
+          initialized: payload.initialized === true || local.initialized || activities.length > 0 || deletedIds.length > 0,
+        };
+      }
+    } catch {
+      /* o arquivo local segue valendo */
+    }
+    const blocked = new Set(local.deletedIds);
+    return { ...local, activities: local.activities.filter((item) => !blocked.has(item.id)), initialized: local.initialized || local.activities.length > 0 || local.deletedIds.length > 0 };
+  }
+
+  async function saveActivities(store: { activities: unknown[]; categories: string[]; deletedIds: string[] }) {
+    const payload = { ...store, initialized: true };
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'activities.json'), JSON.stringify(payload));
+    try {
+      await commitDocument('activities', payload);
+    } catch {
+      console.error('[unica] activities write', 'failed');
     }
   }
 
@@ -1780,11 +1919,12 @@ export function extraApi(): Connect.NextHandleFunction {
     const journalRoute = url === '/api/journal' || url === '/api/journal/saved';
     const feedbackChatRoute = url === '/api/feedbacks';
     const libraryRoute = url === '/api/library' || url.startsWith('/api/library/');
+    const activitiesRoute = url === '/api/activities';
     const recognitionLikeRoute = url === '/api/recognition/likes';
     const recognitionBoardRoute = url === '/api/recognition';
     const birthdayRoute = url === '/api/birthday-card' || url.startsWith('/api/birthday-card/');
     const profilePhotoRoute = url === '/api/profile-photo' || url === '/api/profile-photos';
-    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && url !== '/api/first-access' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !recognitionBoardRoute && !birthdayRoute && !profilePhotoRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
+    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && url !== '/api/first-access' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !activitiesRoute && !recognitionLikeRoute && !recognitionBoardRoute && !birthdayRoute && !profilePhotoRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
       return next();
     }
     try {
@@ -1863,7 +2003,7 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
-      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute || profilePhotoRoute || recognitionBoardRoute || recognitionLikeRoute) ? await muralUser(req) : await accountFrom(req);
+      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute || activitiesRoute || profilePhotoRoute || recognitionBoardRoute || recognitionLikeRoute) ? await muralUser(req) : await accountFrom(req);
       if (goalsRoute) {
         if (!user) return send(res, 401, { error: 'unauthorized' });
         const auth = loadAuth();
@@ -2636,24 +2776,33 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/library') {
-        send(res, 200, { documents: await loadLibrary() });
+        send(res, 200, await loadLibraryStore());
         return;
       }
 
       if (req.method === 'PUT' && url === '/api/library') {
         if (!user) return send(res, 401, { error: 'auth' });
-        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { document?: unknown };
-        const item = cleanLibraryDocument(body.document);
-        if (!item) return send(res, 400, { error: 'document' });
-        const documents = await loadLibrary();
-        const index = documents.findIndex((entry) => entry.id === item.id);
-        const previous = index >= 0 ? documents[index] : null;
-        if (previous && !isLeader(user) && !samePerson(previous.author, user.name)) return send(res, 403, { error: 'forbidden' });
-        const next = isLeader(user) ? item : { ...item, featured: previous?.featured === true, pinnedAt: previous?.pinnedAt, author: previous?.author || user.name };
-        if (index >= 0) documents[index] = next;
-        else documents.unshift(next);
-        await saveLibrary(documents.slice(0, 200));
-        send(res, 200, { document: next });
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { document?: unknown; deletedIds?: unknown };
+        const current = await loadLibraryStore();
+        const deletedIds = [...new Set([...current.deletedIds, ...readDeletedIds(body.deletedIds)])];
+        const blocked = new Set(deletedIds);
+        if (body.document) {
+          const item = cleanLibraryDocument(body.document);
+          if (!item) return send(res, 400, { error: 'document' });
+          if (blocked.has(item.id)) return send(res, 409, { error: 'deleted' });
+          const documents = current.documents.filter((entry) => !blocked.has(entry.id));
+          const index = documents.findIndex((entry) => entry.id === item.id);
+          const previous = index >= 0 ? documents[index] : null;
+          if (previous && !isLeader(user) && !samePerson(previous.author, user.name)) return send(res, 403, { error: 'forbidden' });
+          const next = isLeader(user) ? item : { ...item, featured: previous?.featured === true, pinnedAt: previous?.pinnedAt, author: previous?.author || user.name };
+          if (index >= 0) documents[index] = next;
+          else documents.unshift(next);
+          await saveLibrary(documents.slice(0, 200), deletedIds);
+          send(res, 200, { document: next, deletedIds, initialized: true });
+          return;
+        }
+        await saveLibrary(current.documents.filter((entry) => !blocked.has(entry.id)), deletedIds);
+        send(res, 200, { documents: current.documents.filter((entry) => !blocked.has(entry.id)), deletedIds, initialized: true });
         return;
       }
 
@@ -2661,12 +2810,36 @@ export function extraApi(): Connect.NextHandleFunction {
       if (libraryItem && req.method === 'DELETE') {
         if (!user) return send(res, 401, { error: 'auth' });
         const id = decodeURIComponent(libraryItem[1]);
-        const current = await loadLibrary();
-        const target = current.find((entry) => entry.id === id);
-        if (!target) return send(res, 404, { error: 'missing' });
-        if (!isLeader(user) && !samePerson(target.author, user.name)) return send(res, 403, { error: 'forbidden' });
-        await saveLibrary(current.filter((entry) => entry.id !== id));
-        send(res, 200, { ok: true });
+        const current = await loadLibraryStore();
+        const target = current.documents.find((entry) => entry.id === id);
+        if (target && !isLeader(user) && !samePerson(target.author, user.name)) return send(res, 403, { error: 'forbidden' });
+        const deletedIds = [...new Set([...current.deletedIds, id])];
+        await saveLibrary(current.documents.filter((entry) => entry.id !== id), deletedIds);
+        send(res, 200, { ok: true, deletedIds });
+        return;
+      }
+
+      if (req.method === 'GET' && url === '/api/activities') {
+        send(res, 200, await loadActivities());
+        return;
+      }
+
+      if (req.method === 'PUT' && url === '/api/activities') {
+        if (!user) return send(res, 401, { error: 'auth' });
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { activities?: unknown; categories?: unknown; deletedIds?: unknown };
+        const current = await loadActivities();
+        const deletedIds = [...new Set([...current.deletedIds, ...readDeletedIds(body.deletedIds)])].slice(0, 2000);
+        const blocked = new Set(deletedIds);
+        const incoming = (Array.isArray(body.activities) ? body.activities : []).flatMap((item) => {
+          const clean = cleanActivity(item);
+          return clean && !blocked.has(clean.id) ? [clean] : [];
+        });
+        const incomingIds = new Set(incoming.map((item) => item.id));
+        const kept = current.activities.filter((item) => !blocked.has(item.id) && !incomingIds.has(item.id));
+        const categories = Array.isArray(body.categories) ? body.categories.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 40) : current.categories;
+        const next = { activities: [...incoming, ...kept].slice(0, 400), categories, deletedIds };
+        await saveActivities(next);
+        send(res, 200, { ...next, initialized: true });
         return;
       }
 
@@ -2814,7 +2987,8 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/events') {
-        send(res, 200, { events: loadEvents().filter((item) => canSeeEvent(item, user)) });
+        const current = await loadEventsDurable();
+        send(res, 200, { events: current.events.filter((item) => canSeeEvent(item, user)), deletedIds: current.deletedIds });
         return;
       }
 
@@ -2824,35 +2998,45 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!parsed) return send(res, 400, { error: 'fields' });
         if (!isLeader(user) && parsed.type === 'aniversario') return send(res, 403, { error: 'forbidden' });
         const event = isLeader(user) ? { ...parsed, ownerId: parsed.ownerId || user.id } : personalEvent(parsed, user);
-        const events = loadEvents();
+        const store = await loadEventsDurable();
+        const events = store.events;
+        if (store.deletedIds.includes(event.id)) return send(res, 409, { error: 'deleted' });
         if (event.type === 'aniversario' && event.personId) {
           const existing = events.find((item) => item.type === 'aniversario' && item.personId === event.personId);
           if (existing) {
             const updated = { ...event, id: existing.id };
-            saveEvents(events.map((item) => item.id === existing.id ? updated : item));
+            saveEvents(events.map((item) => item.id === existing.id ? updated : item), store.deletedIds);
             send(res, 200, { event: updated });
             return;
           }
         }
         events.unshift(event);
-        saveEvents(events);
+        saveEvents(events, store.deletedIds);
         send(res, 201, { event });
         return;
       }
 
       const eventMatch = /^\/api\/events\/([^/]+)$/.exec(url);
       if (eventMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
-        const events = loadEvents();
+        const store = await loadEventsDurable();
+        const events = store.events;
         const current = events.find((item) => item.id === eventMatch[1]);
+        if (req.method === 'DELETE') {
+          if (current) {
+            const owns = Boolean(current.ownerId) && current.ownerId === user.id;
+            if (!isLeader(user) && !owns) return send(res, 403, { error: 'forbidden' });
+          } else if (!isLeader(user)) {
+            return send(res, 403, { error: 'forbidden' });
+          }
+          const deletedIds = [...new Set([...store.deletedIds, eventMatch[1]])];
+          saveEvents(events.filter((item) => item.id !== eventMatch[1]), deletedIds);
+          if (current?.type === 'aniversario') dropBirthday(current.personId, current.personName);
+          send(res, 200, { ok: true, deletedIds });
+          return;
+        }
         if (!current) return send(res, 404, { error: 'missing' });
         const owns = Boolean(current.ownerId) && current.ownerId === user.id;
         if (!isLeader(user) && !owns) return send(res, 403, { error: 'forbidden' });
-        if (req.method === 'DELETE') {
-          saveEvents(events.filter((item) => item.id !== current.id));
-          if (current.type === 'aniversario') dropBirthday(current.personId, current.personName);
-          send(res, 200, { ok: true });
-          return;
-        }
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<AgendaEvent>;
         const parsed = readEvent(body, current);
         if (!parsed) return send(res, 400, { error: 'fields' });
@@ -2861,7 +3045,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (event.type === 'aniversario' && event.personId && events.some((item) => item.id !== current.id && item.type === 'aniversario' && item.personId === event.personId)) {
           return send(res, 409, { error: 'birthday' });
         }
-        saveEvents(events.map((item) => item.id === current.id ? event : item));
+        saveEvents(events.map((item) => item.id === current.id ? event : item), store.deletedIds);
         send(res, 200, { event });
         return;
       }

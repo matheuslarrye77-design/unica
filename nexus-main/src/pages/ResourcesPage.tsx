@@ -80,11 +80,18 @@ export const ResourcesPage: FC = () => {
   }
 
   useEffect(() => {
-    loadDocuments().then(setDocuments).catch(() => toast.error('Não foi possível abrir a central de documentos.'));
+    const refresh = () => { loadDocuments().then(setDocuments).catch(() => toast.error('Não foi possível abrir a central de documentos.')); };
+    refresh();
+    const timer = window.setInterval(refresh, 2500);
+    window.addEventListener('focus', refresh);
     void fetch('/api/document-favorites', { credentials: 'include', headers: authHeaders() })
       .then((response) => response.json() as Promise<{ ids: string[] }>)
       .then((data) => setFavoriteIds(data.ids ?? []))
       .catch(() => undefined);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
   }, []);
 
   useEffect(() => {

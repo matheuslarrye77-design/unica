@@ -45,6 +45,7 @@ export type FeedbackItem = {
   message: string;
   images?: SuggestionAttachment[];
   anonymous: boolean;
+  authorId?: string | null;
   authorName: string | null;
   createdAt: string;
   status: SuggestionStatus;
@@ -223,6 +224,10 @@ export async function loadFeedback() {
 
 export async function updateFeedbackStatus(id: string, status: FeedbackItem['status']) {
   return request<{ feedback: FeedbackItem }>(`/api/feedback/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+}
+
+export async function deleteFeedback(id: string) {
+  return request<{ ok: boolean }>(`/api/feedback/${id}`, { method: 'DELETE' });
 }
 
 export async function replyToFeedback(id: string, text: string, attachments: SuggestionAttachment[] = [], blocks: SuggestionBlock[] = []) {

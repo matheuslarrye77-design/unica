@@ -6,7 +6,7 @@ import { WaveAudio } from '@/components/social/WaveAudio';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { type JournalCommentBlock } from '@/data/journal';
-import { isLeader, loadFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionBlock, type SuggestionStatus } from '@/lib/institution';
+import { deleteFeedback, isLeader, loadFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionBlock, type SuggestionStatus } from '@/lib/institution';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { usePageSearch } from '@/lib/pageSearch';
 import { actor, useDemoProfile } from '@/lib/session';
@@ -111,7 +111,7 @@ export const FeedbacksPage: FC = () => {
     };
     load(true);
     const refresh = () => load(false);
-    const timer = window.setInterval(refresh, 5000);
+    const timer = window.setInterval(refresh, 2500);
     window.addEventListener('focus', refresh);
     return () => {
       active = false;
@@ -281,6 +281,7 @@ export const FeedbacksPage: FC = () => {
                           )}
                         </div>
                         <button type="button" className="rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#6644e0] hover:bg-[#f6f3ff]" onClick={() => openReply(item.id)}>Responder</button>
+                        {gestao || item.authorId === user.id ? <button type="button" className="rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#e5484d] hover:bg-[#fff1f2]" onClick={() => { if (!window.confirm('Excluir esta sugestão?')) return; void deleteFeedback(item.id).then(() => setItems((current) => current.filter((entry) => entry.id !== item.id))).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button> : null}
                         <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#8a85a0]">
                           <MessageSquare className="h-3.5 w-3.5" /> {replyLabel(count)}
                         </span>

@@ -87,6 +87,8 @@ type Store = {
   feedback: Feedback[];
   moods: Record<string, string | { emoji?: string; visibility?: string; shared?: string; postId?: string }>;
   people: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean; subsetor?: string; notifs?: Record<string, boolean> }>;
+  deletedFeedbackIds?: string[];
+  suggestionsSeeded?: boolean;
 };
 
 const THEMES = ['padrao', 'halloween', 'natal', 'junina', 'anonovo'];
@@ -151,9 +153,11 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         feedback: Array.isArray(parsed.feedback) ? parsed.feedback : [],
         moods: parsed.moods ?? {},
         people: parsed.people ?? {},
+        deletedFeedbackIds: Array.isArray(parsed.deletedFeedbackIds) ? parsed.deletedFeedbackIds.filter((id) => typeof id === 'string' && id.length > 0) : [],
+        suggestionsSeeded: parsed.suggestionsSeeded === true,
       };
     } catch {
-      return { settings: defaultSettings(), feedback: [], moods: {}, people: {} };
+      return { settings: defaultSettings(), feedback: [], moods: {}, people: {}, deletedFeedbackIds: [], suggestionsSeeded: false };
     }
   }
 
@@ -203,6 +207,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       message: item.message,
       images: cleanAttachments(item.images).filter((file) => file.kind === 'image'),
       anonymous: item.anonymous,
+      authorId: item.anonymous ? null : item.authorId,
       authorName: item.anonymous ? null : item.authorName,
       createdAt: item.createdAt,
       status: viewStatus(item.status),
@@ -312,14 +317,19 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         replies: [],
       },
     ];
-    let added = false;
-    for (const seed of seeds) {
-      if (!store.feedback.some((item) => item.id === seed.id)) {
-        store.feedback.push(seed);
-        added = true;
-      }
+    const deleted = new Set(store.deletedFeedbackIds ?? []);
+    store.feedback = store.feedback.filter((item) => !deleted.has(item.id));
+    if (store.suggestionsSeeded || store.feedback.length > 0) {
+      store.suggestionsSeeded = true;
+      save(store);
+      return;
     }
-    if (added) save(store);
+    for (const seed of seeds) {
+      if (deleted.has(seed.id)) continue;
+      store.feedback.push(seed);
+    }
+    store.suggestionsSeeded = true;
+    save(store);
   }
 
   const attach: Connect.NextHandleFunction = async (req, res, next) => {
@@ -414,7 +424,8 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         if (!user) return send(res, 401, { error: 'unknown' });
         const store = load();
         ensureSuggestions(store);
-        const visible = store.feedback.filter((item) => access === 'gestao' || item.authorId === user.id);
+        const deleted = new Set(store.deletedFeedbackIds ?? []);
+        const visible = store.feedback.filter((item) => !deleted.has(item.id) && (access === 'gestao' || item.authorId === user.id));
         send(res, 200, { feedback: visible.map(publicFeedback) });
         return;
       }
@@ -488,6 +499,19 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       const statusMatch = /^\/api\/feedback\/([^/]+)$/.exec(url);
+      if (req.method === 'DELETE' && statusMatch) {
+        const { user, access } = await feedbackActor(req);
+        if (!user) return send(res, 401, { error: 'unknown' });
+        const store = load();
+        const item = store.feedback.find((entry) => entry.id === statusMatch[1]);
+        if (item && access !== 'gestao' && item.authorId !== user.id) return send(res, 403, { error: 'forbidden' });
+        store.deletedFeedbackIds = [...new Set([...(store.deletedFeedbackIds ?? []), statusMatch[1]])];
+        store.feedback = store.feedback.filter((entry) => entry.id !== statusMatch[1]);
+        store.suggestionsSeeded = true;
+        save(store);
+        send(res, 200, { ok: true });
+        return;
+      }
       if (req.method === 'PATCH' && statusMatch) {
         const { user, access } = await feedbackActor(req);
         if (!user || (LOGIN_REQUIRED && access !== 'gestao')) return send(res, 403, { error: 'forbidden' });

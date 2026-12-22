@@ -107,30 +107,39 @@ export const KudosFeedPage: FC = () => {
   }
   useEffect(() => {
     let cancelled = false;
-    void fetch('/api/recognition', { credentials: 'include', headers: goalsHeaders() })
-      .then(async (response) => {
-        const data = await response.json().catch(() => null) as { items?: Recognition[]; deletedIds?: string[]; initialized?: boolean } | null;
-        if (cancelled || !response.ok || !data) return;
-        const remoteDeleted = Array.isArray(data.deletedIds) ? data.deletedIds.filter((id) => typeof id === 'string' && id.length > 0) : [];
-        const deleted = [...new Set([...readDeletedRecognitions(), ...remoteDeleted])];
-        const blocked = new Set(deleted);
-        const remoteItems = (Array.isArray(data.items) ? data.items : []).filter((item) => item && typeof item.id === 'string' && !blocked.has(item.id));
-        const localItems = [...readExtra(), ...RECENT].filter((item) => !blocked.has(item.id));
-        if (data.initialized) {
-          const remoteIds = new Set(remoteItems.map((item) => item.id));
-          const extras = readExtra().filter((item) => !remoteIds.has(item.id) && !blocked.has(item.id));
-          const next = [...extras, ...remoteItems];
-          setExtra(next);
+    const pull = () => {
+      void fetch('/api/recognition', { credentials: 'include', headers: goalsHeaders() })
+        .then(async (response) => {
+          const data = await response.json().catch(() => null) as { items?: Recognition[]; deletedIds?: string[]; initialized?: boolean } | null;
+          if (cancelled || !response.ok || !data) return;
+          const remoteDeleted = Array.isArray(data.deletedIds) ? data.deletedIds.filter((id) => typeof id === 'string' && id.length > 0) : [];
+          const deleted = [...new Set([...readDeletedRecognitions(), ...remoteDeleted])];
+          const blocked = new Set(deleted);
+          const remoteItems = (Array.isArray(data.items) ? data.items : []).filter((item) => item && typeof item.id === 'string' && !blocked.has(item.id));
+          const localItems = [...readExtra(), ...RECENT].filter((item) => !blocked.has(item.id));
+          if (data.initialized) {
+            const remoteIds = new Set(remoteItems.map((item) => item.id));
+            const extras = readExtra().filter((item) => !remoteIds.has(item.id) && !blocked.has(item.id));
+            const next = [...extras, ...remoteItems];
+            setExtra(next);
+            setRemoved(deleted);
+            if (extras.length || deleted.length !== remoteDeleted.length) persistBoard(next, deleted);
+            return;
+          }
+          setExtra(localItems.filter((item) => !RECENT.some((seed) => seed.id === item.id)));
           setRemoved(deleted);
-          if (extras.length || deleted.length !== remoteDeleted.length) persistBoard(next, deleted);
-          return;
-        }
-        setExtra(localItems.filter((item) => !RECENT.some((seed) => seed.id === item.id)));
-        setRemoved(deleted);
-        persistBoard(localItems, deleted);
-      })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
+          persistBoard(localItems, deleted);
+        })
+        .catch(() => undefined);
+    };
+    pull();
+    const timer = window.setInterval(pull, 2500);
+    window.addEventListener('focus', pull);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', pull);
+    };
   }, []);
   const me = actor().id;
   const gestao = isLeader(actor());

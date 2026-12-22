@@ -196,16 +196,9 @@ export function createFeedStore(options = {}) {
       if (result.error) return unavailable(result.error.code || 'unknown');
       if (result.data?.payload) {
         const blob = id === 'feed' ? await migrateBlob(env) : { ok: true, payload: null };
-        const deleted = new Set([
-          ...(Array.isArray(result.data.payload.deletedIds) ? result.data.payload.deletedIds : []),
-          ...(Array.isArray(blob.payload?.deletedIds) ? blob.payload.deletedIds : []),
-        ]);
-        const deletedReposts = new Set([
-          ...(Array.isArray(result.data.payload.deletedRepostIds) ? result.data.payload.deletedRepostIds : []),
-          ...(Array.isArray(blob.payload?.deletedRepostIds) ? blob.payload.deletedRepostIds : []),
-        ]);
+        const merged = blob.payload ? mergeFeed(blob.payload, result.data.payload) : result.data.payload;
         return {
-          store: normalizeFeed({ ...result.data.payload, deletedIds: [...deleted], deletedRepostIds: [...deletedReposts] }),
+          store: normalizeFeed(merged),
           version: result.data.updated_at || '',
           id,
         };

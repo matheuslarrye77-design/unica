@@ -1042,4 +1042,7 @@ async function promoteLocalCovers() {
   if (changed) pushJournal();
 }
 
-if (typeof window !== 'undefined') void hydrateJournal();
+if (typeof window !== 'undefined') {
+  void hydrateJournal();
+  window.setInterval(() => { void hydrateJournal(); }, 2500);
+}

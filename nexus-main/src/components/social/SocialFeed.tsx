@@ -151,7 +151,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
       });
     };
     refresh();
-    const timer = window.setInterval(refresh, 5000);
+    const timer = window.setInterval(refresh, 2000);
     window.addEventListener('unica-feed-refresh', refresh);
     window.addEventListener('focus', refresh);
     return () => {

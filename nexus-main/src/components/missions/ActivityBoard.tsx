@@ -13,7 +13,7 @@ import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { Plus, Star } from 'lucide-react';
 
 import { usePageSearch } from '@/lib/pageSearch';
-import { type FC, useEffect, useMemo, useState } from 'react';
+import { type FC, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertDialog,
@@ -32,6 +32,7 @@ import {
   canSeeActivity,
   canSeeMission,
   isOverdue,
+  hydrateActivities,
   loadActivityStore,
   localDateKey,
   moveActivity,
@@ -61,12 +62,36 @@ export const ActivityBoard: FC = () => {
   const [categories, setCategories] = useState<string[]>(store.categories);
   const { query } = usePageSearch();
   const [dragging, setDragging] = useState<Activity | null>(null);
+  const draggingRef = useRef<Activity | null>(null);
+  draggingRef.current = dragging;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Activity | null>(null);
   const [createStatus, setCreateStatus] = useState<ActivityStatus>('todo');
   const [pendingDelete, setPendingDelete] = useState<Activity | null>(null);
 
+  const hydrated = useRef(false);
   useEffect(() => {
+    const refresh = () => {
+      if (draggingRef.current) return;
+      void hydrateActivities().then((next) => {
+        hydrated.current = true;
+        setActivities(next.activities);
+        setCategories(next.categories);
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 2500);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('unica-activities', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('unica-activities', refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated.current) return;
     saveActivityStore({ activities, categories });
   }, [activities, categories]);
 

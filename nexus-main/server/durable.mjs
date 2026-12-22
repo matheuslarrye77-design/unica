@@ -14,6 +14,8 @@ const FILES = [
   ['profile-photos', 'profile-photos.json'],
   ['recognition', 'recognition.json'],
   ['recognition-likes', 'recognition-likes.json'],
+  ['library', 'library.json'],
+  ['activities', 'activities.json'],
 ];
 
 function blobToken() {
@@ -95,11 +97,83 @@ function richness(post) {
   return comments * 100 + reactions * 10 + (Number(post?.shares) || 0);
 }
 
+function mergeComments(left, right) {
+  const byId = new Map();
+  for (const comment of [...(Array.isArray(right) ? right : []), ...(Array.isArray(left) ? left : [])]) {
+    if (!comment?.id) continue;
+    const previous = byId.get(comment.id);
+    if (!previous) {
+      byId.set(comment.id, comment);
+      continue;
+    }
+    const previousTime = timeOf(previous);
+    const nextTime = timeOf(comment);
+    const chosen = nextTime !== previousTime ? (nextTime > previousTime ? comment : previous) : ((comment.likes || 0) >= (previous.likes || 0) ? comment : previous);
+    byId.set(comment.id, {
+      ...previous,
+      ...chosen,
+      replies: mergeComments(previous.replies, comment.replies),
+    });
+  }
+  return [...byId.values()];
+}
+
+function mergeReactions(left, right) {
+  const byKey = new Map();
+  for (const reaction of [...(Array.isArray(right) ? right : []), ...(Array.isArray(left) ? left : [])]) {
+    if (!reaction?.userId) continue;
+    byKey.set(`${reaction.userId}:${reaction.kind || 'like'}`, reaction);
+  }
+  return [...byKey.values()];
+}
+
+function mergeVoteMap(chosen, other) {
+  if (chosen && typeof chosen === 'object') return chosen;
+  if (other && typeof other === 'object') return other;
+  return chosen ?? other;
+}
+
+function mergeVoteSets(chosen, other) {
+  if (chosen && typeof chosen === 'object') return chosen;
+  if (other && typeof other === 'object') return other;
+  return chosen ?? other;
+}
+
+function recountPoll(poll, votes, voteSets) {
+  if (!Array.isArray(poll)) return poll;
+  return poll.map((option) => {
+    if (!option?.id) return option;
+    const counted = new Set();
+    for (const [userId, optionId] of Object.entries(votes && typeof votes === 'object' ? votes : {})) {
+      if (optionId === option.id) counted.add(userId);
+    }
+    for (const [userId, picked] of Object.entries(voteSets && typeof voteSets === 'object' ? voteSets : {})) {
+      if (Array.isArray(picked) && picked.includes(option.id)) counted.add(userId);
+    }
+    return { ...option, votes: counted.size || Number(option.votes) || 0 };
+  });
+}
+
 function preferPost(local, remote) {
   const localTime = timeOf(local);
   const remoteTime = timeOf(remote);
-  if (localTime !== remoteTime) return localTime > remoteTime ? local : remote;
-  return richness(local) >= richness(remote) ? local : remote;
+  const chosen = localTime !== remoteTime ? (localTime > remoteTime ? local : remote) : (richness(local) >= richness(remote) ? local : remote);
+  const other = chosen === local ? remote : local;
+  const comments = mergeComments(chosen?.comments, other?.comments);
+  const reactions = mergeReactions(chosen?.reactions, other?.reactions);
+  const votes = mergeVoteMap(chosen?.votes, other?.votes);
+  const voteSets = mergeVoteSets(chosen?.voteSets, other?.voteSets);
+  const poll = recountPoll(chosen?.poll ?? other?.poll, votes, voteSets);
+  return {
+    ...other,
+    ...chosen,
+    comments,
+    reactions,
+    votes,
+    voteSets,
+    poll,
+    likes: Math.max(Number(chosen?.likes) || 0, Number(other?.likes) || 0, reactions.length),
+  };
 }
 
 export function mergeFeed(local, remote) {
@@ -169,7 +243,85 @@ function mergeInstitution(supabasePayload, blobPayload) {
       notifs: next.notifs || current.notifs,
     };
   }
-  return { ...blob, ...remote, people, settings: remote.settings || blob.settings };
+  const deletedFeedbackIds = [...new Set([
+    ...(Array.isArray(blob.deletedFeedbackIds) ? blob.deletedFeedbackIds : []),
+    ...(Array.isArray(remote.deletedFeedbackIds) ? remote.deletedFeedbackIds : []),
+  ])];
+  const blocked = new Set(deletedFeedbackIds);
+  const feedbackById = new Map();
+  for (const item of [...(Array.isArray(blob.feedback) ? blob.feedback : []), ...(Array.isArray(remote.feedback) ? remote.feedback : [])]) {
+    if (!item?.id || blocked.has(item.id)) continue;
+    feedbackById.set(item.id, item);
+  }
+  return { ...blob, ...remote, people, settings: remote.settings || blob.settings, feedback: [...feedbackById.values()], deletedFeedbackIds, suggestionsSeeded: Boolean(remote.suggestionsSeeded || blob.suggestionsSeeded) };
+}
+
+function idList(value) {
+  return Array.isArray(value) ? value.filter((id) => typeof id === 'string' && id.length > 0) : [];
+}
+
+function mergeById(left, right, blocked) {
+  const byId = new Map();
+  for (const item of [...(Array.isArray(right) ? right : []), ...(Array.isArray(left) ? left : [])]) {
+    if (!item?.id || blocked.has(item.id)) continue;
+    const previous = byId.get(item.id);
+    if (!previous) {
+      byId.set(item.id, item);
+      continue;
+    }
+    byId.set(item.id, timeOf(item) >= timeOf(previous) ? { ...previous, ...item } : { ...item, ...previous });
+  }
+  return [...byId.values()];
+}
+
+export function mergeLibrary(supabasePayload, blobPayload) {
+  const remote = supabasePayload && typeof supabasePayload === 'object' ? supabasePayload : null;
+  const blob = blobPayload && typeof blobPayload === 'object' ? blobPayload : null;
+  if (!blob && !remote) return null;
+  if (!remote) return blob;
+  if (!blob) return remote;
+  const deletedIds = [...new Set([...idList(blob.deletedIds), ...idList(remote.deletedIds)])];
+  const documents = mergeById(remote.documents, blob.documents, new Set(deletedIds));
+  return {
+    ...blob,
+    ...remote,
+    documents,
+    deletedIds,
+    initialized: Boolean(remote.initialized || blob.initialized || documents.length || deletedIds.length),
+  };
+}
+
+export function mergeEvents(supabasePayload, blobPayload) {
+  const remote = supabasePayload && typeof supabasePayload === 'object' ? supabasePayload : null;
+  const blob = blobPayload && typeof blobPayload === 'object' ? blobPayload : null;
+  if (!blob && !remote) return null;
+  if (!remote) return blob;
+  if (!blob) return remote;
+  const deletedIds = [...new Set([...idList(blob.deletedIds), ...idList(remote.deletedIds)])];
+  const events = mergeById(remote.events, blob.events, new Set(deletedIds));
+  return { ...blob, ...remote, events, deletedIds, initialized: true };
+}
+
+export function mergeActivities(supabasePayload, blobPayload) {
+  const remote = supabasePayload && typeof supabasePayload === 'object' ? supabasePayload : null;
+  const blob = blobPayload && typeof blobPayload === 'object' ? blobPayload : null;
+  if (!blob && !remote) return null;
+  if (!remote) return blob;
+  if (!blob) return remote;
+  const deletedIds = [...new Set([...idList(blob.deletedIds), ...idList(remote.deletedIds)])];
+  const activities = mergeById(remote.activities, blob.activities, new Set(deletedIds));
+  const categories = [...new Set([
+    ...(Array.isArray(remote.categories) ? remote.categories : []),
+    ...(Array.isArray(blob.categories) ? blob.categories : []),
+  ].filter((item) => typeof item === 'string' && item.trim()))];
+  return {
+    ...blob,
+    ...remote,
+    activities,
+    categories,
+    deletedIds,
+    initialized: Boolean(remote.initialized || blob.initialized || activities.length || deletedIds.length),
+  };
 }
 
 export function preferDurablePayload(supabasePayload, blobPayload) {
@@ -188,6 +340,13 @@ export async function readDocument(id) {
   }
   if (id === 'institution') {
     const merged = mergeInstitution(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
+    if (merged) return { ok: true, payload: merged };
+    if (backup.ok) return backup;
+    return blob;
+  }
+  if (id === 'library' || id === 'events' || id === 'activities') {
+    const merge = id === 'library' ? mergeLibrary : id === 'events' ? mergeEvents : mergeActivities;
+    const merged = merge(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
     if (merged) return { ok: true, payload: merged };
     if (backup.ok) return backup;
     return blob;

@@ -8,7 +8,7 @@ import { Calendar, Cake, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react
 import { PageHero } from '@/components/social/LilacWash';
 import { BirthdayTicket } from '@/components/celebrations/BirthdayTicket';
 import { EventDialog } from '@/components/calendar/EventDialog';
-import { agendaParts, birthdayAnchor, birthdayDate, deleteEvent, notifyEvents, parseAgendaDate, useAgendaEvents, type AgendaEvent } from '@/lib/events';
+import { agendaParts, birthdayAnchor, birthdayDate, deleteEvent, notifyEvents, parseAgendaDate, readDeletedEvents, useAgendaEvents, type AgendaEvent } from '@/lib/events';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { toast } from 'sonner';
 import { actor } from '@/lib/session';
@@ -91,7 +91,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
   const leader = isLeader(me);
   function canEditSaved(id: string) {
     const item = savedEvents.find((event) => event.id === id);
-    if (!item) return false;
+    if (!item) return leader;
     return leader || item.ownerId === me.id;
   }
   const [editorOpen, setEditorOpen] = useState(false);
@@ -156,7 +156,8 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
   const catalog = useMemo(() => {
     const savedBirthdays = savedEvents.filter((event) => event.type === 'aniversario' && event.personName);
     const savedNames = new Set(savedBirthdays.map((event) => fold(event.personName)));
-    const list: CalendarEvent[] = calendarEvents.filter((event) => !(event.type === 'birthday' && event.personName && savedNames.has(fold(event.personName))));
+    const deleted = new Set(readDeletedEvents());
+    const list: CalendarEvent[] = calendarEvents.filter((event) => !deleted.has(event.id) && !(event.type === 'birthday' && event.personName && savedNames.has(fold(event.personName))));
     for (const event of savedEvents) {
       const parsed = parseAgendaDate(event.date);
       if (event.type === 'aniversario') {
@@ -548,7 +549,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
                   {open && canEditSaved(event.id) ? (
                     <span className="mt-2 flex gap-2 pl-4">
                       <button type="button" className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#4f33b8] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff]" onClick={() => { setEditingEvent(savedEvents.find((item) => item.id === event.id) ?? null); setPinnedDay(null); setHoverDay(null); setEditorOpen(true); }}>Editar</button>
-                      <button type="button" className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#e5484d] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff]" onClick={() => { if (!window.confirm('Excluir este evento?')) return; void deleteEvent(event.id).then(() => { notifyEvents(); setPinnedDay(null); setHoverDay(null); }).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button>
+                      <button type="button" className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#e5484d] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff]" onClick={() => { if (!window.confirm('Excluir este evento?')) return; void deleteEvent(event.id).then(() => { localStorage.setItem('unica-events-deleted', JSON.stringify([...new Set([...readDeletedEvents(), event.id])])); notifyEvents(); setPinnedDay(null); setHoverDay(null); }).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button>
                     </span>
                   ) : null}
                 </div>
@@ -767,7 +768,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
           {canEditSaved(active.event.id) ? (
             <div className="mt-3 flex gap-2">
               <Button size="sm" variant="outline" onClick={() => { setEditingEvent(savedEvents.find((event) => event.id === active.event.id) ?? null); setActive(null); setEditorOpen(true); }}>Editar</Button>
-              <Button size="sm" variant="outline" onClick={() => { if (!window.confirm('Excluir este evento?')) return; void deleteEvent(active.event.id).then(() => { notifyEvents(); setActive(null); }); }}>Excluir</Button>
+              <Button size="sm" variant="outline" onClick={() => { if (!window.confirm('Excluir este evento?')) return; void deleteEvent(active.event.id).then(() => { localStorage.setItem('unica-events-deleted', JSON.stringify([...new Set([...readDeletedEvents(), active.event.id])])); notifyEvents(); setActive(null); }); }}>Excluir</Button>
             </div>
           ) : null}
         </div>

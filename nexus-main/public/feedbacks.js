@@ -2096,6 +2096,6 @@ async function boot(){
   }catch(_){}
   drawAll(); drawBanner(); updSaved();
   requestAnimationFrame(()=>{toBottom(false); jumpVis()});
-  setInterval(()=>{void pull()}, 4000);
+  setInterval(()=>{void pull()}, 2000);
 }
 void boot();
