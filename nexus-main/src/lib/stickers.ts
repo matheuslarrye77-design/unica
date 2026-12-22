@@ -78,7 +78,10 @@ export async function listStickers() {
     const body = await readJson(response);
     if (!response.ok) throw new Error(body.error || 'unavailable');
     const remote = Array.isArray(body.stickers) ? body.stickers : [];
-    if (remote.length === 0 && local.length > 0) return local;
+    if (remote.length === 0 && local.length > 0) {
+      writeShelf(local);
+      return local;
+    }
     const merged = orderedStickers([...remote, ...local.filter((item) => !remote.some((entry) => entry.url === item.url))]);
     writeShelf(merged);
     return merged;
@@ -190,12 +193,21 @@ export async function keepSticker(url: string) {
   if (!url) throw new Error('file');
   const current = readShelf();
   if (current.length >= 40 && !current.some((item) => item.url === url)) throw new Error('limit');
-  const sticker: SavedSticker = current.find((item) => item.url === url) ?? {
-    id: `local-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+  const id = stickerId(url);
+  let sticker: SavedSticker = current.find((item) => item.url === url) ?? {
+    id: id || `local-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
     url,
     createdAt: new Date().toISOString(),
   };
-  writeShelf([sticker, ...current.filter((item) => item.url !== url)]);
+  if (id) {
+    try {
+      const payload = await postSticker({ source: id });
+      if (payload.sticker?.url) sticker = { ...sticker, ...payload.sticker };
+    } catch {
+      /* a prateleira local segura a figurinha se o servidor ainda não tiver a cópia */
+    }
+  }
+  writeShelf([sticker, ...readShelf().filter((item) => item.url !== url)]);
   rememberSticker(url, true);
   return sticker;
 }

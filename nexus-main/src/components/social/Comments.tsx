@@ -10,6 +10,7 @@ import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, 
 import { clipboardText, pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
 import { actor, shownAvatar, useLivePhoto } from '@/lib/session';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
+import { EmojiText } from '@/components/Emoji';
 import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
 
 type Piece =
@@ -271,6 +272,7 @@ export const Comments: FC<{
   function mark(field: HTMLTextAreaElement) {
     const id = field.dataset.block;
     if (!id) return;
+    if (document.activeElement !== field && place.current.id === id) return;
     place.current = { id, offset: field.selectionStart ?? field.value.length };
   }
 
@@ -464,6 +466,9 @@ export const Comments: FC<{
     const last = index === blocks.length - 1;
     return (
       <div key={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
+        <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-sm leading-5">
+          {piece.text.replace(/\n/g, '') ? <EmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : null}
+        </div>
         <textarea
           ref={(node) => { fields.current[piece.id] = node; }}
           data-block={piece.id}

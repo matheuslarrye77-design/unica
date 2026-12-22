@@ -754,7 +754,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                     flowCaret.current = { id: item.gap!.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
                     setFlow((current) => current.map((row) => (row.id === item.gap!.id && row.type === 'text' ? { ...row, text: value } : row)));
                   }}
-                  onSelect={(event) => { flowCaret.current = { id: item.gap!.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+                  onSelect={(event) => { if (document.activeElement === event.currentTarget) flowCaret.current = { id: item.gap!.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
                   className="h-24 w-3 shrink-0 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
                 />
               ) : null}
@@ -770,6 +770,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           const last = index === flow.length - 1;
           nodes.push(
             <div key={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
+              <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-base leading-7">
+                {piece.text.replace(/\n/g, '') ? piece.text : null}
+              </div>
               <textarea
                 ref={(node) => { flowFields.current[piece.id] = node; }}
                 value={piece.text}
@@ -781,7 +784,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   flowCaret.current = { id: piece.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
                   setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
                 }}
-                onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+                onSelect={(event) => { if (document.activeElement === event.currentTarget) flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
                 className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
               />
             </div>,
@@ -810,7 +813,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
               fitComposerField(event.target, beforeMedia, 4000);
             }}
-            onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+            onSelect={(event) => { if (document.activeElement === event.currentTarget) flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
             placeholder={!hasText && !hasMedia && index === flow.findIndex((item) => item.type === 'text') ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : ''}
             className="w-full resize-none overflow-hidden bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
           />,
@@ -1004,7 +1007,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
             <button type="button" aria-label="Adicionar conteúdo" aria-expanded={menu} title="Adicionar conteúdo" onClick={() => { setMenu((value) => !value); setFaceMenu(false); setPanel(null); setPreview(false); }} className={`${tool} ${menu ? 'ring-2 ring-[#7c5cf5]/30' : ''}`}><Plus className="h-4 w-4" /></button>
             <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} title={recording ? 'Parar gravação' : 'Gravar áudio'} onClick={() => void toggleRecord()} className={`${tool} ${recording ? 'bg-blue-600 text-white hover:text-white' : ''}`}><Mic className="h-4 w-4" /></button>
             {isRecognition ? null : (
-              <button type="button" aria-label="Emojis, GIFs e figurinhas" aria-expanded={faceMenu || Boolean(panel)} title="Emojis, GIFs e figurinhas" onClick={() => { setFaceMenu((value) => !value); setMenu(false); setPreview(false); }} className={`${face} ${faceMenu || panel ? 'ring-2 ring-blue-600/20' : ''}`}>
+              <button type="button" aria-label="Emojis, GIFs e figurinhas" aria-expanded={faceMenu || Boolean(panel)} title="Emojis, GIFs e figurinhas" onMouseDown={() => { const field = flowFields.current[flowCaret.current.id]; if (field && document.activeElement === field) flowCaret.current = { id: flowCaret.current.id, start: field.selectionStart ?? flowCaret.current.start, end: field.selectionEnd ?? flowCaret.current.end }; }} onClick={() => { setFaceMenu((value) => !value); setMenu(false); setPreview(false); }} className={`${face} ${faceMenu || panel ? 'ring-2 ring-blue-600/20' : ''}`}>
                 <Smile className="h-[18px] w-[18px]" />
                 <ChevronDown className="h-3.5 w-3.5" />
               </button>

@@ -638,7 +638,11 @@ textarea.journal-share {
   }
 }
 
-.avatar-strip { scrollbar-width: none; }
+.avatar-strip {
+  scrollbar-width: none;
+  padding: 16px 10px 18px;
+  margin: -16px -10px -18px;
+}
 .avatar-strip::-webkit-scrollbar { display: none; }
 
 .font-fraunces { font-family: Fraunces, Georgia, serif; }

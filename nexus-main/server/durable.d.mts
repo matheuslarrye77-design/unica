@@ -9,6 +9,8 @@ export function readStickerFile(id: string): Promise<{ mode?: 'local' | 'blob'; 
 export function writeStickerFile(id: string, bytes: Buffer, contentType: string): Promise<boolean>;
 export function writeUploadFile(id: string, bytes: Buffer, contentType: string, meta: { name?: string }): Promise<boolean>;
 export function readUploadFile(id: string): Promise<{ bytes: Buffer; mime: string; name: string } | null>;
+export function statUploadFile(id: string): Promise<{ size: number; mime: string; name: string; sample: Buffer; remote?: unknown } | null>;
+export function readUploadSlice(id: string, start: number, end: number): Promise<Buffer | null>;
 export function saveUploadSession(id: string, meta: { name?: string; mime?: string; size?: number; received?: number; ownerId?: string; parts?: number[] }): Promise<boolean>;
 export function loadUploadSession(id: string): Promise<{ id: string; name: string; mime: string; size: number; received: number; ownerId: string; done: boolean; parts: number[] } | null>;
 export function saveUploadChunk(id: string, offset: number, bytes: Buffer): Promise<boolean>;

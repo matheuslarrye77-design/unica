@@ -70,8 +70,8 @@ function fileMime(file: File) {
 
 async function confirmStored(result: { url: string; name: string; mime: string }) {
   if (!result?.url || !result.url.startsWith('/api/uploads/up-')) throw new Error('storage');
-  const response = await fetch(result.url, { credentials: 'include', cache: 'no-store' });
-  if (!response.ok) throw new Error('storage');
+  const response = await fetch(result.url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-1' } });
+  if (!response.ok && response.status !== 206) throw new Error('storage');
   const bytes = await response.arrayBuffer();
   if (!bytes.byteLength) throw new Error('storage');
   return result;

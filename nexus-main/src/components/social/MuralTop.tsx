@@ -126,7 +126,7 @@ export const MuralTop: FC = () => {
   });
   const [tip, setTip] = useState<number | null>(null);
   const [activeFace, setActiveFace] = useState<string | null>(null);
-  const [card, setCard] = useState<{ person: Person; label: string; today: boolean; left: number; top: number; axis: number } | null>(null);
+  const [card, setCard] = useState<{ person: Person; label: string; today: boolean; left: number; top: number; axis: number; birthday: boolean } | null>(null);
   const hideCard = useRef<number | null>(null);
   const [moodOpen, setMoodOpen] = useState(false);
   const [order, setOrder] = useState<string[]>(readOrder);
@@ -315,19 +315,20 @@ export const MuralTop: FC = () => {
 
   function showCard(person: Person, element: HTMLElement) {
     const hit = birthdayOf(person);
-    if (!hit || !celebrates(person)) return;
+    const birthday = Boolean(hit && celebrates(person));
     if (hideCard.current) window.clearTimeout(hideCard.current);
     const rect = element.getBoundingClientRect();
-    const width = 272;
+    const width = birthday ? 272 : Math.min(240, Math.max(96, person.name.length * 8 + 28));
     const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left + rect.width / 2 - width / 2));
     const now = new Date();
     setCard({
       person,
-      label: hit.label,
-      today: hit.month === now.getMonth() && hit.day === now.getDate(),
+      label: hit?.label ?? '',
+      today: Boolean(hit && hit.month === now.getMonth() && hit.day === now.getDate()),
       left,
-      top: rect.bottom + 16,
+      top: rect.bottom + (birthday ? 16 : 10),
       axis: rect.left + rect.width / 2 - left,
+      birthday,
     });
   }
 
@@ -397,7 +398,7 @@ export const MuralTop: FC = () => {
           onDragMove={(event) => { trackPointer(event); }}
           onDragEnd={(event) => { draggingFace.current = false; onDragEnd(event); }}
         >
-          <div className="flex w-full items-center gap-3 px-1 pt-6 pb-1">
+          <div className="flex w-full items-center gap-3 overflow-visible px-1 pt-6 pb-3">
             <button type="button" aria-label="Perfis anteriores" disabled={!avatarEdges.left} onClick={() => scrollFaces(-1)} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#8A7C98] hover:bg-white disabled:opacity-30">
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -410,7 +411,7 @@ export const MuralTop: FC = () => {
               >
                 <Face person={{ id: user.id, name: user.name, avatar: user.avatar }} self mood={mine} birthday={celebrates({ id: user.id, name: user.name, avatar: user.avatar })} picked={activeFace === user.id} onMood={() => { setActiveFace(user.id); setMoodOpen((value) => !value); }} />
               </div>
-              <div ref={stripRef} className="avatar-strip flex min-w-0 gap-2 overflow-x-auto">
+              <div ref={stripRef} className="avatar-strip flex min-w-0 flex-nowrap gap-2 overflow-x-auto overflow-y-hidden">
                 <SortableContext items={people.map((person) => person.id)} strategy={horizontalListSortingStrategy}>
                   {people.map((person) => (
                     <SortableFace
@@ -444,6 +445,7 @@ export const MuralTop: FC = () => {
         ) : null}
       </div>
       {card ? createPortal(
+        card.birthday ? (
         <div
           role="dialog"
           aria-label="Aniversariante"
@@ -469,7 +471,16 @@ export const MuralTop: FC = () => {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h16v-6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2zM12 12V8M12 4v1M4 16c2 2 4-2 8 0s6-2 8 0" /></svg>
             Fazer cartão de aniversário
           </Link>
-        </div>,
+        </div>
+        ) : (
+        <div
+          role="tooltip"
+          className="pointer-events-none fixed z-[60] max-w-[240px] truncate rounded-full bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#1f1b2e] shadow-[8px_8px_18px_#d8d2ee,-6px_-6px_14px_#fff,0_0_0_1px_#e8e4f4]"
+          style={{ left: card.left, top: card.top }}
+        >
+          {card.person.name}
+        </div>
+        ),
         document.body,
       ) : null}
     </section>

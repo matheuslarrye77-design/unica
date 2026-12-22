@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-import { deleteUploadPieces, loadUploadSession, readUploadChunk, readUploadFile, saveUploadChunk, saveUploadSession, writeUploadFile } from './durable.mjs';
+import { deleteUploadPieces, loadUploadSession, readUploadChunk, readUploadSlice, saveUploadChunk, saveUploadSession, statUploadFile, writeUploadFile } from './durable.mjs';
 
 const CHUNK = 1536 * 1024;
 
@@ -227,7 +227,7 @@ function playableMime(bytes: Buffer, mime: string) {
   return clean || 'application/octet-stream';
 }
 
-function sendMedia(req: IncomingMessage, res: ServerResponse, mime: string, name: string, size: number, read: (start: number, end: number) => Buffer | fs.ReadStream) {
+async function sendMedia(req: IncomingMessage, res: ServerResponse, mime: string, name: string, size: number, read: (start: number, end: number) => Buffer | fs.ReadStream | Promise<Buffer | fs.ReadStream | null>) {
   res.setHeader('Content-Type', mime || 'application/octet-stream');
   res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(name)}"`);
   res.setHeader('Accept-Ranges', 'bytes');
@@ -249,7 +249,14 @@ function sendMedia(req: IncomingMessage, res: ServerResponse, mime: string, name
     res.end();
     return;
   }
-  const body = read(start, end);
+  const body = await read(start, end);
+  if (!body) {
+    if (!res.headersSent) {
+      res.statusCode = 404;
+      res.end();
+    }
+    return;
+  }
   if (Buffer.isBuffer(body)) res.end(body);
   else body.pipe(res);
 }
@@ -380,15 +387,15 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
       const fd = fs.openSync(dataFile, 'r');
       fs.readSync(fd, sample, 0, sample.length, 0);
       fs.closeSync(fd);
-      sendMedia(req, res, playableMime(sample, meta.mime), meta.name, size, (start, end) => fs.createReadStream(dataFile, { start, end }));
+      await sendMedia(req, res, playableMime(sample, meta.mime), meta.name, size, (start, end) => fs.createReadStream(dataFile, { start, end }));
       return;
     }
-    const stored = await readUploadFile(id);
-    if (!stored?.bytes?.length) {
+    const stored = await statUploadFile(id);
+    if (!stored?.size) {
       send(res, 404, { error: 'missing' });
       return;
     }
-    sendMedia(req, res, playableMime(stored.bytes, stored.mime), stored.name, stored.bytes.length, (start, end) => Buffer.from(stored.bytes.subarray(start, end + 1)));
+    await sendMedia(req, res, playableMime(stored.sample, stored.mime), stored.name, stored.size, (start, end) => readUploadSlice(id, start, end));
     return;
   }
 
@@ -500,13 +507,13 @@ export async function handlePhoto(req: IncomingMessage, res: ServerResponse, url
     const fd = fs.openSync(dataFile, 'r');
     fs.readSync(fd, sample, 0, sample.length, 0);
     fs.closeSync(fd);
-    sendMedia(req, res, playableMime(sample, meta?.mime || ''), meta?.name || 'foto', size, (start, end) => fs.createReadStream(dataFile, { start, end }));
+    await sendMedia(req, res, playableMime(sample, meta?.mime || ''), meta?.name || 'foto', size, (start, end) => fs.createReadStream(dataFile, { start, end }));
     return;
   }
-  const stored = await readUploadFile(id);
-  if (!stored?.bytes?.length) {
+  const stored = await statUploadFile(id);
+  if (!stored?.size) {
     send(res, 404, { error: 'missing' });
     return;
   }
-  sendMedia(req, res, playableMime(stored.bytes, stored.mime), stored.name, stored.bytes.length, (start, end) => Buffer.from(stored.bytes.subarray(start, end + 1)));
+  await sendMedia(req, res, playableMime(stored.sample, stored.mime), stored.name, stored.size, (start, end) => readUploadSlice(id, start, end));
 }

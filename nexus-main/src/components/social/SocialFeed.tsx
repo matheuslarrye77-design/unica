@@ -37,6 +37,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const [commentAudios, setCommentAudios] = useState<{ id: string; postId: string; file: File }[]>([]);
   const feedTicket = useRef(0);
   const voteHold = useRef(new Map<string, SocialPost>());
+  const likeHold = useRef(new Map<string, SocialPost>());
   const feedWarned = useRef(false);
   const newsId = mode === 'mural' ? params.get('noticia') : null;
   const news = newsId ? getJournalArticles().find((item) => item.id === newsId && item.status === 'published') : undefined;
@@ -129,6 +130,14 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
           const held = voteHold.current.get(post.id);
           if (held && !sameVote(held, post)) return { ...held, commentsOpen: previous?.commentsOpen ?? held.commentsOpen };
           if (held) voteHold.current.delete(post.id);
+          const liked = likeHold.current.get(post.id);
+          if (liked && (liked.liked !== post.liked || liked.reaction !== post.reaction || liked.likes !== post.likes || liked.comments.some((comment, index) => comment.liked !== post.comments[index]?.liked))) {
+            return { ...liked, comments: post.comments.map((comment) => {
+              const held = liked.comments.find((item) => item.id === comment.id);
+              return held && held.liked !== comment.liked ? { ...comment, liked: held.liked, likes: held.likes } : comment;
+            }), commentsOpen: previous?.commentsOpen ?? liked.commentsOpen };
+          }
+          if (liked) likeHold.current.delete(post.id);
           return previous ? { ...post, commentsOpen: previous.commentsOpen } : post;
         }));
         setReposts(feed.reposts);
@@ -153,6 +162,32 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
 
   function replace(post: SocialPost) {
     setPosts((current) => current.map((item) => (item.id === post.id ? { ...post, commentsOpen: item.commentsOpen } : item)));
+  }
+
+  function reactToPost(post: SocialPost, kind: 'like' | 'love') {
+    const selected = post.myReactions?.[0] ?? post.reaction ?? (post.liked ? 'like' : null);
+    const same = selected === kind;
+    const optimistic: SocialPost = {
+      ...post,
+      likes: Math.max(0, post.likes + (same ? -1 : selected ? 0 : 1)),
+      liked: !same && kind === 'like',
+      reaction: same ? null : kind,
+      myReactions: same ? [] : [kind],
+      reactors: same
+        ? (post.reactors ?? []).filter((item) => item.name !== user.name)
+        : [...(post.reactors ?? []).filter((item) => item.name !== user.name), { name: user.name, kind }],
+    };
+    likeHold.current.set(post.id, optimistic);
+    holdFeed();
+    replace(optimistic);
+    void likeFeedPost(post.id, kind).then((result) => {
+      likeHold.current.set(post.id, result.post);
+      replace(result.post);
+    }).catch(() => {
+      likeHold.current.delete(post.id);
+      replace(post);
+      toast.error('Não foi possível registrar a reação.');
+    });
   }
 
   async function publish(draft: NewPostDraft) {
@@ -257,8 +292,8 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
           anchorId={cardKey}
           post={{ ...post, commentsOpen: openCard === cardKey }}
           repost={repost ? { name: repost.userName, avatar: repost.avatar, note: repost.note } : undefined}
-          onLike={() => { holdFeed(); void likeFeedPost(post.id, 'like').then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar a reação.')); }}
-          onReact={(kind) => { holdFeed(); void likeFeedPost(post.id, kind).then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar a reação.')); }}
+          onLike={() => reactToPost(post, 'like')}
+          onReact={(kind) => reactToPost(post, kind)}
           onToggleSave={() => {
             holdFeed();
             const nextSaved = !post.saved;
@@ -301,7 +336,24 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
             waiting.current[post.id] = [];
             queued.forEach((item) => slot.add(item));
           }}
-          onLikeComment={(commentId) => void likeFeedComment(post.id, commentId).then((result) => replace({ ...result.post, commentsOpen: true })).catch(() => toast.error('Não foi possível curtir o comentário.'))}
+          onLikeComment={(commentId) => {
+            const optimistic = {
+              ...post,
+              commentsOpen: true,
+              comments: post.comments.map((comment) => comment.id === commentId ? { ...comment, liked: !comment.liked, likes: Math.max(0, comment.likes + (comment.liked ? -1 : 1)) } : comment),
+            };
+            likeHold.current.set(post.id, optimistic);
+            holdFeed();
+            replace(optimistic);
+            void likeFeedComment(post.id, commentId).then((result) => {
+              likeHold.current.set(post.id, { ...result.post, commentsOpen: true });
+              replace({ ...result.post, commentsOpen: true });
+            }).catch(() => {
+              likeHold.current.delete(post.id);
+              replace({ ...post, commentsOpen: true });
+              toast.error('Não foi possível curtir o comentário.');
+            });
+          }}
           onVote={(optionId) => {
             const optimistic = previewVote(post, optionId);
             voteHold.current.set(post.id, optimistic);

@@ -178,8 +178,10 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     }
     const id = focusId.current;
     const field = fields.current[id];
-    const offset = field?.selectionStart ?? 0;
-    spot.current = { kind: 'text', id, offset, atEnd: !field || field.selectionStart === field.value.length };
+    const saved = spot.current;
+    const live = Boolean(field && document.activeElement === field);
+    const offset = live ? field.selectionStart : saved?.kind === 'text' && saved.id === id ? saved.offset : (field?.selectionStart ?? 0);
+    spot.current = { kind: 'text', id, offset, atEnd: offset === (field?.value.length ?? 0) };
   }
 
   function insertPiece(block: DraftBlock) {
@@ -554,20 +556,36 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     }
   }
 
+  function rememberTextCaret(field: HTMLTextAreaElement, id: string) {
+    focusId.current = id;
+    caretFocus.current = null;
+    spot.current = { kind: 'text', id, offset: field.selectionStart, atEnd: field.selectionStart === field.value.length };
+  }
+
   function insertEmoji(emoji: string) {
     const rim = caretFocus.current;
     if (rim) {
       writeAt(rim.id, rim.rim, emoji);
       return;
     }
-    const id = focusId.current;
+    const saved = spot.current;
+    const id = saved?.kind === 'text' ? saved.id : focusId.current;
     const field = fields.current[id];
-    setBlocks((current) => current.map((block) => {
-      if (block.type !== 'text' || block.id !== id) return block;
-      const start = field?.selectionStart ?? block.text.length;
-      const end = field?.selectionEnd ?? block.text.length;
-      return { ...block, text: block.text.slice(0, start) + emoji + block.text.slice(end) };
-    }));
+    const block = blocks.find((item) => item.id === id && item.type === 'text');
+    if (!block || block.type !== 'text') return;
+    const focused = Boolean(field && document.activeElement === field);
+    const start = focused && field ? field.selectionStart : saved?.kind === 'text' && saved.id === id ? saved.offset : (field?.selectionStart ?? block.text.length);
+    const end = focused && field ? field.selectionEnd : start;
+    const next = block.text.slice(0, start) + emoji + block.text.slice(end);
+    const caret = Math.min(start + emoji.length, next.length);
+    spot.current = { kind: 'text', id, offset: caret, atEnd: caret === next.length };
+    setBlocks((current) => current.map((item) => (item.id === id && item.type === 'text' ? { ...item, text: next } : item)));
+    requestAnimationFrame(() => {
+      const node = fields.current[id];
+      if (!node) return;
+      node.focus();
+      node.setSelectionRange(caret, caret);
+    });
   }
 
   function onBlockKey(event: KeyboardEvent<HTMLTextAreaElement>, index: number) {
@@ -1002,16 +1020,22 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const height = blanks * 22 + (last ? 22 : 14);
     return (
       <div key={block.id} data-text-field={block.id} className="relative w-full" style={{ height }}>
+        <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-[14.5px] leading-[22px]">
+          {block.text.replace(/\n/g, '') ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : null}
+        </div>
         <textarea
           ref={(node) => { fields.current[block.id] = node; }}
           aria-label="Publicação"
           value={block.text}
           rows={1}
-          onFocus={() => { focusId.current = block.id; caretFocus.current = null; }}
+          onFocus={(event) => rememberTextCaret(event.currentTarget, block.id)}
+          onSelect={(event) => { if (document.activeElement === event.currentTarget) rememberTextCaret(event.currentTarget, block.id); }}
+          onKeyUp={(event) => rememberTextCaret(event.currentTarget, block.id)}
           onPaste={pasteMedia}
           onKeyDown={(event) => onBlockKey(event, index)}
           onChange={(event) => {
             const value = event.target.value;
+            rememberTextCaret(event.target, block.id);
             setBlocks((current) => current.map((item) => item.id === block.id && item.type === 'text' ? { ...item, text: value } : item));
           }}
           className="absolute inset-0 h-full w-full resize-none bg-transparent text-[14.5px] leading-[22px] text-transparent caret-[#1f1b2e] outline-none [-webkit-text-fill-color:transparent]"
@@ -1035,7 +1059,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
           aria-label={compact === true ? 'Quebra de linha' : 'Publicação'}
           value={block.text}
           rows={1}
-          onFocus={() => { focusId.current = block.id; caretFocus.current = null; }}
+          onFocus={(event) => rememberTextCaret(event.currentTarget, block.id)}
+          onSelect={(event) => { if (document.activeElement === event.currentTarget) rememberTextCaret(event.currentTarget, block.id); }}
+          onKeyUp={(event) => rememberTextCaret(event.currentTarget, block.id)}
           onPaste={pasteMedia}
           onKeyDown={(event) => onBlockKey(event, index)}
           onScroll={(event) => {
@@ -1044,6 +1070,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
           }}
           onChange={(event) => {
             const value = event.target.value;
+            rememberTextCaret(event.target, block.id);
             setBlocks((current) => current.map((item) => item.id === block.id && item.type === 'text' ? { ...item, text: value } : item));
           }}
           className="absolute inset-0 h-full w-full resize-none overflow-y-auto bg-transparent text-left text-[14.5px] leading-normal text-transparent caret-[#1f1b2e] outline-none [-webkit-text-fill-color:transparent]"

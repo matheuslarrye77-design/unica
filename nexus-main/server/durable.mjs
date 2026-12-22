@@ -46,24 +46,27 @@ function activeStoreId() {
   return String(process.env.BLOB_STORE_ID || '').trim().replace(/^store_/, '') || storeIdFromToken(blobToken());
 }
 
-async function fetchBlob(pathname) {
+async function fetchBlob(pathname, range) {
   const token = blobToken();
   const storeId = activeStoreId();
-  if (!token || !storeId) return { ok: false, status: 0, bytes: null, type: '' };
+  if (!token || !storeId) return { ok: false, status: 0, bytes: null, type: '', size: 0 };
   try {
     const response = await fetch(`https://${storeId}.private.blob.vercel-storage.com/${pathname}`, {
-      headers: blobHeaders(token, storeId),
+      headers: blobHeaders(token, storeId, range ? { Range: range } : {}),
     });
-    if (response.status === 404) return { ok: true, status: 404, bytes: null, type: '' };
+    if (response.status === 404) return { ok: true, status: 404, bytes: null, type: '', size: 0 };
     if (!response.ok) {
       console.error('[unica] document read', response.status);
-      return { ok: false, status: response.status, bytes: null, type: '' };
+      return { ok: false, status: response.status, bytes: null, type: '', size: 0 };
     }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const total = /\/(\d+)\s*$/.exec(response.headers.get('content-range') || '');
     return {
       ok: true,
-      status: 200,
-      bytes: Buffer.from(await response.arrayBuffer()),
+      status: response.status,
+      bytes,
       type: response.headers.get('content-type') || '',
+      size: total ? Number(total[1]) : Number(response.headers.get('content-length') || bytes.length),
     };
   } catch {
     console.error('[unica] document read', 'network');
@@ -277,20 +280,37 @@ async function writeBlob(id, payload) {
 
 const STICKER_FILE = /^stk-[a-f0-9]{16}$/;
 
+function stickerRows(payload, key) {
+  return Array.isArray(payload?.[key]) ? payload[key] : [];
+}
+
+function mergeStickerRows(left, right, key) {
+  const seen = new Set();
+  const rows = [];
+  for (const item of [...left, ...right]) {
+    const id = String(item?.id || '');
+    const userId = String(item?.userId || '');
+    const mark = key === 'gifs' ? `${userId}:${item?.url || id}` : `${userId}:${id}`;
+    if (!id || !userId || seen.has(mark)) continue;
+    seen.add(mark);
+    rows.push(item);
+  }
+  return rows;
+}
+
 export async function readStickerLibrary() {
-  if (!blobToken()) return { mode: 'local', ok: true, items: null, gifs: null };
-  const remote = await readBlob('stickers');
-  return {
-    mode: 'blob',
-    ok: remote.ok,
-    items: Array.isArray(remote.payload?.items) ? remote.payload.items : [],
-    gifs: Array.isArray(remote.payload?.gifs) ? remote.payload.gifs : [],
-  };
+  if (!blobToken() && supabaseConfigError()) return { mode: 'local', ok: true, items: null, gifs: null };
+  const supabase = await readSupabaseDocument('stickers');
+  const blob = blobToken() ? await readBlob('stickers') : { ok: true, payload: null };
+  if (!supabase.ok && !blob.ok) return { mode: 'blob', ok: false, items: [], gifs: [] };
+  const items = mergeStickerRows(stickerRows(supabase.payload, 'items'), stickerRows(blob.payload, 'items'), 'items');
+  const gifs = mergeStickerRows(stickerRows(supabase.payload, 'gifs'), stickerRows(blob.payload, 'gifs'), 'gifs');
+  return { mode: 'blob', ok: true, items, gifs };
 }
 
 export async function writeStickerLibrary(items, gifs = []) {
-  if (!blobToken()) return { mode: 'local', ok: true };
-  return { mode: 'blob', ok: await writeBlob('stickers', { items, gifs }) };
+  if (!blobToken() && supabaseConfigError()) return { mode: 'local', ok: true };
+  return { mode: 'blob', ok: await writeDurableDocument('stickers', { items, gifs }) };
 }
 
 function looksLikeImage(bytes) {
@@ -668,6 +688,134 @@ async function readChunkedUpload(id) {
 function largerUpload(left, right) {
   if (left && right) return left.bytes.length >= right.bytes.length ? left : right;
   return left || right;
+}
+
+const uploadMemo = new Map();
+const uploadHeadMemo = new Map();
+
+function rememberUpload(id, file) {
+  if (!file?.bytes?.length) return file;
+  uploadMemo.set(id, file);
+  if (uploadMemo.size > 8) uploadMemo.delete(uploadMemo.keys().next().value);
+  return file;
+}
+
+async function signedStorageUrl(pathname) {
+  if (supabaseConfigError()) return '';
+  try {
+    const signed = await supabaseClient().storage.from(MURAL_BUCKET).createSignedUrl(pathname, 120);
+    return signed.error || !signed.data?.signedUrl ? '' : signed.data.signedUrl;
+  } catch {
+    return '';
+  }
+}
+
+async function fetchUrlRange(url, start, end, headers = {}) {
+  try {
+    const response = await fetch(url, { headers: { ...headers, Range: `bytes=${start}-${end}` } });
+    if (response.status !== 206 && response.status !== 200) return null;
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const total = /\/(\d+)\s*$/.exec(response.headers.get('content-range') || '');
+    const size = total ? Number(total[1]) : Number(response.headers.get('content-length') || 0);
+    if (!bytes.length && size <= 0) return null;
+    if (response.status === 200 && bytes.length > end - start + 1) {
+      return { bytes: bytes.subarray(start, Math.min(bytes.length, end + 1)), size: bytes.length, type: response.headers.get('content-type') || '', whole: bytes };
+    }
+    return { bytes, size: size || bytes.length, type: response.headers.get('content-type') || '' };
+  } catch {
+    return null;
+  }
+}
+
+async function remoteUploadHead(id) {
+  const cached = uploadHeadMemo.get(id);
+  if (cached) return cached;
+  const paths = [`uploads/${id}`, `uploads/${id}.mp4`, `media/${id}`, id];
+  for (const pathname of paths) {
+    const signed = await signedStorageUrl(pathname);
+    if (!signed) continue;
+    const head = await fetchUrlRange(signed, 0, 0);
+    if (head?.size) {
+      const found = { source: 'supabase', pathname, size: head.size, mime: head.type, sample: head.bytes };
+      uploadHeadMemo.set(id, found);
+      return found;
+    }
+  }
+  if (blobToken()) {
+    const blob = await fetchBlob(`unica/uploads/${id}`, 'bytes=0-0');
+    if (blob.ok && blob.size) {
+      const found = { source: 'blob', pathname: `unica/uploads/${id}`, size: blob.size, mime: blob.type, sample: blob.bytes };
+      uploadHeadMemo.set(id, found);
+      return found;
+    }
+  }
+  return null;
+}
+
+export async function statUploadFile(id) {
+  if (!UPLOAD_FILE.test(id)) return null;
+  const cached = uploadMemo.get(id);
+  if (cached?.bytes?.length) return { size: cached.bytes.length, mime: cached.mime, name: cached.name, sample: cached.bytes.subarray(0, 64) };
+  const remote = await remoteUploadHead(id);
+  if (remote) {
+    let mime = remote.mime || 'application/octet-stream';
+    let name = 'arquivo';
+    if (remote.source === 'blob') {
+      const info = await getPrivate(`unica/uploads/${id}.json`);
+      if (info?.bytes?.length) {
+        try {
+          const meta = JSON.parse(info.bytes.toString('utf8'));
+          mime = String(meta.mime || mime);
+          name = String(meta.name || name);
+        } catch {
+          /* the file headers are enough to start playback */
+        }
+      }
+    } else {
+      const signed = await signedStorageUrl(`uploads/${id}.json`);
+      if (signed) {
+        try {
+          const response = await fetch(signed);
+          if (response.ok) {
+            const meta = JSON.parse(await response.text());
+            mime = String(meta.mime || mime);
+            name = String(meta.name || name);
+          }
+        } catch {
+          /* the file headers are enough to start playback */
+        }
+      }
+    }
+    return { size: remote.size, mime, name, sample: remote.sample || Buffer.alloc(0), remote };
+  }
+  const stored = rememberUpload(id, await readUploadFile(id));
+  if (!stored?.bytes?.length) return null;
+  return { size: stored.bytes.length, mime: stored.mime, name: stored.name, sample: stored.bytes.subarray(0, 64) };
+}
+
+export async function readUploadSlice(id, start, end) {
+  const cached = uploadMemo.get(id);
+  if (cached?.bytes?.length) return Buffer.from(cached.bytes.subarray(start, end + 1));
+  const remote = await remoteUploadHead(id);
+  if (remote?.source === 'supabase') {
+    const signed = await signedStorageUrl(remote.pathname);
+    const slice = signed ? await fetchUrlRange(signed, start, end) : null;
+    if (slice?.whole) rememberUpload(id, { bytes: slice.whole, mime: remote.mime, name: 'arquivo' });
+    if (slice?.bytes?.length) return slice.bytes;
+  }
+  if (remote?.source === 'blob') {
+    const slice = await fetchBlob(remote.pathname, `bytes=${start}-${end}`);
+    if (slice.ok && slice.bytes?.length) {
+      if (slice.status === 200 && slice.bytes.length > end - start + 1) {
+        rememberUpload(id, { bytes: slice.bytes, mime: remote.mime, name: 'arquivo' });
+        return Buffer.from(slice.bytes.subarray(start, end + 1));
+      }
+      return slice.bytes;
+    }
+  }
+  const stored = rememberUpload(id, await readUploadFile(id));
+  if (!stored?.bytes?.length) return null;
+  return Buffer.from(stored.bytes.subarray(start, end + 1));
 }
 
 export async function readUploadFile(id) {
