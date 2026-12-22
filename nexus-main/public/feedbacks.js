@@ -587,7 +587,7 @@ function flowHTML(item, path){
     if(block.type==='image') html+=`<button type="button" class="photo" data-gal="${esc(block.url)}"><img src="${esc(block.url)}" alt="Foto"></button>`;
     else if(block.type==='video') html+=`<div class="vid"><video src="${esc(block.url)}" controls preload="metadata" playsinline></video></div>`;
     else if(block.type==='audio') html+=audHTML(block.url, block.duration||0);
-    else if(block.type==='document') html+=`<a class="doc" href="${esc(block.url)}" download="${esc(block.name||'Arquivo')}">${I('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',16)}<span>${esc(block.name||'Arquivo')}</span></a>`;
+    else if(block.type==='document') html+=item.mine&&path===undefined?`<button type="button" class="doc" data-doc="${esc(block.url)}" data-name="${esc(block.name||'Arquivo')}">${I('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',16)}<span>${esc(block.name||'Arquivo')}</span></button>`:`<a class="doc" href="${esc(block.url)}" download="${esc(block.name||'Arquivo')}">${I('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',16)}<span>${esc(block.name||'Arquivo')}</span></a>`;
     else if(block.type==='poll') html+=pollHTML(item, path||'');
   });
   flush();
@@ -615,7 +615,7 @@ function extrasHTML(m){
 }
 function msgHTML(m,fresh){
   return `<article class="msg${m.mine?' me':''}${fresh?' fresh':''}" data-id="${m.id}">
-    <div class="row">${m.mine?'':`<span class="av" style="--c:${colOf(m.a)}">${esc(ini(m.a))}</span>`}
+    <div class="row">${m.mine?'<span class="av ghost" aria-hidden="true"></span>':`<span class="av" style="--c:${colOf(m.a)}">${esc(ini(m.a))}</span>`}
       <div class="mc">${m.mine?'':`<div class="mh"><b>${esc(m.a)}</b></div>`}
         <div data-mtx>${mtxHTML(m)}</div>${rxHTML(m,String(m.id))}
       </div></div>
@@ -995,6 +995,14 @@ $('feed').onclick=e=>{
   if(gal){
     const photos=[...card.querySelectorAll('.flow .photo')].map(button=>button.dataset.gal);
     openV(photos.length?photos:[gal.dataset.gal], Math.max(0, photos.indexOf(gal.dataset.gal)));
+    return;
+  }
+  const doc=e.target.closest('[data-doc]');
+  if(doc){
+    const url=doc.dataset.doc||'';
+    const name=doc.dataset.name||'';
+    if(/\.(png|jpe?g|gif|webp|bmp|svg)(\?|$)/i.test(url)||/\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(name)) openV([url],0);
+    else window.open(url,'_blank','noopener');
     return;
   }
   const ap=e.target.closest('.ap');
@@ -1478,9 +1486,16 @@ async function uploadFile(file, onProgress){
 function fitPhoto(img){
   img.style.width='100%';
   img.style.maxWidth='100%';
+  img.style.objectFit='contain';
+  if(img.closest('.msg.me')){
+    const photos=img.closest('.flow')?img.closest('.flow').querySelectorAll('.photo').length:1;
+    const cap=photos>1||(img.closest('.flow')&&img.closest('.flow').querySelector('.vid'))?140:267;
+    img.style.height=cap+'px';
+    img.style.maxHeight=cap+'px';
+    return;
+  }
   img.style.height='auto';
   img.style.maxHeight='none';
-  img.style.objectFit='contain';
 }
 function fitPhotos(root){if(root) root.querySelectorAll('.photo img').forEach(fitPhoto)}
 async function addFiles(files, forced){
