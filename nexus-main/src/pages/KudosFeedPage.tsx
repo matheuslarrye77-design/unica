@@ -1,5 +1,6 @@
 import { MuralPublishDialog } from '@/components/social/MuralPublishDialog';
 import { FeedPhoto, ZoomImage } from '@/components/social/PhotoGallery';
+import { PersonFace } from '@/components/social/PersonFace';
 import { photoSrc } from '@/lib/photoSrc';
 import { recognitionHeadline } from '@/lib/recognitionText';
 import { PageFrame } from '@/components/shell/PageFrame';
@@ -15,7 +16,7 @@ import { PageHero } from '@/components/social/LilacWash';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { shownBesideMedia } from '@/components/social/composerBreak';
 import type { PostBlock } from '@/components/social/types';
-import { FileText, Heart, Megaphone, Sparkles, Star, Target, Trophy } from 'lucide-react';
+import { FileText, Heart, Megaphone, Sparkles, Star, Target, Trash2, Trophy } from 'lucide-react';
 import { useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -39,6 +40,7 @@ type Recognition = {
 
 
 const EXTRA_KEY = 'unica-recognition-list';
+const DELETED_KEY = 'unica-recognition-deleted';
 const LIKE_KEY = 'unica-recognition-likes';
 const LIKE_MIGRATED_KEY = 'unica-recognition-likes-migrated';
 
@@ -56,6 +58,15 @@ function readExtra(): Recognition[] {
   }
 }
 
+function readDeletedRecognitions(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DELETED_KEY) ?? '[]') as unknown;
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
 const RECENT: Recognition[] = [
   { id: 'r1', from: 'João Pereira', to: 'Camila Souza', area: 'Gestão', quote: 'Excelente organização e dedicação no projeto. Você fez toda a diferença!', when: '15 de out, 14:12', likes: 12 },
   { id: 'r2', from: 'Larissa Rocha', to: 'Lucas Pereira', area: 'Suporte', quote: 'Sempre disposto a ajudar e com uma ótima postura no dia a dia. Parabéns!', when: '14 de out, 10:21', likes: 7 },
@@ -63,8 +74,12 @@ const RECENT: Recognition[] = [
   { id: 'r4', from: 'Juliana Fernandes', to: 'Rafael Oliveira', area: 'Suporte', quote: 'Sua iniciativa e proatividade fazem toda a diferença no time!', when: '12 de out, 09:18', likes: 6 },
 ];
 
-function face(name: string, roster: { name: string; avatar: string }[]) {
-  return roster.find((person) => foldTeam(person.name) === foldTeam(name))?.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
+function face(name: string, roster: { name: string; avatar?: string }[]) {
+  const listed = roster.find((person) => foldTeam(person.name) === foldTeam(name))?.avatar?.trim() ?? '';
+  if (listed) return listed;
+  const me = actor();
+  if (foldTeam(me.name) === foldTeam(name)) return me.avatar?.trim() ?? '';
+  return '';
 }
 
 function goalsHeaders() {
@@ -78,7 +93,9 @@ export const KudosFeedPage: FC = () => {
   const [composer, setComposer] = useState(false);
   const [muralTarget, setMuralTarget] = useState<Recognition | null>(null);
   const [extra, setExtra] = useState<Recognition[]>(readExtra);
+  const [removed, setRemoved] = useState<string[]>(readDeletedRecognitions);
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)); }, [extra]);
+  useEffect(() => { localStorage.setItem(DELETED_KEY, JSON.stringify(removed)); }, [removed]);
   const me = actor().id;
   const gestao = isLeader(actor());
   const [hearts, setHearts] = useState<Record<string, string[]>>(() => {
@@ -210,7 +227,9 @@ export const KudosFeedPage: FC = () => {
   const months = [...new Set((goals?.podiums ?? []).map((item) => item.periodKey))].sort((left, right) => left.localeCompare(right));
   const podiumKey = months.includes(podiumMonth) ? podiumMonth : months.includes(goals?.currentPodiumKey ?? '') ? (goals?.currentPodiumKey ?? '') : months[months.length - 1] || '';
   const needle = query.trim().toLowerCase();
+  const hidden = new Set(removed);
   const items = [...extra, ...RECENT].filter((item) => {
+    if (hidden.has(item.id)) return false;
     if (!gestao && foldTeam(item.to) !== foldTeam(actor().name)) return false;
     if (!needle) return true;
     const blocks = (item.blocks ?? []).map((block) => (block.type === 'text' ? block.text : block.type === 'document' ? block.name : '')).join(' ');
@@ -283,7 +302,7 @@ export const KudosFeedPage: FC = () => {
                   <li key={item.id} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
                     <div className="flex items-start gap-4">
                       <div className="relative shrink-0">
-                        <img src={face(item.to, roster)} alt="" className="h-16 w-16 rounded-full bg-[var(--ds-lavender)] ring-4 ring-[var(--ds-lavender)]" />
+                        <PersonFace src={face(item.to, roster)} className="h-16 w-16 rounded-full object-cover ring-4 ring-[var(--ds-lavender)]" iconClassName="h-7 w-7" />
                         <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[var(--ds-purple)] px-2 py-0.5 text-[10px] font-medium text-white">Reconhecido</span>
                       </div>
                       <div className="min-w-0 flex-1">
@@ -297,6 +316,7 @@ export const KudosFeedPage: FC = () => {
                               <Heart className="h-4 w-4" fill={(hearts[item.id] ?? []).includes(me) ? 'currentColor' : 'none'} /> {item.likes + (hearts[item.id]?.length ?? 0)}
                             </button>
                             {gestao ? (
+                            <>
                             <button
                               type="button"
                               aria-label="Postar no mural"
@@ -306,6 +326,20 @@ export const KudosFeedPage: FC = () => {
                             >
                               <Megaphone className="h-4 w-4" />
                             </button>
+                            <button
+                              type="button"
+                              aria-label="Excluir reconhecimento"
+                              title="Excluir reconhecimento"
+                              onClick={() => {
+                                if (!window.confirm('Excluir este reconhecimento?')) return;
+                                setExtra((current) => current.filter((entry) => entry.id !== item.id));
+                                setRemoved((current) => current.includes(item.id) ? current : [...current, item.id]);
+                              }}
+                              className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-[#D6334B]"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                            </>
                             ) : null}
                           </div>
                         </div>

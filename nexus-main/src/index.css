@@ -244,6 +244,11 @@ span.unica-emoji {
     background-color: #F1F5F9;
     background-image: none;
   }
+  html.unica-report-bank,
+  html.unica-report-bank body {
+    background-color: #fff;
+  }
+
   body {
     min-height: 100%;
     background-color: #F1F5F9;

@@ -859,6 +859,10 @@ function ReportBank({ goals, onClose }: { goals: GoalsPayload; onClose: () => vo
   const [openGoal, setOpenGoal] = useState('');
   const [clearMode, setClearMode] = useState<'' | 'period' | 'all'>('');
   const [goalFilter, setGoalFilter] = useState<'Ligação' | 'desk'>('desk');
+  useEffect(() => {
+    document.documentElement.classList.add('unica-report-bank');
+    return () => document.documentElement.classList.remove('unica-report-bank');
+  }, []);
   const bankPeriod = bankPeriods.find((item) => item.key === selected);
   const periodIndex = buckets.findIndex((key) => key === selected);
   const periodLabel = bankPeriod?.label || (selected ? monthTitle(selected) : '');

@@ -23,7 +23,6 @@ import {
   toggleJournalSave,
 } from '@/data/journal';
 import { JournalShareDialog } from '@/components/journal/JournalShareDialog';
-import { currentUser } from '@/data/mockData';
 import { actor } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Bookmark, FileText, Heart, Megaphone, MessageCircle, Pencil, Pin, RotateCcw, Trash2 } from 'lucide-react';
@@ -72,14 +71,15 @@ export const JournalArticlePage: FC = () => {
     );
   }
 
-  const reacted = article.reactedBy.includes(currentUser.name);
+  const me = actor().name;
+  const reacted = article.reactedBy.includes(me);
 
   function sendComment(blocks: JournalCommentBlock[]) {
     if (!article || blocks.length === 0) return;
     const text = blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
     const media = blocks.flatMap((block) => (block.type === 'text' ? [] : [{ kind: block.type, url: block.url, ...(block.name ? { name: block.name } : {}) }]));
     const parentId = reply?.id;
-    addJournalComment(article.id, currentUser.name, text, parentId, media, blocks);
+    addJournalComment(article.id, me, text, parentId, media, blocks);
     if (parentId) setReveal({ id: parentId, tick: Date.now() });
     setDraftSeed({ text: '', tick: Date.now() });
     setReply(null);
@@ -161,7 +161,7 @@ export const JournalArticlePage: FC = () => {
             </div>
 
             <div className="mt-7 flex flex-wrap items-center gap-2.5">
-              <button type="button" aria-pressed={reacted} onClick={() => toggleJournalReaction(article.id, currentUser.name)} className={cn('inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-[14px] bg-white px-3.5 text-sm font-medium text-gray-500 shadow-[0_4px_14px_rgba(60,40,140,0.12)] transition-transform hover:-translate-y-px focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D32F5]', reacted && 'bg-[#6D32F5] text-white')}>
+              <button type="button" aria-pressed={reacted} onClick={() => toggleJournalReaction(article.id, me)} className={cn('inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-[14px] bg-white px-3.5 text-sm font-medium text-gray-500 shadow-[0_4px_14px_rgba(60,40,140,0.12)] transition-transform hover:-translate-y-px focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D32F5]', reacted && 'bg-[#6D32F5] text-white')}>
                 <Heart className={cn('h-4 w-4', reacted && 'fill-current')} />
                 {article.reactions}
               </button>
@@ -197,9 +197,9 @@ export const JournalArticlePage: FC = () => {
               <h2 className="mb-3.5 text-lg font-semibold">Comentários</h2>
               <CommentThread
                 fill
-                comments={journalThreads(article.comments, currentUser.name, canManage)}
+                comments={journalThreads(article.comments, me, canManage)}
                 reveal={reveal}
-                onLike={(id) => toggleJournalCommentLike(article.id, id, currentUser.name)}
+                onLike={(id) => toggleJournalCommentLike(article.id, id, me)}
                 onDelete={(id) => { if (!window.confirm('Excluir este comentário?')) return; deleteJournalComment(article.id, id); }}
                 onReply={startReply}
               />
@@ -213,7 +213,7 @@ export const JournalArticlePage: FC = () => {
         <JournalEditor
           open={editing}
           article={article}
-          author={currentUser.name}
+          author={me}
           onOpenChange={setEditing}
         />
       ) : null}

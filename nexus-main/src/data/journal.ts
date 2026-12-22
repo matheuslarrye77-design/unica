@@ -1,6 +1,6 @@
 import { uploadMedia } from '@/lib/feed';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
-import { authHeaders, getDemoId } from '@/lib/session';
+import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { generateId } from '@/lib/utils';
 
 
@@ -47,6 +47,7 @@ export type JournalArticle = {
   cover: string;
   date: string;
   author: string;
+  authorId?: string;
   status: JournalStatus;
   pinned: boolean;
   pinnedAt?: string;
@@ -63,6 +64,7 @@ export type JournalDraft = {
   cover: string;
   date: string;
   author: string;
+  authorId?: string;
   status: JournalStatus;
   pinned: boolean;
   media: JournalMedia[];
@@ -533,7 +535,36 @@ function rememberDeleted(id: string) {
   localStorage.setItem(DELETED_KEY, JSON.stringify(next));
 }
 
+function foldAuthor(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function restorePublishedAuthors(list: JournalArticle[]) {
+  if (typeof window === 'undefined') return list;
+  const me = actor();
+  const mine = me.name.trim();
+  if (!mine || foldAuthor(mine) === foldAuthor('Matheus Larrie') || !canManageJournal(me)) return list;
+  const seedIds = new Set(seed.map((article) => article.id));
+  let changed = false;
+  const next = list.map((article) => {
+    if (seedIds.has(article.id) || foldAuthor(article.author) !== foldAuthor('Matheus Larrie')) return article;
+    changed = true;
+    return { ...article, author: mine, authorId: me.id };
+  });
+  return changed ? next : list;
+}
+
 let articles = readStored();
+const restoredAtStart = restorePublishedAuthors(articles);
+if (restoredAtStart !== articles) {
+  articles = restoredAtStart;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(articles));
+    localStorage.setItem(READY_KEY, '1');
+  } catch {
+    /* a lista restaurada continua na memória */
+  }
+}
 
 function parkDescriptionImages() {
   const covers = readAssets(COVERS_KEY);
@@ -705,6 +736,7 @@ export function saveJournalArticle(draft: JournalDraft, id?: string) {
     cover: resolveJournalAsset(draft.cover) || draft.cover,
     date: new Date(publicationDate(draft.category, draft.date, current?.date)).toISOString(),
     author: draft.author.trim(),
+    authorId: draft.authorId || current?.authorId,
     status: draft.status,
     pinned: false,
     pinnedAt: current?.pinnedAt,
@@ -974,11 +1006,12 @@ async function hydrateJournal() {
       const merged = dirty || extras.length
         ? [...extras, ...remote.map((article) => (dirty && localById.has(article.id) ? localById.get(article.id)! : article))]
         : remote;
-      adoptJournal(merged);
+      const restored = restorePublishedAuthors(merged);
+      adoptJournal(restored);
       remoteReady = true;
       const remoteCoverIds = new Set(remoteCovers.map((item) => item.id));
       const localCoverPending = shareableCovers().some((item) => !remoteCoverIds.has(item.id));
-      if (dirty || extras.length || deleted.length !== remoteDeleted.length || localCoverPending) pushJournal();
+      if (dirty || extras.length || restored !== merged || deleted.length !== remoteDeleted.length || localCoverPending) pushJournal();
       void promoteLocalCovers();
       return;
     }

@@ -557,6 +557,7 @@ export function extraApi(): Connect.NextHandleFunction {
       cover: clip(item.cover, 2_000_000),
       date: clip(item.date, 40),
       author: clip(item.author, 120),
+      ...(typeof item.authorId === 'string' && item.authorId.trim() ? { authorId: clip(item.authorId, 80).trim() } : {}),
       status,
       pinned: Boolean(item.pinned) && status === 'published',
       ...(typeof item.pinnedAt === 'string' ? { pinnedAt: clip(item.pinnedAt, 40) } : {}),

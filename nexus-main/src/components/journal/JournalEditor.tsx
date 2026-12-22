@@ -28,6 +28,7 @@ import {
 } from '@/data/journal';
 import { clipboardText, pasteFieldText } from '@/lib/fieldPaste';
 import { classifyFile, uploadMedia } from '@/lib/feed';
+import { actor } from '@/lib/session';
 import { cn, generateId } from '@/lib/utils';
 import { AudioLines, Calendar, ChevronDown, Eye, FileText, Image as ImageIcon, ImagePlus, Maximize2, Minimize2, Paperclip, Pin, Search, Send, Trash2, Upload, Video, X } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type FC, type KeyboardEvent } from 'react';
@@ -826,7 +827,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     setCover(article && (article.cover.startsWith('lib:') || isUserCover(article.cover)) ? article.cover : '');
     const loadedDate = article && !categoryLocksDate(article.category) ? toInputDate(article.date) : todayInput();
     setDate(loadedDate);
-    setAuthorName(article?.author ?? author);
+    setAuthorName(article?.author ?? actor().name ?? author);
     setMedia(article?.media ?? []);
     setPinned(article?.pinned ?? false);
     setWriting(false);
@@ -921,7 +922,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
 
   function openFile(input: HTMLInputElement | null) {
     skipCover.current = Date.now() + 800;
-    window.setTimeout(() => input?.click(), 0);
+    input?.click();
   }
 
   async function runAttachment(file: File) {
@@ -1080,7 +1081,8 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
       category,
       cover,
       date,
-      author: authorName,
+      author: (article?.author || actor().name || authorName).trim(),
+      authorId: article?.authorId || actor().id,
       status,
       pinned,
       media,
@@ -1368,12 +1370,12 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           document.body,
         ) : null}
         {filesMenu ? createPortal(
-          <div data-composer-menu className="composer-pop fixed z-[80] flex flex-col overflow-y-auto overscroll-contain rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]" style={{ top: filesMenu.top, bottom: filesMenu.bottom, left: filesMenu.left, width: filesMenu.width, maxHeight: filesMenu.maxHeight }}>
+          <div data-composer-menu data-journal-overlay className="composer-pop pointer-events-auto fixed z-[80] flex flex-col overflow-y-auto overscroll-contain rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]" style={{ top: filesMenu.top, bottom: filesMenu.bottom, left: filesMenu.left, width: filesMenu.width, maxHeight: filesMenu.maxHeight, pointerEvents: 'auto' }}>
             <div role="menu" aria-label="Adicionar conteúdo" className="flex flex-col gap-[7px]">
-              <FileChoice icon={ImagePlus} label="Foto" onClick={() => { setFilesMenu(null); openFile(imageInput.current); }} />
-              <FileChoice icon={Video} label="Vídeo" onClick={() => { setFilesMenu(null); openFile(videoInput.current); }} />
-              <FileChoice icon={AudioLines} label="Áudio" onClick={() => { setFilesMenu(null); openFile(audioInput.current); }} />
-              <FileChoice icon={FileText} label="Documento" onClick={() => { setFilesMenu(null); openFile(documentInput.current); }} />
+              <FileChoice icon={ImagePlus} label="Foto" onClick={() => { openFile(imageInput.current); setFilesMenu(null); }} />
+              <FileChoice icon={Video} label="Vídeo" onClick={() => { openFile(videoInput.current); setFilesMenu(null); }} />
+              <FileChoice icon={AudioLines} label="Áudio" onClick={() => { openFile(audioInput.current); setFilesMenu(null); }} />
+              <FileChoice icon={FileText} label="Documento" onClick={() => { openFile(documentInput.current); setFilesMenu(null); }} />
             </div>
           </div>,
           document.body,

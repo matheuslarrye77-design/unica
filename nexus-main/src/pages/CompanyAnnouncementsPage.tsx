@@ -4,7 +4,6 @@ import { journalBorder } from '@/components/social/JournalNewsCard';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { useJournalArticles, useJournalSaved } from '@/components/journal/useJournal';
 import { archiveJournalArticle, articleSummary, canManageJournal, deleteJournalArticle, journalPlainText, purgeJournalArticle, readingMinutes, restoreJournalArticle, toggleJournalPin, toggleJournalSave, type JournalArticle, type JournalCategory } from '@/data/journal';
-import { currentUser } from '@/data/mockData';
 import { actor } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { PageHero } from '@/components/social/LilacWash';
@@ -280,7 +279,7 @@ export const CompanyAnnouncementsPage: FC = () => {
         <JournalEditor
           open={editorOpen}
           article={editing}
-          author={currentUser.name}
+          author={actor().name}
           onOpenChange={setEditorOpen}
         />
       ) : null}

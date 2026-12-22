@@ -10,6 +10,7 @@ import { PollDraftDialog, type PollDraft } from '@/components/social/PollDraftDi
 import { PostCard } from '@/components/social/PostCard';
 import { FeedPhoto, FrameVideo } from '@/components/social/PhotoGallery';
 import { ExpandProvider } from '@/components/social/ReadMore';
+import { PersonFace } from '@/components/social/PersonFace';
 import { personAvatar, RecognitionArtCard } from '@/components/social/RecognitionArtCard';
 import type { RecognitionDraft } from '@/components/social/RecognitionComposer';
 import type { Attachment, PollOption, PostBlock, SocialPost } from '@/components/social/types';
@@ -880,7 +881,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 
             {isRecognition && headline ? (
               <div className="relative mb-3 flex items-center gap-3 overflow-hidden rounded-2xl border border-gray-100 bg-white px-3 py-2.5 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-                <img src={authorAvatar} alt="" className="relative h-11 w-11 shrink-0 rounded-full bg-white object-cover ring-2 ring-white" />
+                <PersonFace src={authorAvatar} className="relative h-11 w-11 shrink-0 rounded-full object-cover ring-2 ring-white" iconClassName="h-5 w-5" />
                 <p className="relative min-w-0 flex-1 text-[16px] font-semibold leading-5 text-[#2C2438]">
                   {fromName.split(/\s+/)[0]} reconheceu <span className="text-[#3C3952]">{recognizedName}</span>
                 </p>
