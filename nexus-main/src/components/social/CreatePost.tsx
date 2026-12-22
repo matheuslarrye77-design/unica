@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Emoji, EmojiText } from '@/components/Emoji';
 import { MOODS } from '@/components/shell/TeamMood';
 import { isImageFile, uploadMedia } from '@/lib/feed';
+import { clipboardText, pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
 import { actor, useLivePhoto } from '@/lib/session';
 import { AudioTrim } from './AudioTrim';
 import { WaveAudio } from './WaveAudio';
@@ -456,6 +457,10 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   }
 
   function pasteMedia(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (clipboardText(event.clipboardData)) {
+      pasteFieldText(event);
+      return;
+    }
     const file = clipboardFile(event.clipboardData);
     if (!file) return;
     event.preventDefault();
@@ -845,7 +850,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       pasteMedia(event);
       return;
     }
-    const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
+    const text = pastedTopics(event.clipboardData);
     if (!text) return;
     event.preventDefault();
     writeAt(id, rim, text);
@@ -1289,7 +1294,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
         </div>
       </div>
       {menu && anchor ? createPortal(
-          <div data-composer-menu className={`composer-pop fixed z-[80] flex flex-col rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4] ${menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'}`} style={{ top: anchor.top, bottom: anchor.bottom, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight, height: menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? anchor.maxHeight : undefined }}>
+          <div data-composer-menu className={`composer-pop fixed z-[80] flex flex-col rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4] ${menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'}`} style={{ top: anchor.top, bottom: anchor.bottom, left: anchor.left, width: anchor.width, maxHeight: anchor.maxHeight, height: menu === 'face' && (faceTab === 'gif' || faceTab === 'emoji') ? anchor.maxHeight : undefined }}>
             {menu === 'face' ? (
               <div className={faceTab === 'gif' || faceTab === 'emoji' ? 'flex min-h-0 flex-1 flex-col' : undefined}>
                 <div role="tablist" aria-label="Conteúdo da publicação" className="mb-3 flex shrink-0 gap-1.5">

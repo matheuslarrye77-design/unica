@@ -1,7 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
 
 .login-screen {
-  --v1: #7466f5;
+  --v1: #4a00f5;
   --v2: #4f46e5;
   --v3: #a5b4fc;
   --ink: #14152b;
@@ -269,8 +269,8 @@
   font-weight: 700;
   color: #fff;
   cursor: pointer;
-  background: linear-gradient(90deg, #7b6cf7, #4a46e0);
-  box-shadow: 0 14px 26px -10px rgba(79, 70, 229, 0.7);
+  background: #4a00f5;
+  box-shadow: 0 14px 26px -10px rgba(74, 0, 245, 0.55);
   transition: transform 180ms var(--ease), filter 180ms var(--ease);
 }
 
@@ -435,7 +435,7 @@
 }
 
 .login-glass .login-logo b {
-  color: var(--v3);
+  color: #4a00f5;
 }
 
 .login-glass h2 {
@@ -502,8 +502,17 @@
   width: 100%;
   height: 100%;
   overflow: visible;
-  filter: drop-shadow(8px 14px 5px rgba(20, 18, 70, 0.25));
+  filter: drop-shadow(8px 14px 5px rgba(42, 0, 120, 0.25));
 }
+
+#login-ab stop:nth-child(1) { stop-color: #c4b5fd; }
+#login-ab stop:nth-child(2) { stop-color: #4a00f5; }
+#login-ab stop:nth-child(3) { stop-color: #2a0088; }
+#login-th stop:nth-child(1) { stop-color: #8b5cf6; }
+#login-th stop:nth-child(2) { stop-color: #2a0088; }
+.login-bee ellipse[fill="#1c1670"] { fill: #2a0088; }
+.login-bee g[stroke="#181350"] { stroke: #2a1068; }
+.login-bee g[stroke="#0f0d3a"] { stroke: #1a0848; }
 
 .login-bee .w {
   animation: login-flap 0.045s linear infinite alternate;

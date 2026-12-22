@@ -26,6 +26,7 @@ import {
   type JournalPiece,
   type JournalStatus,
 } from '@/data/journal';
+import { clipboardText, pasteFieldText } from '@/lib/fieldPaste';
 import { classifyFile, uploadMedia } from '@/lib/feed';
 import { cn, generateId } from '@/lib/utils';
 import { AudioLines, Calendar, ChevronDown, Eye, FileText, Image as ImageIcon, ImagePlus, Maximize2, Minimize2, Paperclip, Pin, Search, Send, Trash2, Upload, Video, X } from 'lucide-react';
@@ -677,7 +678,8 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       const fromEdge = root.dataset.edgeEnter === '1';
       delete root.dataset.edgeEnter;
       if (fromEdge && freshLineAfterBlock(root)) return;
-      insertText('\n');
+      if (!document.execCommand('insertText', false, '\n')) insertText('\n');
+      else syncFromDom();
       return;
     }
     delete root.dataset.edgeEnter;
@@ -709,18 +711,20 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
 
   function onPaste(event: ClipboardEvent<HTMLDivElement>) {
     const files = [...event.clipboardData.files];
-    event.preventDefault();
     rememberCaret();
+    if (clipboardText(event.clipboardData)) {
+      const room = CONTENT_LIMIT - plainLength;
+      pasteFieldText(event, room);
+      syncFromDom();
+      return;
+    }
+    event.preventDefault();
     if (files.length) {
       files.forEach((file) => {
         if (imageFile(file)) onImageFile(file);
         else onAttachment?.(file);
       });
-      return;
     }
-    const room = CONTENT_LIMIT - plainLength;
-    const text = event.clipboardData.getData('text/plain').slice(0, Math.max(0, room));
-    insertText(text);
   }
 
   return (
@@ -1364,7 +1368,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           document.body,
         ) : null}
         {filesMenu ? createPortal(
-          <div data-composer-menu className="composer-pop fixed z-[80] flex flex-col overflow-y-auto overscroll-contain rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ top: filesMenu.top, bottom: filesMenu.bottom, left: filesMenu.left, width: filesMenu.width, maxHeight: filesMenu.maxHeight }}>
+          <div data-composer-menu className="composer-pop fixed z-[80] flex flex-col overflow-y-auto overscroll-contain rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]" style={{ top: filesMenu.top, bottom: filesMenu.bottom, left: filesMenu.left, width: filesMenu.width, maxHeight: filesMenu.maxHeight }}>
             <div role="menu" aria-label="Adicionar conteúdo" className="flex flex-col gap-[7px]">
               <FileChoice icon={ImagePlus} label="Foto" onClick={() => { setFilesMenu(null); openFile(imageInput.current); }} />
               <FileChoice icon={Video} label="Vídeo" onClick={() => { setFilesMenu(null); openFile(videoInput.current); }} />

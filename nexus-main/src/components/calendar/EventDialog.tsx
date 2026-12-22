@@ -4,6 +4,7 @@ import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { isLeader, saveBirthDate } from '@/lib/institution';
 import { actor } from '@/lib/session';
 import { createEvent, notifyEvents, updateEvent, type AgendaEvent, type AgendaType } from '@/lib/events';
+import { pasteFieldText } from '@/lib/fieldPaste';
 import { cn } from '@/lib/utils';
 import { useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
@@ -295,7 +296,7 @@ export const EventDialog: FC<{
                   <input value={form.title} onChange={(change) => { setForm({ ...form, title: change.target.value }); setTitleError(false); }} placeholder="Título do evento" className={cn(field, titleError && 'border-[#e5484d]')} />
                 </div>
                 <div className="mb-3">
-                  <textarea value={form.description} onChange={(change) => setForm({ ...form, description: change.target.value })} placeholder="Descrição (opcional)" className={cn(field, 'h-[62px] resize-none py-2.5 leading-snug transition-[height,border-color,background] duration-300 focus:h-[150px]')} />
+                  <textarea value={form.description} onChange={(change) => setForm({ ...form, description: change.target.value })} onPaste={(event) => { pasteFieldText(event); }} placeholder="Descrição (opcional)" className={cn(field, 'h-[62px] resize-none py-2.5 leading-snug transition-[height,border-color,background] duration-300 focus:h-[150px]')} />
                 </div>
               </>
             )}

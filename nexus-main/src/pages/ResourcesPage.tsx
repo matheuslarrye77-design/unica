@@ -20,6 +20,7 @@ import {
   type DocumentCategory,
   type DocumentSystem,
 } from '@/data/documents';
+import { pasteFieldText } from '@/lib/fieldPaste';
 import { actor, authHeaders } from '@/lib/session';
 import { assertPermission, useInstitution } from '@/lib/institution';
 import { cn } from '@/lib/utils';
@@ -533,7 +534,7 @@ const DocumentEditor: FC<{
           <label className={`${legend} mt-2`} htmlFor="doc-titulo">Título</label>
           <textarea id="doc-titulo" className={cn('activity-field document-title', grown === 'title' && 'is-open')} value={title} placeholder="Digite o título do documento…" onChange={(event) => setTitle(event.target.value)} onFocus={(event) => { setGrown('title'); revealField(event); }} onBlur={() => setGrown(null)} />
           <label className={`${legend} mt-2`} htmlFor="doc-desc">Descrição</label>
-          <textarea id="doc-desc" className={cn('activity-field document-desc', grown === 'desc' && 'is-open')} value={description} placeholder="Escreva uma descrição…" onChange={(event) => setDescription(event.target.value)} onFocus={(event) => { setGrown('desc'); revealField(event); }} onBlur={() => setGrown(null)} />
+          <textarea id="doc-desc" className={cn('activity-field document-desc', grown === 'desc' && 'is-open')} value={description} placeholder="Escreva uma descrição…" onChange={(event) => setDescription(event.target.value)} onPaste={(event) => { pasteFieldText(event); }} onFocus={(event) => { setGrown('desc'); revealField(event); }} onBlur={() => setGrown(null)} />
           <span className={`${legend} mt-2`}>Categoria</span>
           <div className="flex min-h-[46px] items-center gap-1.5" role="group" aria-label="Categoria">
             {DOCUMENT_CATEGORIES.map((item) => {

@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { articleSummary, categoryLabel, resolveJournalAsset, type JournalArticle } from '@/data/journal';
 import { foldTeam } from '@/lib/teamDirectory';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
+import { clipboardText, pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
 import { classifyFile, createFeedPost, uploadMedia } from '@/lib/feed';
 import { recognitionLine } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
@@ -337,6 +338,10 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   }
 
   function pasteMedia(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (clipboardText(event.clipboardData)) {
+      pasteFieldText(event);
+      return;
+    }
     const direct = [...(event.clipboardData?.files ?? [])];
     const nested = [...(event.clipboardData?.items ?? [])].flatMap((item) => {
       if (item.kind !== 'file') return [];
@@ -649,14 +654,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     });
   }
 
-  function typeFlow(id: string, value: string, offset: number) {
-    const next = value.slice(0, MAX);
-    const caret = Math.min(offset, next.length);
-    flowCaret.current = { id, start: caret, end: caret };
-    setFlow((current) => current.map((item) => (item.id === id && item.type === 'text' ? { ...item, text: next } : item)));
-    focusFlow(id, caret);
-  }
-
   function shiftFlow(id: string, before: boolean, extra: string) {
     setFlow((current) => {
       const next = current.map((item) => ({ ...item }));
@@ -715,7 +712,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     return (
       <div key={piece.id} data-piece={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
         <EdgeCarets onKey={(event, before) => onFlowRim(event, piece.id, before)} onPaste={(event, before) => {
-          const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
+          const text = pastedTopics(event.clipboardData);
           if (!text) return;
           event.preventDefault();
           shiftFlow(piece.id, before, text);
@@ -758,17 +755,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                     setFlow((current) => current.map((row) => (row.id === item.gap!.id && row.type === 'text' ? { ...row, text: value } : row)));
                   }}
                   onSelect={(event) => { flowCaret.current = { id: item.gap!.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
-                  onKeyDown={(event) => {
-                    const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
-                    const enter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey;
-                    if (!typing && !enter) return;
-                    event.preventDefault();
-                    const node = event.currentTarget;
-                    const start = node.selectionStart ?? item.gap!.text.length;
-                    const end = node.selectionEnd ?? start;
-                    const inserted = enter ? '\n' : event.key;
-                    typeFlow(item.gap!.id, `${item.gap!.text.slice(0, start)}${inserted}${item.gap!.text.slice(end)}`, start + inserted.length);
-                  }}
                   className="h-24 w-3 shrink-0 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
                 />
               ) : null}
@@ -796,17 +782,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
                 }}
                 onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
-                onKeyDown={(event) => {
-                  const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
-                  const enter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey;
-                  if (!typing && !enter) return;
-                  event.preventDefault();
-                  const node = event.currentTarget;
-                  const start = node.selectionStart ?? piece.text.length;
-                  const end = node.selectionEnd ?? start;
-                  const inserted = enter ? '\n' : event.key;
-                  typeFlow(piece.id, `${piece.text.slice(0, start)}${inserted}${piece.text.slice(end)}`, start + inserted.length);
-                }}
                 className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
               />
             </div>,
@@ -836,15 +811,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               fitComposerField(event.target, beforeMedia, 4000);
             }}
             onSelect={(event) => { flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.ctrlKey || event.metaKey) return;
-              const node = event.currentTarget;
-              const start = node.selectionStart ?? node.value.length;
-              const end = node.selectionEnd ?? start;
-              const next = `${node.value.slice(0, start)}\n${node.value.slice(end)}`;
-              event.preventDefault();
-              typeFlow(piece.id, next, start + 1);
-            }}
             placeholder={!hasText && !hasMedia && index === flow.findIndex((item) => item.type === 'text') ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : ''}
             className="w-full resize-none overflow-hidden bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
           />,
@@ -896,7 +862,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                     <ChevronDown className={`h-4 w-4 text-[#8a85a0] ${pick === 'person' ? 'rotate-180' : ''}`} />
                   </button>
                   {pick === 'person' ? (
-                    <div role="listbox" className="absolute right-0 left-0 z-20 mt-1 max-h-[190px] overflow-y-auto rounded-[22px] bg-white p-1.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+                    <div role="listbox" className="absolute right-0 left-0 z-20 mt-1 max-h-[190px] overflow-y-auto rounded-[22px] bg-white p-1.5 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]">
                       {others.map((item) => (
                         <button key={item.id} type="button" role="option" onClick={() => { setPersonId(item.id); setPick(null); }} className={`flex w-full items-center gap-2.5 rounded-[14px] px-2.5 py-2 text-left text-[13.5px] ${item.id === personId ? 'font-semibold text-[#4f33b8]' : ''}`}>
                           <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-[#ece6ff] text-[10px] font-bold text-[#4f33b8]">{item.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</span>
@@ -1044,14 +1010,14 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               </button>
             )}
             {!isRecognition && faceMenu ? (
-              <div role="menu" aria-label="Emojis, GIFs e figurinhas" className="absolute bottom-16 left-16 z-20 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+              <div role="menu" aria-label="Emojis, GIFs e figurinhas" className="absolute bottom-16 left-16 z-20 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]">
                 <MenuItem icon={Smile} label="Emojis" onClick={() => { setPanel('emoji'); setFaceMenu(false); setPreview(false); }} />
                 <MenuItem icon={Sticker} label="Figurinhas" onClick={() => { setPanel('sticker'); setFaceMenu(false); setPreview(false); }} />
                 <MenuItem icon={ImagePlay} label="GIFs" onClick={() => { setPanel('gif'); setFaceMenu(false); setPreview(false); }} />
               </div>
             ) : null}
             {menu ? (
-              <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-16 left-4 z-20 flex max-h-[min(420px,calc(100dvh-8rem))] w-[220px] flex-col gap-[7px] overflow-y-auto rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+              <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-16 left-4 z-20 flex max-h-[min(420px,calc(100dvh-8rem))] w-[220px] flex-col gap-[7px] overflow-y-auto rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]">
                 <MenuItem icon={ListChecks} label="Enquete" onClick={openPoll} />
                 <MenuItem icon={ImagePlus} label="Foto" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'image/jpeg,image/png,image/webp,image/gif'; input.click(); }} />
                 <MenuItem icon={Video} label="Vídeo" onClick={() => { setMenu(false); const input = fileRef.current; if (!input) return; input.accept = 'video/*'; input.click(); }} />

@@ -7,6 +7,7 @@ import { ComposerExtras } from './ComposerExtras';
 import { EdgeCarets } from './EdgeCarets';
 import { RecordingBar } from './RecordingBar';
 import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, textRowVisible } from './composerBreak';
+import { clipboardText, pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
 import { actor, shownAvatar, useLivePhoto } from '@/lib/session';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
@@ -254,6 +255,10 @@ export const Comments: FC<{
   }
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (clipboardText(event.clipboardData)) {
+      pasteFieldText(event);
+      return;
+    }
     const data = event.clipboardData;
     const direct = [...data.files].find((file) => file.type.startsWith('image/') || file.type.startsWith('video/'));
     const file = direct ?? [...data.items].map((item) => (item.kind === 'file' ? item.getAsFile() : null)).find((item) => item && (item.type.startsWith('image/') || item.type.startsWith('video/')));
@@ -359,20 +364,6 @@ export const Comments: FC<{
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>, index: number) {
     const field = event.currentTarget;
     mark(field);
-    const id = field.dataset.block ?? '';
-    const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
-    if ((event.key === 'Enter' && !event.ctrlKey && !event.metaKey) || (onlyNewlines(field.value) && typing)) {
-      event.preventDefault();
-      const start = field.selectionStart ?? field.value.length;
-      const end = field.selectionEnd ?? start;
-      const inserted = event.key === 'Enter' ? '\n' : event.key;
-      const value = `${field.value.slice(0, start)}${inserted}${field.value.slice(end)}`;
-      write(id, value);
-      const caret = start + inserted.length;
-      place.current = { id: id || place.current.id, offset: caret };
-      focusText(id, caret);
-      return;
-    }
     const atStart = field.selectionStart === 0 && field.selectionEnd === 0;
     const atEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
     if ((event.key === 'Backspace' || event.key === 'Delete') && atStart) {
@@ -446,7 +437,7 @@ export const Comments: FC<{
     return (
       <div key={piece.id} data-piece={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : wide ? 'relative w-full' : 'relative w-full max-w-full'}>
         <EdgeCarets onKey={(event, before) => onRimKey(event, piece.id, before)} onPaste={(event, before) => {
-          const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
+          const text = pastedTopics(event.clipboardData);
           if (!text) return;
           event.preventDefault();
           shiftText(piece.id, before, text);
@@ -565,7 +556,7 @@ export const Comments: FC<{
     <div className="relative flex shrink-0 items-center gap-0.5">
       <button type="button" data-comment-tool aria-label="Adicionar conteúdo" aria-expanded={addOpen} onMouseDown={() => { const id = place.current.id; const field = fields.current[id]; if (field) mark(field); }} onClick={() => { setAddOpen((open) => !open); setPanel(null); }} className={commentTool(addOpen)}><Plus className="h-[19px] w-[19px]" strokeWidth={2} /></button>
       {addOpen ? (
-        <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-12 left-0 z-30 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+        <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-12 left-0 z-30 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]">
           <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('emoji'); }}><Smile className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Emojis</button>
           <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('sticker'); }}><Sticker className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Figurinhas</button>
           <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('gif'); }}><ImagePlay className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />GIFs</button>

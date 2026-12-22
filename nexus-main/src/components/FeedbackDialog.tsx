@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { clipboardText, pasteFieldText } from '@/lib/fieldPaste';
 import { uploadMedia } from '@/lib/feed';
 import { submitFeedback, type FeedbackItem, type SuggestionAttachment } from '@/lib/institution';
 import { ImagePlus, MessageSquare, X } from 'lucide-react';
@@ -138,6 +139,10 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
               <div>
                 <label htmlFor="feedback-mensagem" className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Mensagem</label>
                 <textarea id="feedback-mensagem" value={message} maxLength={MESSAGE_LIMIT} rows={3} onChange={(event) => { setMessage(event.target.value.slice(0, MESSAGE_LIMIT)); const node = event.target; node.style.height = 'auto'; node.style.height = `${node.scrollHeight}px`; }} onPaste={(event) => {
+                  if (clipboardText(event.clipboardData)) {
+                    pasteFieldText(event);
+                    return;
+                  }
                   const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
                   const fromItems = files.length ? files : [...event.clipboardData.items].flatMap((item) => {
                     if (!item.type.startsWith('image/')) return [];

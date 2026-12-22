@@ -7,10 +7,11 @@ import { type JournalCommentBlock, type JournalCommentMedia } from '@/data/journ
 import { EdgeCarets } from '@/components/social/EdgeCarets';
 import { RecordingBar } from '@/components/social/RecordingBar';
 import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, textRowVisible } from '@/components/social/composerBreak';
+import { pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
 import { classifyFile, uploadMedia } from '@/lib/feed';
 import { generateId } from '@/lib/utils';
 import { AudioLines, FileText, ImagePlay, ImagePlus, Mic, Plus, Send, Smile, Sticker, Video, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FC, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type FC, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 type Piece =
@@ -316,7 +317,7 @@ export const JournalCommentBox: FC<{
     <div className="relative flex shrink-0 items-center">
       <button type="button" aria-label="Adicionar conteúdo" aria-expanded={addOpen} onClick={() => { setAddOpen((open) => !open); setPanel(null); }} className={commentTool(addOpen)}><Plus className="h-[19px] w-[19px]" strokeWidth={2} /></button>
       {addOpen ? (
-        <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-12 left-0 z-30 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+        <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-12 left-0 z-30 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]">
           <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('emoji'); }}><Smile className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Emojis</button>
           <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('sticker'); }}><Sticker className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Figurinhas</button>
           <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('gif'); }}><ImagePlay className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />GIFs</button>
@@ -345,17 +346,7 @@ export const JournalCommentBox: FC<{
         }}
         onFocus={(event) => remember(piece.id, event.currentTarget)}
         onSelect={(event) => remember(piece.id, event.currentTarget)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' || event.ctrlKey || event.metaKey) return;
-          const node = event.currentTarget;
-          const start = node.selectionStart ?? node.value.length;
-          const end = node.selectionEnd ?? start;
-          const next = `${node.value.slice(0, start)}\n${node.value.slice(end)}`;
-          event.preventDefault();
-          updateText(piece.id, next);
-          caret.current = { id: piece.id, start: start + 1, end: start + 1 };
-          focusPiece(piece.id, start + 1);
-        }}
+        onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { pasteFieldText(event); }}
         className={`min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd] ${roomy ? 'min-h-[28px] w-full' : 'min-h-[38px]'}`}
       />
     );
@@ -366,7 +357,7 @@ export const JournalCommentBox: FC<{
     return (
       <div key={piece.id} data-piece={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative block w-full max-w-full'}>
         <EdgeCarets onKey={(event, before) => onRimKey(event, piece.id, before)} onPaste={(event, before) => {
-          const text = event.clipboardData.getData('text').replace(/\r\n/g, '\n');
+          const text = pastedTopics(event.clipboardData);
           if (!text) return;
           event.preventDefault();
           shiftText(piece.id, before, text);
@@ -397,21 +388,7 @@ export const JournalCommentBox: FC<{
         onChange={(event) => { updateText(piece.id, event.target.value); remember(piece.id, event.target); }}
         onFocus={(event) => remember(piece.id, event.currentTarget)}
         onSelect={(event) => remember(piece.id, event.currentTarget)}
-        onKeyDown={(event) => {
-          const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
-          const enter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey;
-          if (!typing && !enter) return;
-          event.preventDefault();
-          const node = event.currentTarget;
-          const start = node.selectionStart ?? piece.text.length;
-          const end = node.selectionEnd ?? start;
-          const inserted = enter ? '\n' : event.key;
-          const value = `${piece.text.slice(0, start)}${inserted}${piece.text.slice(end)}`;
-          const offset = start + inserted.length;
-          updateText(piece.id, value);
-          caret.current = { id: piece.id, start: offset, end: offset };
-          focusPiece(piece.id, offset);
-        }}
+        onPaste={(event) => { pasteFieldText(event); }}
         className="h-24 w-3 shrink-0 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
       />
     );
@@ -449,21 +426,7 @@ export const JournalCommentBox: FC<{
                 onChange={(event) => { updateText(piece.id, event.target.value); remember(piece.id, event.target); }}
                 onFocus={(event) => remember(piece.id, event.currentTarget)}
                 onSelect={(event) => remember(piece.id, event.currentTarget)}
-                onKeyDown={(event) => {
-                  const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
-                  const enter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey;
-                  if (!typing && !enter) return;
-                  event.preventDefault();
-                  const node = event.currentTarget;
-                  const start = node.selectionStart ?? piece.text.length;
-                  const end = node.selectionEnd ?? start;
-                  const inserted = enter ? '\n' : event.key;
-                  const value = `${piece.text.slice(0, start)}${inserted}${piece.text.slice(end)}`;
-                  const offset = start + inserted.length;
-                  updateText(piece.id, value);
-                  caret.current = { id: piece.id, start: offset, end: offset };
-                  focusPiece(piece.id, offset);
-                }}
+                onPaste={(event) => { pasteFieldText(event); }}
                 className="absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-[#1f1b2e] outline-none"
               />
             </div>,

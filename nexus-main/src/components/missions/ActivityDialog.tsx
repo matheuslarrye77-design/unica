@@ -2,6 +2,7 @@ import { type FC, type FocusEvent, type FormEvent, useEffect, useRef, useState }
 import { Calendar } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { ACTIVITY_ASSIGNEES, CHANNEL_LABEL, PRIORITY_LABEL, missionChannels, type Activity, type ActivityDraft, type ActivityPriority, type ActivityStatus, type MissionChannel } from '@/data/activities';
+import { pasteFieldText } from '@/lib/fieldPaste';
 import { isLeader } from '@/lib/institution';
 import { actor } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -128,7 +129,7 @@ export const ActivityDialog: FC<{
             {error ? <p className="mt-1 text-sm text-destructive">{error}</p> : null}
 
             <label className={legend} htmlFor="atividade-descricao">Descrição</label>
-            <textarea id="atividade-descricao" className={cn('activity-field activity-desc', grown === 'desc' && 'is-open')} maxLength={1000} value={description} placeholder="Escreva uma descrição…" onChange={(event) => setDescription(event.target.value)} onFocus={(event) => { setGrown('desc'); revealField(event); }} onBlur={() => setGrown(null)} />
+            <textarea id="atividade-descricao" className={cn('activity-field activity-desc', grown === 'desc' && 'is-open')} maxLength={1000} value={description} placeholder="Escreva uma descrição…" onChange={(event) => setDescription(event.target.value)} onPaste={(event) => { pasteFieldText(event); }} onFocus={(event) => { setGrown('desc'); revealField(event); }} onBlur={() => setGrown(null)} />
 
             <span className={legend}>Prioridade</span>
             <div className="flex min-h-[46px] items-center gap-1.5" role="group" aria-label="Prioridade">

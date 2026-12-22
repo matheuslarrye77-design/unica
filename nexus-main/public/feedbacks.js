@@ -5,6 +5,40 @@ const COL=['#ece6ff','#ffe3ef','#dff4ff','#fff0d6','#dff7ee','#f3e4ff','#ffe9e0'
 const colOf=n=>COL[[...String(n||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%COL.length];
 const I=(p,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const P={play:'<path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/>',pause:'<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>',aud:'<path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/>',reply:'<path d="M5 4v7a3 3 0 0 0 3 3h11M15 10l4 4-4 4"/>',chev:'<path d="m6 9 6 6 6-6"/>',smile:'<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>',send:'<path d="M21 3 3 10l7 3 3 7z"/><path d="m10 13 11-10"/>'};
+function pastedTopics(data){
+  const plain=String(data&& (data.getData('text/plain')||data.getData('text'))||'').replace(/\r\n/g,'\n').replace(/\r/g,'\n');
+  const html=String(data&&data.getData('text/html')||'');
+  if(!html||!/<(ul|ol|li)\b|mso-list|MsoList/i.test(html)) return plain;
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  const lines=[];
+  const bullet=/^[\u2022\u00b7\u25cf\u25cb\u25aa\u25e6\u2043\-*]\s*/;
+  const walk=(node, depth)=>{
+    if(!node) return;
+    if(node.nodeType===1&&(node.tagName==='UL'||node.tagName==='OL')){
+      let n=1;
+      [...node.children].forEach(child=>{
+        if(child.tagName!=='LI'){walk(child, depth); return}
+        const nested=[...child.children].filter(item=>item.tagName==='UL'||item.tagName==='OL');
+        const body=[...child.childNodes].filter(item=>!(item.nodeType===1&&(item.tagName==='UL'||item.tagName==='OL'))).map(item=>item.textContent||'').join('').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim().replace(bullet,'');
+        lines.push('  '.repeat(depth)+(node.tagName==='OL'?n+'. ':'• ')+body);
+        n+=1;
+        nested.forEach(list=>walk(list, depth+1));
+      });
+      return;
+    }
+    if(node.nodeType===1&&(node.tagName==='P'||node.tagName==='DIV')&&/mso-list|MsoList/i.test((node.className||'')+' '+(node.getAttribute('style')||''))){
+      const body=String(node.textContent||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim().replace(bullet,'');
+      if(body) lines.push('• '+body);
+      return;
+    }
+    [...(node.childNodes||[])].forEach(child=>walk(child, depth));
+  };
+  walk(doc.body, 0);
+  const listed=lines.join('\n').trim();
+  const score=text=>(String(text).match(/(^|\n)\s*(?:[•●○▪▫‣⁃*-]|\d+[.)])\s+\S/g)||[]).length;
+  if(listed&&(score(listed)>score(plain)||!plain.trim())) return listed;
+  return plain;
+}
 function FMT(t){
   return esc(t).replace(/(^|\s)(@[\p{L}\p{N}_]+)/gu,'$1<span class="mn">$2</span>').replace(/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*/gu,emoji=>emojiImg(emoji));
 }
@@ -976,6 +1010,20 @@ $('feed').onclick=e=>{
   }
 };
 $('feed').addEventListener('input',e=>{if(e.target.matches('[data-rin]'))updRSend()});
+$('feed').addEventListener('paste',e=>{
+  if(!e.target.matches('[data-rin],[data-medit],[data-redit]')) return;
+  const plain=String(e.clipboardData?.getData('text/plain')||'').replace(/\r\n/g,'\n');
+  const text=pastedTopics(e.clipboardData);
+  if(!text.trim()||text===plain) return;
+  e.preventDefault();
+  e.target.focus();
+  if(!document.execCommand('insertText', false, text)){
+    const start=e.target.selectionStart??e.target.value.length;
+    const end=e.target.selectionEnd??start;
+    e.target.setRangeText(text, start, end, 'end');
+    e.target.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+});
 $('feed').addEventListener('keydown',e=>{
   if(e.target.matches('[data-medit],[data-redit]')){
     const box=e.target.closest('.msg');
@@ -1491,7 +1539,26 @@ $('menu').onclick=e=>{
   if(kind==='poll') openPoll();
 };
 Object.entries({fImg:'image', fVid:'video', fAud:'audio', fDoc:'document'}).forEach(([id,kind])=>{$(id).onchange=e=>{void addFiles(e.target.files, kind); e.target.value=''}});
-$('comp').addEventListener('paste',e=>{if(!e.target.matches('textarea'))return; const fs=[...(e.clipboardData?.files||[])]; if(fs.length){e.preventDefault(); void addFiles(fs)}});
+$('comp').addEventListener('paste',e=>{
+  if(!e.target.matches('textarea'))return;
+  const plain=String(e.clipboardData?.getData('text/plain')||'').replace(/\r\n/g,'\n');
+  const text=pastedTopics(e.clipboardData);
+  if(text.trim()){
+    if(text!==plain){
+      e.preventDefault();
+      e.target.focus();
+      if(!document.execCommand('insertText', false, text)){
+        const start=e.target.selectionStart??e.target.value.length;
+        const end=e.target.selectionEnd??start;
+        e.target.setRangeText(text, start, end, 'end');
+        e.target.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    }
+    return;
+  }
+  const fs=[...(e.clipboardData?.files||[])];
+  if(fs.length){e.preventDefault(); void addFiles(fs)}
+});
 $('comp').addEventListener('input',e=>{
   if(!e.target.matches('textarea[data-piece]')) return;
   const piece=pieces.find(item=>item.id===e.target.dataset.piece);
@@ -1553,14 +1620,10 @@ $('comp').addEventListener('keydown',e=>{
   }
   if(!e.target.matches('textarea[data-piece]')) return;
   if(e.key==='Enter'&&!e.isComposing&&e.target.closest('.tfield.tail')){
-    const id=e.target.dataset.piece;
-    const start=e.target.selectionStart;
     requestAnimationFrame(()=>{
       readPieces();
-      focusId=id;
-      drawPieces(true);
-      const field=pieceField(id);
-      if(field){field.focus({preventScroll:true}); const pos=Math.min(start+1, field.value.length); field.setSelectionRange(pos, pos); rememberCaret(field)}
+      paintLine(e.target);
+      rememberCaret(e.target);
     });
   }
   if(e.key==='Escape'&&editing){e.preventDefault(); resetPieces()}
