@@ -179,8 +179,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const id = focusId.current;
     const field = fields.current[id];
     const saved = spot.current;
-    const live = Boolean(field && document.activeElement === field);
-    const offset = live ? field.selectionStart : saved?.kind === 'text' && saved.id === id ? saved.offset : (field?.selectionStart ?? 0);
+    const offset = field && document.activeElement === field ? field.selectionStart : saved?.kind === 'text' && saved.id === id ? saved.offset : (field?.selectionStart ?? 0);
     spot.current = { kind: 'text', id, offset, atEnd: offset === (field?.value.length ?? 0) };
   }
 
