@@ -27,14 +27,19 @@ import { FirstAccessPage } from './pages/FirstAccessPage';
 import { PostPage } from './pages/PostPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { LOGIN_REQUIRED } from './lib/loginGate';
-import { restoreSession, actor } from './lib/session';
+import { getSessionUser, restoreSession, actor } from './lib/session';
+import { loadFeed } from './lib/feed';
 import { markFirstAccessDone, useInstitution } from './lib/institution';
 
 const RequireSession: FC<{ children: ReactNode }> = ({ children }) => {
   const [state, setState] = useState<'loading' | 'in' | 'out'>(LOGIN_REQUIRED ? 'loading' : 'in');
   useEffect(() => {
     if (!LOGIN_REQUIRED) return;
-    void restoreSession().then((user) => setState(user ? 'in' : 'out'));
+    if (getSessionUser()) void loadFeed().catch(() => undefined);
+    void restoreSession().then((user) => {
+      setState(user ? 'in' : 'out');
+      if (user) void loadFeed().catch(() => undefined);
+    });
   }, []);
   if (state === 'loading') return null;
   if (state === 'out') return <Navigate to="/login" replace />;

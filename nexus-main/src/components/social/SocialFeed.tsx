@@ -1,7 +1,7 @@
 import { MuralTop } from './MuralTop';
 import { type FC, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { classifyFile, commentFeedPost, createFeedPost, deleteFeedComment, deleteFeedPost, likeFeedComment, likeFeedPost, loadFeed, saveFeedPost, shareFeedPost, updateFeedPost, uploadMedia, voteFeedPost, type Repost } from '@/lib/feed';
+import { classifyFile, commentFeedPost, createFeedPost, deleteFeedComment, deleteFeedPost, likeFeedComment, likeFeedPost, loadFeed, readCachedFeed, saveFeedPost, shareFeedPost, updateFeedPost, uploadMedia, voteFeedPost, type Repost } from '@/lib/feed';
 import { actor, useDemoProfile } from '@/lib/session';
 import { isLeader, refreshMoods, useInstitution } from '@/lib/institution';
 import { usePageSearch } from '@/lib/pageSearch';
@@ -24,8 +24,9 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const user = actor();
   const [params, setParams] = useSearchParams();
   const { isLeader: gestao } = useInstitution();
-  const [posts, setPosts] = useState<SocialPost[]>([]);
-  const [reposts, setReposts] = useState<Repost[]>([]);
+  const cached = readCachedFeed();
+  const [posts, setPosts] = useState<SocialPost[]>(() => cached?.posts ?? []);
+  const [reposts, setReposts] = useState<Repost[]>(() => cached?.reposts ?? []);
   const slots = useRef<Record<string, CommentSlot | null>>({});
   const waiting = useRef<Record<string, CommentMedia[]>>({});
   const [savedOnly, setSavedOnly] = useState(false);
@@ -269,7 +270,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const visiblePosts = (mode === 'recognition' ? posts.filter((post) => post.kind === 'recognition') : posts).filter((post) => (!savedOnly || post.saved) && matchesQuery(post) && (post.kind !== 'recognition' || gestao || sameAuthor(post.authorId, post.author) || foldName(post.recognizedName) === foldName(user.name)));
   function canRemove(post: SocialPost) {
     if (post.kind === 'recognition') return gestao;
-    return sameAuthor(post.authorId, post.author);
+    return sameAuthor(post.authorId, post.author) || gestao;
   }
   const visibleReposts = (mode === 'recognition'
     ? reposts.filter((repost) => posts.find((post) => post.id === repost.originalId)?.kind === 'recognition')

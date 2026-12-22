@@ -4,7 +4,7 @@ import { useEffect, useState, type FC, type ReactNode } from 'react';
 import { forgetSticker, keepSticker, stickerIsSaved } from '@/lib/stickers';
 import { WaveAudio } from './WaveAudio';
 import { shownBesideMedia } from './composerBreak';
-import { FrameVideo, ZoomImage } from './PhotoGallery';
+import { FeedPhoto, FrameVideo, ZoomImage } from './PhotoGallery';
 import { StickerImage } from './StickerImage';
 import type { CommentBlock, CommentMedia } from './types';
 
@@ -248,7 +248,7 @@ function CommentMediaBlock({ media, saveStickers }: { media?: CommentMedia[]; sa
       {visuals.some((item) => item.kind === 'image') ? (
         <div className="mt-1.5 flex w-full flex-col gap-2">
           {visuals.filter((item) => item.kind === 'image').map((item, index) => (
-            <ZoomImage natural key={`${item.url}-${index}`} src={item.url} alt="Foto" className="block h-auto w-full max-w-full rounded-xl" />
+            <FeedPhoto key={`${item.url}-${index}`} src={item.url} alt="Foto" className="rounded-xl" />
           ))}
         </div>
       ) : null}

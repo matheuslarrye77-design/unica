@@ -1,6 +1,6 @@
 import type { SocialPost } from '@/components/social/types';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
-import { authHeaders, getDemoId } from '@/lib/session';
+import { authHeaders, getDemoId, getSessionUser } from '@/lib/session';
 
 const DIRECT = 4 * 1024 * 1024;
 
@@ -216,8 +216,47 @@ function sendChunk(id: string, blob: Blob, offset: number, onProgress?: (loaded:
   });
 }
 
+type FeedPayload = { posts: SocialPost[]; reposts: Repost[] };
+
+function feedCacheKey() {
+  const owner = LOGIN_REQUIRED ? (getSessionUser()?.id ?? '') : getDemoId();
+  return owner ? `unica-feed-cache:${owner}` : '';
+}
+
+export function readCachedFeed(): FeedPayload | null {
+  const key = feedCacheKey();
+  if (!key) return null;
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(key) ?? 'null') as FeedPayload | null;
+    if (!parsed || !Array.isArray(parsed.posts) || !Array.isArray(parsed.reposts)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedFeed(feed: FeedPayload) {
+  const key = feedCacheKey();
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ posts: feed.posts, reposts: feed.reposts }));
+  } catch {
+    /* o mural continua pela rede se o cache local encher */
+  }
+}
+
+let feedInflight: Promise<FeedPayload> | null = null;
+
 export function loadFeed() {
-  return request<{ posts: SocialPost[]; reposts: Repost[] }>('/api/feed');
+  if (!feedInflight) {
+    feedInflight = request<FeedPayload>('/api/feed').then((feed) => {
+      writeCachedFeed(feed);
+      return feed;
+    }).finally(() => {
+      feedInflight = null;
+    });
+  }
+  return feedInflight;
 }
 
 export function createFeedPost(body: { body: string; image?: string; images?: string[]; blocks?: SocialPost['blocks']; attachment?: SocialPost['attachment']; attachments?: SocialPost['attachments']; poll?: SocialPost['poll']; pollMultiple?: boolean; pollShowVoters?: boolean; pollClosesAt?: string; kind?: 'recognition' | 'announcement'; recognizedName?: string; recognizedBy?: string; receivedRecognition?: boolean; tag?: string; audience?: 'team' | 'management'; mood?: string; moodAudience?: 'team' | 'management' | 'self'; shareMood?: boolean; bannerTitle?: string; journalHref?: string; journalCategory?: string; journalExcerpt?: string; caption?: string; comment?: string; nonce?: string }) {

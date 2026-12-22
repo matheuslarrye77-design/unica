@@ -1,7 +1,7 @@
 import { Emoji } from '@/components/Emoji';
 import { MOODS } from '@/components/shell/TeamMood';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Award, FileText, Lock, MoreHorizontal } from 'lucide-react';
+import { Award, FileText, Lock, Megaphone, MoreHorizontal } from 'lucide-react';
 import { photoSrc } from '@/lib/photoSrc';
 import { shownAvatar, useLivePhoto } from '@/lib/session';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
@@ -128,7 +128,8 @@ export const PostCard: FC<{
   const decorations = composed ? blocks.filter((block) => block.type === 'image' && block.display) : [];
   const mood = MOODS.find((item) => item.emoji === post.mood);
   const recognition = post.kind === 'recognition';
-  const area = [!recognition && kindLabel[post.kind] ? kindLabel[post.kind] : null, post.time].filter(Boolean).join(' · ');
+  const announcement = post.kind === 'announcement';
+  const area = [!recognition && !announcement && kindLabel[post.kind] ? kindLabel[post.kind] : null, post.time].filter(Boolean).join(' · ');
   const [editing, setEditing] = useState(false);
   useLivePhoto();
   useTeamDirectory();
@@ -169,9 +170,15 @@ export const PostCard: FC<{
               Reconhecimento
             </span>
           ) : null}
+          {announcement ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">
+              <Megaphone className="h-3.5 w-3.5 text-[#7c5cf5]" />
+              Comunicado
+            </span>
+          ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label="Mais ações" className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${recognition ? 'text-[#827A91]' : 'text-muted-foreground'}`}>
+            <button type="button" aria-label="Mais ações" className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${recognition || announcement ? 'text-[#827A91]' : 'text-muted-foreground'}`}>
               <MoreHorizontal className="h-4 w-4" />
             </button>
           </DropdownMenuTrigger>

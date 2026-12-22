@@ -99,6 +99,8 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
         alt={passive ? alt : ''}
         draggable={false}
         className="feed-frame-photo"
+        loading="lazy"
+        decoding="async"
         ref={photo}
         onLoad={(event) => remember(event.currentTarget)}
         onError={() => setFailed(true)}
