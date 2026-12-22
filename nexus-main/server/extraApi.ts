@@ -25,7 +25,7 @@ import { gifMediaUrl, searchGifs } from './giphy.mjs';
 import { handleStickerRequest, stickerMediaUrl } from './stickers.mjs';
 import { dataDir } from './dataDir.mjs';
 import { commitDocument, readDocument } from './durable.mjs';
-import { liveAvatar, readProfilePhotos, saveProfilePhoto } from './profilePhotos.mjs';
+import { hydrateProfilePhotos, liveAvatar, readProfilePhotos, saveProfilePhoto } from './profilePhotos.mjs';
 import { handlePhoto, handleUpload } from './uploads.js';
 import { handleGoals } from './goalsApi.mjs';
 import { canSeeMood, canSeePost, cleanAudience, cleanMood, cleanMoodAudience } from './postPrivacy.mjs';
@@ -462,6 +462,35 @@ export function extraApi(): Connect.NextHandleFunction {
   function saveJournal(store: { initialized: boolean; articles: unknown[]; deletedIds: string[]; saved?: Record<string, string[]>; documentSaved?: Record<string, string[]>; covers?: { id: string; url: string; createdAt: string }[] }) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(journalFile, JSON.stringify({ ...store, covers: store.covers ?? keptCovers(), saved: store.saved ?? {}, documentSaved: store.documentSaved ?? {} }));
+  }
+
+  async function keepJournal(store: { initialized: boolean; articles: unknown[]; deletedIds: string[]; saved?: Record<string, string[]>; documentSaved?: Record<string, string[]>; covers?: { id: string; url: string; createdAt: string }[] }) {
+    saveJournal(store);
+    try {
+      await commitDocument('journal', { ...store, covers: store.covers ?? keptCovers(), saved: store.saved ?? {}, documentSaved: store.documentSaved ?? {} });
+    } catch {
+      console.error('[unica] journal write', 'failed');
+    }
+  }
+
+  async function loadJournalDurable() {
+    try {
+      const remote = await readDocument('journal');
+      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { initialized?: boolean; articles?: unknown; deletedIds?: unknown; saved?: unknown; documentSaved?: unknown; covers?: unknown } }).payload : null;
+      if (payload && typeof payload === 'object' && (payload.initialized || Array.isArray(payload.articles))) {
+        saveJournal({
+          initialized: Boolean(payload.initialized) || (Array.isArray(payload.articles) && payload.articles.length > 0),
+          articles: Array.isArray(payload.articles) ? payload.articles : [],
+          deletedIds: Array.isArray(payload.deletedIds) ? payload.deletedIds.filter((id): id is string => typeof id === 'string') : [],
+          saved: readSavedMap(payload.saved),
+          documentSaved: readSavedMap(payload.documentSaved),
+          covers: readCovers(payload.covers),
+        });
+      }
+    } catch {
+      /* o arquivo local segue valendo */
+    }
+    return loadJournal();
   }
 
   function presentJournal(store: { initialized: boolean; articles: unknown[]; deletedIds: string[] }) {
@@ -1384,15 +1413,16 @@ export function extraApi(): Connect.NextHandleFunction {
 
   function readLocalFeedbackChat() {
     try {
-      const parsed = JSON.parse(fs.readFileSync(feedbackFile, 'utf8')) as { messages?: unknown; announcement?: unknown; seeded?: unknown; examples?: unknown };
+      const parsed = JSON.parse(fs.readFileSync(feedbackFile, 'utf8')) as { messages?: unknown; announcement?: unknown; seeded?: unknown; examples?: unknown; deletedIds?: unknown };
       return {
         messages: Array.isArray(parsed.messages) ? parsed.messages as ChatMessage[] : [],
         announcement: parsed.announcement,
         seeded: parsed.seeded === true,
         examples: parsed.examples === true,
+        deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds.map((id) => String(id)).filter(Boolean) : [],
       };
     } catch {
-      return { messages: [] as ChatMessage[], announcement: null as unknown, seeded: false, examples: false };
+      return { messages: [] as ChatMessage[], announcement: null as unknown, seeded: false, examples: false, deletedIds: [] as string[] };
     }
   }
 
@@ -1408,34 +1438,40 @@ export function extraApi(): Connect.NextHandleFunction {
     let remoteAnnouncement: unknown = null;
     let remoteExamples = false;
     let remoteSeeded = false;
+    let remoteDeleted: string[] = [];
+    let remoteReady = false;
     try {
       const remote = await readDocument('feedbacks');
-      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { messages?: unknown; announcement?: unknown; examples?: unknown; seeded?: unknown } }).payload : null;
+      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { messages?: unknown; announcement?: unknown; examples?: unknown; seeded?: unknown; deletedIds?: unknown } }).payload : null;
       if (payload && typeof payload === 'object') {
+        remoteReady = true;
         remoteMessages = Array.isArray(payload.messages) ? payload.messages as ChatMessage[] : [];
         remoteAnnouncement = payload.announcement ?? null;
         remoteExamples = payload.examples === true;
         remoteSeeded = payload.seeded === true;
+        remoteDeleted = Array.isArray(payload.deletedIds) ? payload.deletedIds.map((id) => String(id)).filter(Boolean) : [];
       }
     } catch {
       /* o arquivo local segue valendo */
     }
+    const deletedIds = [...new Set([...(remoteReady ? remoteDeleted : []), ...local.deletedIds])];
+    const blocked = new Set(deletedIds);
     const localById = new Map<number, ChatMessage>();
     for (const message of local.messages) {
       if (message && typeof message.id === 'number') localById.set(message.id, message);
     }
     const messages: ChatMessage[] = [];
     const seen = new Set<number>();
-    const source = remoteMessages.length ? remoteMessages : local.messages;
+    const source = remoteReady ? remoteMessages : local.messages;
     for (const message of source) {
-      if (!message || typeof message.id !== 'number' || seen.has(message.id)) continue;
+      if (!message || typeof message.id !== 'number' || seen.has(message.id) || blocked.has(String(message.id))) continue;
       const localMessage = localById.get(message.id);
-      messages.push(localMessage && feedbackRichness(localMessage) > feedbackRichness(message) ? localMessage : message);
+      messages.push(!remoteReady && localMessage && feedbackRichness(localMessage) > feedbackRichness(message) ? localMessage : message);
       seen.add(message.id);
     }
-    if (remoteMessages.length) {
+    if (remoteReady) {
       for (const message of local.messages) {
-        if (!message || typeof message.id !== 'number' || seen.has(message.id)) continue;
+        if (!message || typeof message.id !== 'number' || seen.has(message.id) || blocked.has(String(message.id))) continue;
         messages.push(message);
         seen.add(message.id);
       }
@@ -1443,17 +1479,120 @@ export function extraApi(): Connect.NextHandleFunction {
     return {
       messages,
       announcement: remoteAnnouncement ?? local.announcement,
-      seeded: remoteSeeded || local.seeded || messages.length > 0,
-      examples: remoteExamples || local.examples,
+      seeded: remoteReady || remoteSeeded || local.seeded || messages.length > 0,
+      examples: remoteReady || remoteExamples || local.examples,
+      deletedIds,
     };
   }
 
-  function saveFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean }) {
+  function saveFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean; deletedIds?: string[] }) {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(feedbackFile, JSON.stringify({ ...store, seeded: store.seeded === true, examples: store.examples === true }));
+    fs.writeFileSync(feedbackFile, JSON.stringify({ ...store, seeded: store.seeded === true, examples: store.examples === true, deletedIds: store.deletedIds ?? [] }));
   }
 
+  const recognitionFile = path.join(dir, 'recognition.json');
   const recognitionLikesFile = path.join(dir, 'recognition-likes.json');
+
+  type RecognitionItem = {
+    id: string;
+    from: string;
+    to: string;
+    area: string;
+    quote: string;
+    when: string;
+    likes: number;
+    received?: boolean;
+    caption?: string;
+    comment?: string;
+    photos?: string[];
+    blocks?: unknown[];
+  };
+
+  function cleanRecognitionItem(value: unknown): RecognitionItem | null {
+    if (!value || typeof value !== 'object') return null;
+    const row = value as Record<string, unknown>;
+    const id = clip(row.id, 80).trim();
+    const quote = clip(row.quote, 2000).trim();
+    const from = clip(row.from, 80).trim();
+    const to = clip(row.to, 80).trim();
+    if (!id || !quote || !from || !to) return null;
+    const photos = Array.isArray(row.photos) ? row.photos.filter((url): url is string => typeof url === 'string' && url.length > 0 && url.length <= 2000).slice(0, 8) : [];
+    return {
+      id,
+      from,
+      to,
+      area: clip(row.area, 40).trim() || 'Gestão',
+      quote,
+      when: clip(row.when, 40).trim() || 'agora',
+      likes: Math.max(0, Math.min(9999, Number(row.likes) || 0)),
+      received: row.received === true,
+      caption: clip(row.caption, 400).trim() || undefined,
+      comment: clip(row.comment, 2000).trim() || undefined,
+      photos: photos.length ? photos : undefined,
+      blocks: Array.isArray(row.blocks) ? row.blocks.slice(0, 24) : undefined,
+    };
+  }
+
+  function readLocalRecognitionBoard() {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(recognitionFile, 'utf8')) as { items?: unknown; deletedIds?: unknown };
+      return {
+        items: (Array.isArray(parsed.items) ? parsed.items : []).flatMap((item) => {
+          const clean = cleanRecognitionItem(item);
+          return clean ? [clean] : [];
+        }),
+        deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds.filter((id): id is string => typeof id === 'string' && id.length > 0) : [],
+      };
+    } catch {
+      return { items: [] as RecognitionItem[], deletedIds: [] as string[] };
+    }
+  }
+
+  async function loadRecognitionBoard() {
+    const local = readLocalRecognitionBoard();
+    try {
+      const remote = await readDocument('recognition');
+      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { items?: unknown; deletedIds?: unknown; initialized?: unknown } }).payload : null;
+      if (payload && typeof payload === 'object') {
+        const deletedIds = [...new Set([
+          ...local.deletedIds,
+          ...(Array.isArray(payload.deletedIds) ? payload.deletedIds.filter((id): id is string => typeof id === 'string' && id.length > 0) : []),
+        ])];
+        const blocked = new Set(deletedIds);
+        const items = (Array.isArray(payload.items) ? payload.items : []).flatMap((item) => {
+          const clean = cleanRecognitionItem(item);
+          return clean && !blocked.has(clean.id) ? [clean] : [];
+        });
+        const next = {
+          items,
+          deletedIds,
+          initialized: payload.initialized === true || items.length > 0 || deletedIds.length > 0,
+        };
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(recognitionFile, JSON.stringify(next));
+        return next;
+      }
+    } catch {
+      /* o arquivo local segue valendo */
+    }
+    const blocked = new Set(local.deletedIds);
+    return {
+      items: local.items.filter((item) => !blocked.has(item.id)),
+      deletedIds: local.deletedIds,
+      initialized: local.items.length > 0 || local.deletedIds.length > 0,
+    };
+  }
+
+  async function saveRecognitionBoard(store: { items: RecognitionItem[]; deletedIds: string[]; initialized?: boolean }) {
+    const next = { items: store.items, deletedIds: store.deletedIds, initialized: true };
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(recognitionFile, JSON.stringify(next));
+    try {
+      await commitDocument('recognition', next);
+    } catch {
+      console.error('[unica] recognition write', 'failed');
+    }
+  }
 
   function cleanRecognitionLikes(value: unknown) {
     const source = value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -1608,10 +1747,10 @@ export function extraApi(): Connect.NextHandleFunction {
     }
   }
 
-  async function keepFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean }) {
+  async function keepFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean; deletedIds?: string[] }) {
     saveFeedbackChat(store);
     try {
-      await commitDocument('feedbacks', { ...store, seeded: store.seeded === true, examples: store.examples === true });
+      await commitDocument('feedbacks', { ...store, seeded: store.seeded === true, examples: store.examples === true, deletedIds: store.deletedIds ?? [] });
     } catch {
       console.error('[unica] feedbacks write', 'failed');
     }
@@ -1642,9 +1781,10 @@ export function extraApi(): Connect.NextHandleFunction {
     const feedbackChatRoute = url === '/api/feedbacks';
     const libraryRoute = url === '/api/library' || url.startsWith('/api/library/');
     const recognitionLikeRoute = url === '/api/recognition/likes';
+    const recognitionBoardRoute = url === '/api/recognition';
     const birthdayRoute = url === '/api/birthday-card' || url.startsWith('/api/birthday-card/');
     const profilePhotoRoute = url === '/api/profile-photo' || url === '/api/profile-photos';
-    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && url !== '/api/first-access' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !birthdayRoute && !profilePhotoRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
+    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && url !== '/api/first-access' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !recognitionLikeRoute && !recognitionBoardRoute && !birthdayRoute && !profilePhotoRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
       return next();
     }
     try {
@@ -1723,7 +1863,7 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
-      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute || profilePhotoRoute) ? await muralUser(req) : await accountFrom(req);
+      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute || profilePhotoRoute || recognitionBoardRoute || recognitionLikeRoute) ? await muralUser(req) : await accountFrom(req);
       if (goalsRoute) {
         if (!user) return send(res, 401, { error: 'unauthorized' });
         const auth = loadAuth();
@@ -2247,13 +2387,13 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/document-favorites') {
-        const current = loadJournal();
+        const current = await loadJournalDurable();
         const stored = current.documentSaved[user.id];
         if (stored) return send(res, 200, { ids: stored });
         const legacy = loadAuth().favorites[user.id] ?? [];
         if (legacy.length) {
           current.documentSaved[user.id] = legacy;
-          saveJournal(current);
+          await keepJournal(current);
         }
         send(res, 200, { ids: legacy });
         return;
@@ -2262,16 +2402,16 @@ export function extraApi(): Connect.NextHandleFunction {
       if (req.method === 'PUT' && url === '/api/document-favorites') {
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { ids?: string[] };
         const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === 'string' && id.length > 0 && id.length <= 80).slice(0, 200) : [];
-        const current = loadJournal();
+        const current = await loadJournalDurable();
         current.documentSaved[user.id] = ids;
-        saveJournal(current);
+        await keepJournal(current);
         send(res, 200, { ids });
         return;
       }
 
       if (profilePhotoRoute) {
         if (req.method === 'GET' && url === '/api/profile-photos') {
-          send(res, 200, { photos: readProfilePhotos(dir) });
+          send(res, 200, { photos: await hydrateProfilePhotos(dir) });
           return;
         }
         if (req.method === 'PUT' && url === '/api/profile-photo') {
@@ -2292,11 +2432,11 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'GET' && url === '/api/colleagues') {
         const auth = loadAuth();
-        const photos = readProfilePhotos(dir);
+        const photos = await hydrateProfilePhotos(dir);
         const colleagues = (auth.colleagues ?? []).map((item) => ({ ...item, avatar: liveAvatar(photos, item.id, item.avatar) }));
         const patches = { ...(auth.rosterPatches ?? {}) };
         for (const [id, photo] of Object.entries(photos)) {
-          patches[id] = { ...(patches[id] ?? {}), avatar: photo };
+          patches[id] = { ...(patches[id] ?? {}), avatar: String(photo) };
         }
         send(res, 200, { colleagues, patches, hidden: auth.rosterHidden ?? [] });
         return;
@@ -2535,12 +2675,12 @@ export function extraApi(): Connect.NextHandleFunction {
         const announcement = cleanAnnouncement(current.announcement, emptyAnnouncement());
         let messages = current.messages;
         let examples = current.examples;
-        if (!examples) {
-          messages = placeExamples(messages);
+        if (!examples && !current.seeded) {
+          messages = placeExamples(messages).filter((message) => !current.deletedIds.includes(String(message.id)));
           examples = true;
-          await keepFeedbackChat({ messages, announcement, seeded: true, examples });
+          await keepFeedbackChat({ messages, announcement, seeded: true, examples, deletedIds: current.deletedIds });
         }
-        send(res, 200, { messages, announcement, seeded: true, examples });
+        send(res, 200, { messages, announcement, seeded: true, examples, deletedIds: current.deletedIds });
         return;
       }
 
@@ -2555,8 +2695,11 @@ export function extraApi(): Connect.NextHandleFunction {
           const message = cleanMessage(item, user, index);
           return message ? [message] : [];
         });
+        const allowedRemoved = current.messages.filter((old) => removed.has(String(old.id)) && (old.authorId === user.id || leader)).map((old) => String(old.id));
+        const deletedIds = [...new Set([...current.deletedIds, ...allowedRemoved])];
+        const blocked = new Set(deletedIds);
         const previous = new Map(current.messages.map((item) => [item.id, item]));
-        const incomingById = new Map(incoming.map((item) => [item.id, item]));
+        const incomingById = new Map(incoming.filter((item) => !blocked.has(String(item.id))).map((item) => [item.id, item]));
         const seen = new Set<number>();
         const merged: typeof current.messages = [];
         const leader = isLeader(user);
@@ -2573,13 +2716,14 @@ export function extraApi(): Connect.NextHandleFunction {
           return attachPoll(next, { poll, pollMultiple: flags.pollMultiple, pollShowVoters: flags.pollShowVoters, pollClosesAt: flags.pollClosesAt });
         };
         for (const old of current.messages) {
+          if (blocked.has(String(old.id))) continue;
           if (removed.has(String(old.id)) && (old.authorId === user.id || leader)) continue;
           seen.add(old.id);
           const item = incomingById.get(old.id);
           merged.push(item ? placed(item, old) : old);
         }
         for (const item of incoming) {
-          if (seen.has(item.id)) continue;
+          if (seen.has(item.id) || blocked.has(String(item.id))) continue;
           seen.add(item.id);
           merged.push(placed(item, previous.get(item.id)));
         }
@@ -2587,7 +2731,8 @@ export function extraApi(): Connect.NextHandleFunction {
           messages: merged.slice(0, 200),
           announcement: leader ? cleanAnnouncement(body.announcement, cleanAnnouncement(current.announcement, emptyAnnouncement())) : cleanAnnouncement(current.announcement, emptyAnnouncement()),
           seeded: true,
-          examples: current.examples,
+          examples: current.examples || current.seeded,
+          deletedIds,
         };
         await keepFeedbackChat(next);
         send(res, 200, next);
@@ -2595,10 +2740,10 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/journal') {
-        const current = loadJournal();
+        const current = await loadJournalDurable();
         const next = presentJournal(current);
         if (current.initialized && (next.articles.length !== current.articles.length || next.deletedIds.length !== current.deletedIds.length)) {
-          saveJournal({ initialized: true, articles: next.articles as Record<string, unknown>[], deletedIds: next.deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers: current.covers });
+          await keepJournal({ initialized: true, articles: next.articles as Record<string, unknown>[], deletedIds: next.deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers: current.covers });
         }
         send(res, 200, { ...next, covers: current.covers, savedIds: current.saved[user.id] ?? [] });
         return;
@@ -2607,9 +2752,9 @@ export function extraApi(): Connect.NextHandleFunction {
       if (req.method === 'PUT' && url === '/api/journal/saved') {
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { ids?: unknown };
         const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 80).slice(0, 200) : [];
-        const current = loadJournal();
+        const current = await loadJournalDurable();
         current.saved[user.id] = ids;
-        saveJournal({ initialized: current.initialized, articles: current.articles as Record<string, unknown>[], deletedIds: current.deletedIds, saved: current.saved, documentSaved: current.documentSaved });
+        await keepJournal({ initialized: current.initialized, articles: current.articles as Record<string, unknown>[], deletedIds: current.deletedIds, saved: current.saved, documentSaved: current.documentSaved });
         send(res, 200, { ids });
         return;
       }
@@ -2617,7 +2762,7 @@ export function extraApi(): Connect.NextHandleFunction {
       if (req.method === 'PUT' && url === '/api/journal') {
         if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { articles?: unknown; deletedIds?: unknown; covers?: unknown };
-        const current = loadJournal();
+        const current = await loadJournalDurable();
         const deletedIds = [...new Set([
           ...current.deletedIds,
           ...retiredDrafts,
@@ -2628,14 +2773,42 @@ export function extraApi(): Connect.NextHandleFunction {
           .slice(0, 400)
           .map((item) => cleanJournalArticle(item))
           .filter((article): article is NonNullable<ReturnType<typeof cleanJournalArticle>> => article !== null && !blocked.has(article.id));
+        const incomingIds = new Set(articles.map((article) => article.id));
+        const kept = (current.articles as { id?: string }[]).filter((article) => article?.id && !blocked.has(article.id) && !incomingIds.has(article.id));
         const incomingCovers = Array.isArray(body.covers) ? readCovers(body.covers) : null;
         const covers = incomingCovers === null
           ? current.covers
           : incomingCovers.length === 0 && current.covers.length > 0
             ? current.covers
             : incomingCovers;
-        const next = { initialized: true, articles, deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers };
-        saveJournal(next);
+        const next = { initialized: true, articles: [...articles, ...kept], deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers };
+        await keepJournal(next);
+        send(res, 200, next);
+        return;
+      }
+
+      if (req.method === 'GET' && url === '/api/recognition') {
+        send(res, 200, await loadRecognitionBoard());
+        return;
+      }
+
+      if (req.method === 'PUT' && url === '/api/recognition') {
+        if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { items?: unknown; deletedIds?: unknown };
+        const current = await loadRecognitionBoard();
+        const deletedIds = [...new Set([
+          ...current.deletedIds,
+          ...(Array.isArray(body.deletedIds) ? body.deletedIds.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 80) : []),
+        ])].slice(0, 2000);
+        const blocked = new Set(deletedIds);
+        const incoming = (Array.isArray(body.items) ? body.items : []).flatMap((item) => {
+          const clean = cleanRecognitionItem(item);
+          return clean && !blocked.has(clean.id) ? [clean] : [];
+        });
+        const incomingIds = new Set(incoming.map((item) => item.id));
+        const kept = current.items.filter((item) => !blocked.has(item.id) && !incomingIds.has(item.id));
+        const next = { items: [...incoming, ...kept].slice(0, 400), deletedIds, initialized: true };
+        await saveRecognitionBoard(next);
         send(res, 200, next);
         return;
       }

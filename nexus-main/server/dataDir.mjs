@@ -14,10 +14,28 @@ export function dataDir() {
   fs.mkdirSync(writable, { recursive: true });
   const bundled = path.resolve(process.cwd(), 'data');
   if (fs.existsSync(bundled)) {
+    const seeded = new Set([
+      'auth.json',
+      'goals.json',
+      'feed.json',
+      'journal.json',
+      'feedbacks.json',
+      'institution.json',
+      'profile-photos.json',
+      'recognition.json',
+      'recognition-likes.json',
+      'roster.json',
+      'events.json',
+      'library.json',
+      'celebrations.json',
+      'birthday-cards.json',
+      'stickers.json',
+      'first-access.json',
+    ]);
     for (const name of fs.readdirSync(bundled)) {
       const from = path.join(bundled, name);
       const to = path.join(writable, name);
-      if (name === 'auth.json' || name === 'goals.json' || fs.existsSync(to) || !fs.statSync(from).isFile()) continue;
+      if (seeded.has(name) || fs.existsSync(to) || !fs.statSync(from).isFile()) continue;
       fs.copyFileSync(from, to);
     }
   }

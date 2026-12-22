@@ -56,7 +56,7 @@ type Snapshot = {
   settings: InstitutionSettings;
   hasWallpaper: boolean;
   moods: Record<string, string>;
-  people: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }>;
+  people: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean; subsetor?: string; notifs?: Record<string, boolean> }>;
 };
 
 const DEFAULTS: InstitutionSettings = {
@@ -246,6 +246,11 @@ export async function saveBirthDate(personId: string, birthDate: string) {
 
 export async function saveRamal(personId: string, ramal: string) {
   const saved = await request<{ people: Snapshot['people'] }>(`/api/people/${encodeURIComponent(personId)}`, { method: 'PUT', body: JSON.stringify({ ramal }) });
+  emit({ ...snapshot, people: saved.people });
+}
+
+export async function savePersonPrefs(personId: string, prefs: { subsetor?: string; notifs?: Record<string, boolean> }) {
+  const saved = await request<{ people: Snapshot['people'] }>(`/api/people/${encodeURIComponent(personId)}`, { method: 'PUT', body: JSON.stringify(prefs) });
   emit({ ...snapshot, people: saved.people });
 }
 

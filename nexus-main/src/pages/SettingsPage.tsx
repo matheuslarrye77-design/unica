@@ -6,7 +6,7 @@ import { uploadMedia } from '@/lib/feed';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { refreshTeam } from '@/lib/useTeamDirectory';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
-import { isLeader, saveRamal, useInstitution } from '@/lib/institution';
+import { isLeader, savePersonPrefs, saveRamal, useInstitution } from '@/lib/institution';
 import { ManagementSettingsPage } from '@/pages/ManagementSettingsPage';
 import { AtSign, Camera, Mail, MessageSquare, Plus, Reply, Settings, Smile } from 'lucide-react';
 import { forgetSticker, listStickers, saveSticker, type SavedSticker } from '@/lib/stickers';
@@ -43,6 +43,10 @@ export const SettingsPage: FC = () => {
   useEffect(() => {
     if (!institution.ready || ramalReady) return;
     setRamal(institution.people[user.id]?.ramal ?? '');
+    const remoteSubsetor = institution.people[user.id]?.subsetor;
+    const savedSubsetor = localStorage.getItem('unica-subsetor');
+    if (SUBSETORES.includes(remoteSubsetor as Subsetor)) setSubsetor(remoteSubsetor as Subsetor);
+    else if (savedSubsetor && SUBSETORES.includes(savedSubsetor as Subsetor)) void savePersonPrefs(user.id, { subsetor: savedSubsetor }).catch(() => undefined);
     setRamalReady(true);
   }, [institution.ready, institution.people, ramalReady, user.id]);
 
@@ -84,6 +88,7 @@ export const SettingsPage: FC = () => {
     setSavingProfile(true);
     try {
       await saveRamal(user.id, value);
+      await savePersonPrefs(user.id, { subsetor });
       localStorage.setItem('unica-subsetor', subsetor);
       toast.success('Perfil atualizado.', { id: 'profile-save' });
     } catch (error) {
@@ -248,6 +253,8 @@ const NOTIFS = [
 ];
 
 const SettingsExtras: FC = () => {
+  const user = actor();
+  const institution = useInstitution();
   const [prefs, setPrefs] = useState<Record<string, boolean>>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('unica-notif-prefs') ?? '{}') as Record<string, boolean>;
@@ -260,12 +267,24 @@ const SettingsExtras: FC = () => {
   useEffect(() => {
     void listStickers().then(setStickers).catch(() => setStickers([]));
   }, []);
+  useEffect(() => {
+    if (!institution.ready) return;
+    const remote = institution.people[user.id]?.notifs;
+    if (remote && typeof remote === 'object') {
+      const next = Object.fromEntries(NOTIFS.map((item) => [item.id, remote[item.id] !== false]));
+      setPrefs(next);
+      localStorage.setItem('unica-notif-prefs', JSON.stringify(next));
+      return;
+    }
+    void savePersonPrefs(user.id, { notifs: prefs }).catch(() => undefined);
+  }, [institution.ready, institution.people, user.id]);
 
   function toggle(id: string) {
     setPrefs((current) => {
       const enabled = current[id] === false;
       const next = { ...current, [id]: enabled };
       localStorage.setItem('unica-notif-prefs', JSON.stringify(next));
+      void savePersonPrefs(user.id, { notifs: next }).catch(() => undefined);
       toast.success(enabled ? 'Notificação ativada' : 'Notificação desativada');
       return next;
     });

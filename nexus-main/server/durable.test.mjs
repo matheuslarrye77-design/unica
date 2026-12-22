@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mergeFeed } from './durable.mjs';
+import { mergeFeed, preferDurablePayload } from './durable.mjs';
 
 const seed = { id: 'post-ana', body: 'ana', likes: 56, comments: [], reactions: [], createdAt: '2026-10-09T00:30:16.917Z' };
 const userPost = { id: 'post-user', body: 'meu post', likes: 0, comments: [], reactions: [], createdAt: '2026-10-18T01:00:00.000Z', updatedAt: '2026-10-18T01:00:00.000Z' };
@@ -28,4 +28,11 @@ test('a saved reaction wins over the original copy', () => {
   const loved = { ...seed, reactions: [{ userId: 'helena', kind: 'love' }], updatedAt: '2026-10-18T03:00:00.000Z' };
   const preferred = mergeFeed({ posts: [seed], reposts: [], saved: {} }, { posts: [loved], reposts: [], saved: {} });
   assert.equal(preferred.posts[0].reactions.length, 1);
+});
+
+test('the saved document wins over an older backup copy', () => {
+  const saved = { articles: [{ id: 'nova' }], deletedIds: ['antiga'], updatedAt: '2026-12-22T10:00:00.000Z' };
+  const backup = { articles: [{ id: 'antiga' }], deletedIds: [], updatedAt: '2026-12-01T10:00:00.000Z' };
+  assert.equal(preferDurablePayload(saved, backup), saved);
+  assert.equal(preferDurablePayload(null, backup), backup);
 });

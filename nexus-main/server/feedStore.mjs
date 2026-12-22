@@ -130,6 +130,30 @@ function unavailable(detail = 'unknown') {
   return { error: 'storage', kind: 'storage', message: FEED_UNAVAILABLE };
 }
 
+async function writeBlobFeed(env, store) {
+  const token = blobToken(env);
+  const storeId = blobStoreId(env);
+  if (!token || !storeId) return false;
+  try {
+    const response = await withTimeout(fetch(`https://vercel.com/api/blob/?pathname=${encodeURIComponent('unica/feed.json')}`, {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-api-version': '13',
+        'x-vercel-blob-store-id': storeId,
+        'x-vercel-blob-access': 'private',
+        'x-content-type': 'application/json',
+        'x-add-random-suffix': '0',
+        'x-allow-overwrite': '1',
+      },
+      body: JSON.stringify(store),
+    }), 8000);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function readBlobFeed(env) {
   const token = blobToken(env);
   const storeId = blobStoreId(env);
@@ -171,7 +195,20 @@ export function createFeedStore(options = {}) {
       const result = await withTimeout(db.from('unica_documents').select('payload, updated_at').eq('id', id).maybeSingle(), timeoutMs);
       if (result.error) return unavailable(result.error.code || 'unknown');
       if (result.data?.payload) {
-        return { store: normalizeFeed(result.data.payload), version: result.data.updated_at || '', id };
+        const blob = id === 'feed' ? await migrateBlob(env) : { ok: true, payload: null };
+        const deleted = new Set([
+          ...(Array.isArray(result.data.payload.deletedIds) ? result.data.payload.deletedIds : []),
+          ...(Array.isArray(blob.payload?.deletedIds) ? blob.payload.deletedIds : []),
+        ]);
+        const deletedReposts = new Set([
+          ...(Array.isArray(result.data.payload.deletedRepostIds) ? result.data.payload.deletedRepostIds : []),
+          ...(Array.isArray(blob.payload?.deletedRepostIds) ? blob.payload.deletedRepostIds : []),
+        ]);
+        return {
+          store: normalizeFeed({ ...result.data.payload, deletedIds: [...deleted], deletedRepostIds: [...deletedReposts] }),
+          version: result.data.updated_at || '',
+          id,
+        };
       }
       if (id === 'feed') {
         const blob = await migrateBlob(env);
@@ -206,6 +243,7 @@ export function createFeedStore(options = {}) {
           return { ok: false, conflict: true };
         }
         if (inserted.error) return { ok: false, error: unavailable(inserted.error.code || 'unknown') };
+        await writeBlobFeed(env, store);
         return { ok: true, version: stamp };
       }
       const updated = await withTimeout(
@@ -214,6 +252,7 @@ export function createFeedStore(options = {}) {
       );
       if (updated.error) return { ok: false, error: unavailable(updated.error.code || 'unknown') };
       if (!updated.data?.length) return { ok: false, conflict: true };
+      await writeBlobFeed(env, store);
       return { ok: true, version: stamp };
     } catch (error) {
       return { ok: false, error: unavailable(error?.code === 'timeout' ? 'timeout' : 'network') };

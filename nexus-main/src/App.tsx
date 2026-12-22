@@ -27,6 +27,7 @@ import { FirstAccessPage } from './pages/FirstAccessPage';
 import { PostPage } from './pages/PostPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { LOGIN_REQUIRED } from './lib/loginGate';
+import { restoreProfilePhoto } from './lib/appearance';
 import { getSessionUser, restoreSession, actor } from './lib/session';
 import { loadFeed } from './lib/feed';
 import { markFirstAccessDone, useInstitution } from './lib/institution';
@@ -38,7 +39,10 @@ const RequireSession: FC<{ children: ReactNode }> = ({ children }) => {
     if (getSessionUser()) void loadFeed().catch(() => undefined);
     void restoreSession().then((user) => {
       setState(user ? 'in' : 'out');
-      if (user) void loadFeed().catch(() => undefined);
+      if (user) {
+        void loadFeed().catch(() => undefined);
+        void restoreProfilePhoto(user.id);
+      }
     });
   }, []);
   if (state === 'loading') return null;

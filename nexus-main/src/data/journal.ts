@@ -1016,7 +1016,8 @@ async function hydrateJournal() {
       return;
     }
     remoteReady = true;
-    pushJournal();
+    const seedIdsOnly = articles.every((article) => seedIds.has(article.id));
+    if (!seedIdsOnly || readDeleted().some((id) => !RETIRED_DRAFT_IDS.includes(id))) pushJournal();
     void promoteLocalCovers();
   } catch {
     /* keep the copy already on this browser */

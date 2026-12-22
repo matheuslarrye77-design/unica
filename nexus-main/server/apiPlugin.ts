@@ -86,7 +86,7 @@ type Store = {
   settings: Settings;
   feedback: Feedback[];
   moods: Record<string, string | { emoji?: string; visibility?: string; shared?: string; postId?: string }>;
-  people: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }>;
+  people: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean; subsetor?: string; notifs?: Record<string, boolean> }>;
 };
 
 const THEMES = ['padrao', 'halloween', 'natal', 'junina', 'anonovo'];
@@ -547,7 +547,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         const targetId = decodeURIComponent(personMatch[1]);
         if (!user || !targetId) return send(res, 401, { error: 'unknown' });
         if (LOGIN_REQUIRED && user.id !== targetId && !isLeader(user)) return send(res, 403, { error: 'forbidden' });
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as { ramal?: string; birthDate?: string };
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { ramal?: string; birthDate?: string; subsetor?: string; notifs?: Record<string, boolean> };
         const store = load();
         const next = { ...store.people[targetId] };
         if (body.ramal !== undefined) {
@@ -555,13 +555,23 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
           if (ramal && !/^\d{3,6}$/.test(ramal)) return send(res, 400, { error: 'ramal' });
           next.ramal = ramal;
         }
+        if (body.subsetor !== undefined) {
+          const subsetor = String(body.subsetor).trim();
+          if (subsetor && !['Chat', 'E-mail', 'Ligação'].includes(subsetor)) return send(res, 400, { error: 'subsetor' });
+          if (subsetor) next.subsetor = subsetor;
+          else delete next.subsetor;
+        }
+        if (body.notifs !== undefined) {
+          const source = body.notifs && typeof body.notifs === 'object' ? body.notifs : {};
+          next.notifs = Object.fromEntries(['mencoes', 'comentarios', 'reacoes', 'respostas'].map((id) => [id, source[id] !== false]));
+        }
         if (body.birthDate !== undefined) {
           const birthDate = String(body.birthDate).trim();
           if (birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return send(res, 400, { error: 'birthDate' });
           if (birthDate) next.birthDate = birthDate;
           else delete next.birthDate;
         }
-        if (!next.ramal && !next.birthDate && !next.onboarded) delete store.people[targetId];
+        if (!next.ramal && !next.birthDate && !next.onboarded && !next.subsetor && !next.notifs) delete store.people[targetId];
         else store.people[targetId] = next;
         save(store);
         if (body.birthDate !== undefined && next.birthDate) await saveFirstAccessPerson(dir, targetId, next.birthDate);

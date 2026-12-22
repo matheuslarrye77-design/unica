@@ -53,3 +53,27 @@ export function setProfilePhoto(value: string) {
   else localStorage.removeItem(PHOTO_KEY);
   photoListeners.forEach((listener) => listener());
 }
+
+export async function restoreProfilePhoto(userId: string) {
+  if (!userId) return;
+  try {
+    const response = await fetch('/api/profile-photos', { credentials: 'include', headers: { 'Content-Type': 'application/json' } });
+    if (!response.ok) return;
+    const data = await response.json() as { photos?: Record<string, string> };
+    const remote = typeof data.photos?.[userId] === 'string' ? data.photos[userId] : '';
+    if (remote) {
+      setProfilePhoto(remote);
+      return;
+    }
+    const local = profilePhoto();
+    if (!local || local.startsWith('data:image/')) return;
+    await fetch('/api/profile-photo', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: local }),
+    });
+  } catch {
+    /* a foto local continua até a próxima leitura */
+  }
+}

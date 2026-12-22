@@ -96,6 +96,42 @@ export const KudosFeedPage: FC = () => {
   const [removed, setRemoved] = useState<string[]>(readDeletedRecognitions);
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)); }, [extra]);
   useEffect(() => { localStorage.setItem(DELETED_KEY, JSON.stringify(removed)); }, [removed]);
+  function persistBoard(items: Recognition[], deletedIds: string[]) {
+    if (!isLeader(actor())) return;
+    void fetch('/api/recognition', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: goalsHeaders(),
+      body: JSON.stringify({ items, deletedIds }),
+    }).catch(() => undefined);
+  }
+  useEffect(() => {
+    let cancelled = false;
+    void fetch('/api/recognition', { credentials: 'include', headers: goalsHeaders() })
+      .then(async (response) => {
+        const data = await response.json().catch(() => null) as { items?: Recognition[]; deletedIds?: string[]; initialized?: boolean } | null;
+        if (cancelled || !response.ok || !data) return;
+        const remoteDeleted = Array.isArray(data.deletedIds) ? data.deletedIds.filter((id) => typeof id === 'string' && id.length > 0) : [];
+        const deleted = [...new Set([...readDeletedRecognitions(), ...remoteDeleted])];
+        const blocked = new Set(deleted);
+        const remoteItems = (Array.isArray(data.items) ? data.items : []).filter((item) => item && typeof item.id === 'string' && !blocked.has(item.id));
+        const localItems = [...readExtra(), ...RECENT].filter((item) => !blocked.has(item.id));
+        if (data.initialized) {
+          const remoteIds = new Set(remoteItems.map((item) => item.id));
+          const extras = readExtra().filter((item) => !remoteIds.has(item.id) && !blocked.has(item.id));
+          const next = [...extras, ...remoteItems];
+          setExtra(next);
+          setRemoved(deleted);
+          if (extras.length || deleted.length !== remoteDeleted.length) persistBoard(next, deleted);
+          return;
+        }
+        setExtra(localItems.filter((item) => !RECENT.some((seed) => seed.id === item.id)));
+        setRemoved(deleted);
+        persistBoard(localItems, deleted);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
   const me = actor().id;
   const gestao = isLeader(actor());
   const [hearts, setHearts] = useState<Record<string, string[]>>(() => {
@@ -228,7 +264,7 @@ export const KudosFeedPage: FC = () => {
   const podiumKey = months.includes(podiumMonth) ? podiumMonth : months.includes(goals?.currentPodiumKey ?? '') ? (goals?.currentPodiumKey ?? '') : months[months.length - 1] || '';
   const needle = query.trim().toLowerCase();
   const hidden = new Set(removed);
-  const items = [...extra, ...RECENT].filter((item) => {
+  const items = [...extra, ...RECENT.filter((seed) => !extra.some((item) => item.id === seed.id))].filter((item) => {
     if (hidden.has(item.id)) return false;
     if (!gestao && foldTeam(item.to) !== foldTeam(actor().name)) return false;
     if (!needle) return true;
@@ -332,8 +368,11 @@ export const KudosFeedPage: FC = () => {
                               title="Excluir reconhecimento"
                               onClick={() => {
                                 if (!window.confirm('Excluir este reconhecimento?')) return;
-                                setExtra((current) => current.filter((entry) => entry.id !== item.id));
-                                setRemoved((current) => current.includes(item.id) ? current : [...current, item.id]);
+                                const nextExtra = extra.filter((entry) => entry.id !== item.id);
+                                const nextRemoved = removed.includes(item.id) ? removed : [...removed, item.id];
+                                setExtra(nextExtra);
+                                setRemoved(nextRemoved);
+                                persistBoard([...nextExtra, ...RECENT.filter((seed) => !nextRemoved.includes(seed.id) && !nextExtra.some((entry) => entry.id === seed.id))], nextRemoved);
                               }}
                               className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-[#D6334B]"
                             >
@@ -380,9 +419,9 @@ export const KudosFeedPage: FC = () => {
         open={composer}
         onOpenChange={setComposer}
         source="recognition-new"
-        onCreated={(created) => {
+          onCreated={(created) => {
           const id = `novo-${Date.now()}`;
-          setExtra((current) => [{
+          const posted: Recognition = {
             id,
             from: created.fromName,
             to: created.name,
@@ -395,7 +434,12 @@ export const KudosFeedPage: FC = () => {
             comment: created.comment || undefined,
             photos: created.photos,
             blocks: created.blocks,
-          }, ...current]);
+          };
+          setExtra((current) => {
+            const next = [posted, ...current];
+            persistBoard([...next, ...RECENT.filter((seed) => !removed.includes(seed.id) && !next.some((entry) => entry.id === seed.id))], removed);
+            return next;
+          });
           setComposer(false);
         }}
       />

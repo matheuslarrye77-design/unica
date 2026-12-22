@@ -12,6 +12,8 @@ const FILES = [
   ['birthday-cards', 'birthday-cards.json'],
   ['roster', 'roster.json'],
   ['profile-photos', 'profile-photos.json'],
+  ['recognition', 'recognition.json'],
+  ['recognition-likes', 'recognition-likes.json'],
 ];
 
 function blobToken() {
@@ -147,47 +149,52 @@ async function readSupabaseDocument(id) {
   }
 }
 
-function mergeInstitution(blobPayload, supabasePayload) {
-  const blob = blobPayload && typeof blobPayload === 'object' ? blobPayload : null;
+function mergeInstitution(supabasePayload, blobPayload) {
   const remote = supabasePayload && typeof supabasePayload === 'object' ? supabasePayload : null;
+  const blob = blobPayload && typeof blobPayload === 'object' ? blobPayload : null;
   if (!blob && !remote) return null;
-  if (!blob) return remote;
   if (!remote) return blob;
+  if (!blob) return remote;
   const people = { ...(blob.people && typeof blob.people === 'object' ? blob.people : {}) };
   for (const [id, person] of Object.entries(remote.people && typeof remote.people === 'object' ? remote.people : {})) {
     const current = people[id] && typeof people[id] === 'object' ? people[id] : {};
     const next = person && typeof person === 'object' ? person : {};
     people[id] = {
-      ...next,
       ...current,
-      ramal: current.ramal || next.ramal,
-      birthDate: current.birthDate || next.birthDate,
-      onboarded: Boolean(current.onboarded || next.onboarded),
+      ...next,
+      ramal: next.ramal || current.ramal,
+      birthDate: next.birthDate || current.birthDate,
+      onboarded: Boolean(next.onboarded || current.onboarded),
+      subsetor: next.subsetor || current.subsetor,
+      notifs: next.notifs || current.notifs,
     };
   }
-  return { ...blob, people };
+  return { ...blob, ...remote, people, settings: remote.settings || blob.settings };
+}
+
+export function preferDurablePayload(supabasePayload, blobPayload) {
+  if (supabasePayload) return supabasePayload;
+  return blobPayload || null;
 }
 
 export async function readDocument(id) {
-  if (!blobToken()) return readSupabaseDocument(id);
-  const blob = await readBlob(id);
-  if (id !== 'feed') {
-    if (id === 'institution') {
-      const backup = await readSupabaseDocument(id);
-      const merged = mergeInstitution(blob.ok ? blob.payload : null, backup.ok ? backup.payload : null);
-      if (merged) return { ok: true, payload: merged };
-      if (blob.ok) return blob;
-      return backup;
-    }
-    if (blob.ok && blob.payload) return blob;
-    const backup = await readSupabaseDocument(id);
-    if (backup.ok && backup.payload) return { ok: true, payload: backup.payload };
-    return blob.ok ? blob : backup;
-  }
   const backup = await readSupabaseDocument(id);
-  if (blob.payload && backup.payload) return { ok: true, payload: mergeFeed(backup.payload, blob.payload) };
-  if (blob.ok && blob.payload) return blob;
-  if (backup.ok && backup.payload) return { ok: true, payload: backup.payload };
+  const blob = blobToken() ? await readBlob(id) : { ok: true, payload: null };
+  if (id === 'feed') {
+    if (backup.payload && blob.payload) return { ok: true, payload: mergeFeed(blob.payload, backup.payload) };
+    if (backup.ok && backup.payload) return { ok: true, payload: backup.payload };
+    if (blob.ok && blob.payload) return blob;
+    return backup.ok ? backup : blob;
+  }
+  if (id === 'institution') {
+    const merged = mergeInstitution(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
+    if (merged) return { ok: true, payload: merged };
+    if (backup.ok) return backup;
+    return blob;
+  }
+  const payload = preferDurablePayload(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
+  if (payload) return { ok: true, payload };
+  if (backup.ok) return backup;
   return blob;
 }
 
@@ -219,10 +226,11 @@ async function writeSupabaseDocument(id, payload) {
 }
 
 async function writeDocument(id, payload) {
-  const blobOk = blobToken() ? await writeBlob(id, payload) : false;
-  const supabaseOk = await writeSupabaseDocument(id, payload);
-  if (blobToken()) return blobOk || supabaseOk;
-  return supabaseOk;
+  const stamped = payload && typeof payload === 'object' ? { ...payload, updatedAt: new Date().toISOString() } : payload;
+  const supabaseOk = await writeSupabaseDocument(id, stamped);
+  const blobOk = blobToken() ? await writeBlob(id, stamped) : false;
+  if (!supabaseConfigError()) return supabaseOk;
+  return blobOk;
 }
 
 export async function commitDocument(id, payload) {
@@ -237,12 +245,13 @@ export async function readDurableDocument(id) {
 }
 
 export async function writeDurableDocument(id, payload) {
+  const stamped = payload && typeof payload === 'object' ? { ...payload, updatedAt: new Date().toISOString() } : payload;
   if (!supabaseConfigError()) {
-    const supabaseOk = await writeSupabaseDocument(id, payload);
-    if (blobToken()) await writeBlob(id, payload);
+    const supabaseOk = await writeSupabaseDocument(id, stamped);
+    if (blobToken()) await writeBlob(id, stamped);
     return supabaseOk;
   }
-  if (blobToken()) return writeBlob(id, payload);
+  if (blobToken()) return writeBlob(id, stamped);
   return true;
 }
 
