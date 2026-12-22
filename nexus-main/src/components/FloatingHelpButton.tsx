@@ -1,6 +1,7 @@
 import { BirthdayHint } from '@/components/celebrations/BirthdayHint';
 import { BirthdayReveal } from '@/components/celebrations/BirthdayReveal';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
+import { loadBirthdayCard } from '@/lib/birthdayCard';
 import { daysAfterBirthday } from '@/lib/birthdayWindow';
 import { recadoBirth, useOwnBirthDates } from '@/lib/ownBirthDate';
 import { actor } from '@/lib/session';
@@ -101,6 +102,11 @@ export const FloatingHelpButton: FC = () => {
   const [hint, setHint] = useState(true);
   const [hintTarget, setHintTarget] = useState<HTMLButtonElement | null>(null);
   const [, setFrame] = useState(0);
+
+  useEffect(() => {
+    if (!showRecado) return;
+    void loadBirthdayCard(me.id).catch(() => undefined);
+  }, [showRecado, me.id]);
 
   useEffect(() => {
     const openFeedback = () => {

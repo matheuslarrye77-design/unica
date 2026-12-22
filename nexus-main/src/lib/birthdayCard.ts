@@ -69,9 +69,17 @@ export type BirthdayCardPayload = {
   mine: { id: string; personId: string } | null;
 };
 
+const cardCache = new Map<string, BirthdayCardPayload>();
+const cardPending = new Map<string, Promise<BirthdayCardPayload>>();
+
 function headers(): Record<string, string> {
   const demo: Record<string, string> = LOGIN_REQUIRED ? {} : { 'x-unica-demo': getDemoId() };
   return { ...authHeaders(), ...demo, 'Content-Type': 'application/json' };
+}
+
+function rememberCard(personId: string, payload: BirthdayCardPayload) {
+  cardCache.set(personId, payload);
+  return payload;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -81,12 +89,26 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+export function peekBirthdayCard(personId: string) {
+  return cardCache.get(personId) ?? null;
+}
+
 export function saveBirthdayColor(personId: string, color: string) {
-  return request<{ color: string }>('/api/birthday-card/color', { method: 'POST', body: JSON.stringify({ personId, color }) });
+  return request<{ color: string }>('/api/birthday-card/color', { method: 'POST', body: JSON.stringify({ personId, color }) }).then((saved) => {
+    const current = cardCache.get(personId);
+    if (current) cardCache.set(personId, { ...current, color: saved.color });
+    return saved;
+  });
 }
 
 export function loadBirthdayCard(personId: string) {
-  return request<BirthdayCardPayload>(`/api/birthday-card?personId=${encodeURIComponent(personId)}`);
+  const pending = cardPending.get(personId);
+  if (pending) return pending;
+  const job = request<BirthdayCardPayload>(`/api/birthday-card?personId=${encodeURIComponent(personId)}`)
+    .then((payload) => rememberCard(personId, payload))
+    .finally(() => { cardPending.delete(personId); });
+  cardPending.set(personId, job);
+  return job;
 }
 
 export function placeBirthdaySticker(draft: { personId: string; stickerId: string; x: number; y: number; width: number; rotation: number; flip?: boolean; message: string }) {

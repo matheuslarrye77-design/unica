@@ -6,7 +6,7 @@
 }
 .bh-catch { position: absolute; inset: 0; }
 .bh-spot {
-  position: absolute;
+  position: fixed;
   pointer-events: none;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, .92), 0 0 36px 8px rgba(139, 92, 246, .6), 0 0 0 200vmax rgba(18, 8, 52, .7);
   transition: left .95s cubic-bezier(.76, 0, .24, 1), top .95s cubic-bezier(.76, 0, .24, 1), width .95s cubic-bezier(.76, 0, .24, 1), height .95s cubic-bezier(.76, 0, .24, 1), border-radius .95s cubic-bezier(.76, 0, .24, 1);

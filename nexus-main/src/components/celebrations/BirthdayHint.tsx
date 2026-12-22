@@ -91,32 +91,74 @@ export const BirthdayHint: FC<Props> = ({ target, onOpen, onClose }) => {
       card.style.transformOrigin = `${clamp(g.cx - x, 0, cw)}px ${clamp(g.cy - y, 0, ch)}px`;
     };
 
-    const g = geom();
+    const ease = (t: number) => {
+      const cx = 3 * 0.76;
+      const bx = 3 * (0.24 - 0.76) - cx;
+      const ax = 1 - cx - bx;
+      const cy = 0;
+      const by = 3 * (1 - 0) - cy;
+      const ay = 1 - cy - by;
+      const sampleX = (u: number) => ((ax * u + bx) * u + cx) * u;
+      const sampleY = (u: number) => ((ay * u + by) * u + cy) * u;
+      const sampleDX = (u: number) => (3 * ax * u + 2 * bx) * u + cx;
+      let u = t;
+      for (let i = 0; i < 5; i++) {
+        const x = sampleX(u) - t;
+        const d = sampleDX(u);
+        if (Math.abs(x) < 1e-4 || Math.abs(d) < 1e-4) break;
+        u -= x / d;
+      }
+      return sampleY(clamp(u, 0, 1));
+    };
+    const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+    const introMs = reduce ? 10 : 950;
+    const started = performance.now();
+    let frame = 0;
     spot.style.transition = 'none';
-    setSpot(big(g));
-    place(g);
-    void spot.offsetWidth;
-    spot.style.transition = '';
-    requestAnimationFrame(() => setSpot(geom()));
+    const follow = () => {
+      if (done) return;
+      const live = geom();
+      const t = Math.min(1, (performance.now() - started) / introMs);
+      if (t < 1) {
+        const from = big(live);
+        const e = ease(t);
+        setSpot({
+          left: mix(from.left, live.left, e),
+          top: mix(from.top, live.top, e),
+          w: mix(from.w, live.w, e),
+          h: mix(from.h, live.h, e),
+          rad: mix(from.rad, live.rad, e),
+        });
+      } else {
+        setSpot(live);
+      }
+      place(live);
+      frame = requestAnimationFrame(follow);
+    };
+    const relayout = () => {
+      if (done) return;
+      const live = geom();
+      spot.style.transition = 'none';
+      if (performance.now() - started >= introMs) setSpot(live);
+      place(live);
+    };
+    follow();
     wait(() => {
       root.classList.add('bh-ready');
       go.focus({ preventScroll: true });
     }, 900);
-
-    const relayout = () => {
-      const ng = geom();
-      spot.style.transition = 'none';
-      setSpot(ng);
-      place(ng);
-      requestAnimationFrame(() => { spot.style.transition = ''; });
-    };
     const hide = (why: 'open' | 'later' | 'dismiss') => {
       if (done) return;
       done = true;
+      cancelAnimationFrame(frame);
       removeEventListener('resize', relayout);
       removeEventListener('scroll', relayout, true);
+      visualViewport?.removeEventListener('resize', relayout);
+      visualViewport?.removeEventListener('scroll', relayout);
+      layoutWatch.disconnect();
       removeEventListener('keydown', onKey);
       root.classList.add('bh-leaving');
+      spot.style.transition = '';
       setSpot(big(geom()));
       timers.push(window.setTimeout(() => {
         if (why === 'open') openRef.current();
@@ -141,6 +183,10 @@ export const BirthdayHint: FC<Props> = ({ target, onOpen, onClose }) => {
 
     addEventListener('resize', relayout);
     addEventListener('scroll', relayout, { passive: true, capture: true });
+    visualViewport?.addEventListener('resize', relayout);
+    visualViewport?.addEventListener('scroll', relayout);
+    const layoutWatch = new ResizeObserver(relayout);
+    layoutWatch.observe(document.documentElement);
     addEventListener('keydown', onKey);
     catcher.addEventListener('click', onCatch);
     catcher.addEventListener('mousemove', onMove);
@@ -150,8 +196,12 @@ export const BirthdayHint: FC<Props> = ({ target, onOpen, onClose }) => {
 
     return () => {
       timers.forEach((id) => window.clearTimeout(id));
+      cancelAnimationFrame(frame);
       removeEventListener('resize', relayout);
       removeEventListener('scroll', relayout, true);
+      visualViewport?.removeEventListener('resize', relayout);
+      visualViewport?.removeEventListener('scroll', relayout);
+      layoutWatch.disconnect();
       removeEventListener('keydown', onKey);
       catcher.removeEventListener('click', onCatch);
       catcher.removeEventListener('mousemove', onMove);

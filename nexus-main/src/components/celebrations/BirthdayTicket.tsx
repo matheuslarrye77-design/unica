@@ -6,6 +6,7 @@ import {
   deleteBirthdaySticker,
   deleteBirthdayText,
   loadBirthdayCard,
+  peekBirthdayCard,
   placeBirthdayMark,
   placeBirthdaySticker,
   placeBirthdayText,
@@ -453,12 +454,14 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
   const institution = useInstitution();
   const roster = useTeamDirectory();
   const [params, setParams] = useSearchParams();
-  const [stickers, setStickers] = useState<BirthdaySticker[]>([]);
-  const [texts, setTexts] = useState<BirthdayText[]>([]);
-  const [marks, setMarks] = useState<BirthdayMark[]>([]);
+  const primedId = personId ?? params.get('pessoa') ?? '';
+  const primed = primedId ? peekBirthdayCard(primedId) : null;
+  const [stickers, setStickers] = useState<BirthdaySticker[]>(primed?.stickers ?? []);
+  const [texts, setTexts] = useState<BirthdayText[]>(primed?.texts ?? []);
+  const [marks, setMarks] = useState<BirthdayMark[]>(primed?.marks ?? []);
   const [selectedMark, setSelectedMark] = useState<string | null>(null);
-  const [viewerId, setViewerId] = useState('');
-  const [cardReady, setCardReady] = useState(false);
+  const [viewerId, setViewerId] = useState(primed?.viewer.id ?? '');
+  const [cardReady, setCardReady] = useState(Boolean(primed));
   const [lift, setLift] = useState<Lift | null>(null);
   const [draftMessage, setDraftMessage] = useState('');
   const [draftArt, setDraftArt] = useState<string | null>(null);
@@ -469,7 +472,7 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
   const [textLive, setTextLive] = useState(false);
   const [draftLive, setDraftLive] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [cardColor, setCardColor] = useState(DEFAULT_CARD);
+  const [cardColor, setCardColor] = useState(primed ? cardHex(primed.color) : '');
   const [library, setLibrary] = useState<ShelfArt[]>([]);
   const [tool, setTool] = useState<Tool>('stickers');
   const [letter, setLetter] = useState('');
@@ -566,12 +569,14 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
   }, [person?.id]);
   const composing = Boolean(person && viewerId && viewerId !== person.id);
 
+  const cardPersonId = person?.id ?? personId ?? askedPerson ?? '';
+
   useEffect(() => {
-    if (!person) return;
+    if (!cardPersonId) return;
     let alive = true;
+    const cached = peekBirthdayCard(cardPersonId);
     setLift(null);
     setEnvelopeOpen(false);
-    setCardReady(false);
     setDraftArt(null);
     setDraftMessage('');
     copyNote.current = '';
@@ -586,7 +591,18 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
     setLetter('');
     setLook(EMPTY_LOOK);
     setSavedFlash(false);
-    void loadBirthdayCard(person.id).then((payload) => {
+    if (cached) {
+      setStickers(cached.stickers);
+      setTexts(cached.texts ?? []);
+      setMarks(cached.marks ?? []);
+      setCardColor(cardHex(cached.color));
+      setViewerId(cached.viewer.id);
+      setCardReady(true);
+    } else {
+      setCardReady(false);
+      setCardColor('');
+    }
+    void loadBirthdayCard(cardPersonId).then((payload) => {
       if (!alive) return;
       setStickers(payload.stickers);
       setTexts(payload.texts ?? []);
@@ -594,9 +610,13 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
       setCardColor(cardHex(payload.color));
       setViewerId(payload.viewer.id);
       setCardReady(true);
-    }).catch(() => toast.error('Não foi possível abrir o bilhete.'));
+    }).catch(() => {
+      if (!alive) return;
+      if (!cached) setCardColor(DEFAULT_CARD);
+      toast.error('Não foi possível abrir o bilhete.');
+    });
     return () => { alive = false; };
-  }, [person?.id, demo]);
+  }, [cardPersonId, demo]);
 
   function choosePerson(id: string) {
     if (embedded) return;
@@ -1617,9 +1637,9 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
           </button>
         </div>
       ) : null}
-      {person && !sealedOwn ? (
+      {(person || (embedded && cardPersonId)) && !sealedOwn ? (
         <div className={cn('flex flex-col gap-4 lg:flex-row lg:items-stretch', embedded ? 'mt-0' : 'mt-2')}>
-          <div ref={boardRef} onPointerDown={(event) => { if (event.target === event.currentTarget) releaseSelection(); }} onClick={(event) => { if (lift && event.target === event.currentTarget) closeLift(); }} className={cn('relative aspect-[967/577] w-full flex-1 overflow-visible rounded-[28px]', lift && 'z-50')} style={{ backgroundColor: cardColor }}>
+          <div ref={boardRef} onPointerDown={(event) => { if (event.target === event.currentTarget) releaseSelection(); }} onClick={(event) => { if (lift && event.target === event.currentTarget) closeLift(); }} className={cn('relative aspect-[967/577] w-full flex-1 overflow-visible rounded-[28px]', lift && 'z-50')} style={{ backgroundColor: cardColor || 'transparent' }}>
             <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
               <rect x="3.6%" y="6%" width="92.8%" height="88%" rx="18" fill="none" stroke="rgba(255,248,240,0.9)" strokeWidth="1.75" strokeDasharray="2 7" strokeLinecap="round" />
             </svg>
