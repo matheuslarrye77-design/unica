@@ -573,19 +573,27 @@ function pollClosed(item){
   const time=Date.parse(item.pollClosesAt);
   return Number.isFinite(time)&&time<=Date.now();
 }
+const pollVotesOpen=new Set();
+function pollKey(item, path){return `${item.id||''}|${path||''}|${item.poll&&item.poll.q||''}`}
 function pollHTML(item, path){
   if(!item.poll) return '';
   const closed=pollClosed(item);
   const mine=new Set(item.poll.options.filter(option=>(option.votes||[]).includes(ME)).map(option=>option.id));
-  const revealed=mine.size>0||closed;
   const total=item.poll.options.reduce((sum,option)=>sum+(option.votes||[]).length,0);
+  const max=Math.max(1, ...item.poll.options.map(option=>(option.votes||[]).length));
+  const people=item.pollShowVoters?new Set(item.poll.options.flatMap(option=>option.votes||[])).size:total;
   const closes=item.pollClosesAt?new Date(item.pollClosesAt):null;
-  const note=[`${total} ${total===1?'voto':'votos'}`, item.pollMultiple?'várias respostas':'', closes?`Encerra ${closes.toLocaleString('pt-BR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}`:'', closed?'Encerrada':''].filter(Boolean).join(' · ');
-  const faces=names=>!item.pollShowVoters?'':`<span class="faces">${names.slice(-3).map(name=>`<i style="background:${colOf(name)}">${esc(ini(name))}</i>`).join('')}${names.length>3?`<i class="more">+${names.length-3}</i>`:''}</span>`;
-  return `<div class="pollcard" data-poll data-path="${esc(path||'')}"><div class="pq">${esc(item.poll.q)}</div><ul>${item.poll.options.map(option=>{
-    const count=(option.votes||[]).length, pct=total?Math.round(count/total*100):0, on=mine.has(option.id);
-    return `<li><div class="opt${on?' on':''}"><span style="width:${revealed?pct:0}%"></span><button type="button" data-opt="${esc(option.id)}" ${closed?'disabled':''}>${esc(option.label)}</button><em>${faces(option.votes||[])}${revealed?`<b>${count}</b>`:''}</em></div></li>`;
-  }).join('')}</ul><small>${esc(note)}</small></div>`;
+  const stamp=closes&&Number.isFinite(closes.getTime())?closes.toLocaleString('pt-BR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  const prazo=stamp?`<span class="prazo"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${closed?'Encerrada em ':'Encerra '}${esc(stamp)}</span>`:'';
+  const hint=closed?'Votação encerrada':item.pollMultiple?'Selecione uma ou mais opções':'Selecione uma opção';
+  const faces=names=>!item.pollShowVoters?'':`<span class="faces">${names.slice(0,3).map(name=>`<i style="background:${colOf(name)}">${esc(ini(name))}</i>`).join('')}${names.length>3?`<i class="more">+${names.length-3}</i>`:''}</span>`;
+  const key=pollKey(item, path);
+  const open=pollVotesOpen.has(key);
+  const votes=item.pollShowVoters?`<button type="button" class="morevotes" data-votes="${esc(key)}">${open?'Ocultar votos':'Ver votos'}</button>${open?`<div class="votes">${item.poll.options.map(option=>`<div>${esc(option.label)}: ${esc((option.votes||[]).join(', ')||'nenhum voto')}</div>`).join('')}</div>`:''}`:'';
+  return `<div class="pollcard" data-poll data-path="${esc(path||'')}"><div class="titulo"><div class="pq">${esc(item.poll.q)}</div>${prazo}</div><p class="hint">${hint}</p><ul>${item.poll.options.map(option=>{
+    const count=(option.votes||[]).length, pct=Math.round(count/max*100), on=mine.has(option.id);
+    return `<li><button type="button" class="opt${on?' on':''}" data-opt="${esc(option.id)}" ${closed?'disabled':''} aria-pressed="${on}"><span class="row"><span class="check"></span><span class="label">${esc(option.label)}</span>${faces(option.votes||[])}<span class="n">${count}</span></span><span class="bar"><i style="width:${pct}%"></i></span></button></li>`;
+  }).join('')}</ul><p class="info">${people} ${people===1?'pessoa votou.':'pessoas votaram.'}</p>${votes}</div>`;
 }
 function flowHTML(item, path){
   const blocks=blocksOf(item);
@@ -1007,6 +1015,16 @@ $('rmenu').onclick=e=>{
 $('feed').onclick=e=>{
   const card=e.target.closest('.msg');if(!card)return;
   const m=byId(+card.dataset.id); if(!m) return;
+  const votesBtn=e.target.closest('[data-votes]');
+  if(votesBtn){
+    const key=votesBtn.dataset.votes;
+    if(pollVotesOpen.has(key)) pollVotesOpen.delete(key); else pollVotesOpen.add(key);
+    const box=votesBtn.closest('[data-poll]');
+    const path=box&&box.dataset.path;
+    const target=path?getR(m,path):m;
+    if(box&&target) box.outerHTML=pollHTML(target, path||'');
+    return;
+  }
   const opt=e.target.closest('[data-opt]');
   if(opt){
     const box=opt.closest('[data-poll]');

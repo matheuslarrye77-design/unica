@@ -236,21 +236,30 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .pn{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:#ece6ff;color:#4f33b8;font-size:11px;font-weight:800;flex:none}
 .prow .f2{flex:1}
 .prow>button{width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:#8a85a0;cursor:pointer;font-size:17px}
-.pollcard{margin-top:4px;width:100%;border-radius:20px;background:#fff;padding:16px 16px 10px;box-shadow:6px 6px 14px #d8d2ee,-4px -4px 12px #fff,0 0 0 1px #e8e4f4}
-.pollcard .pq{display:flex;gap:8px;margin-bottom:12px;font-size:14.5px;font-weight:800;color:#1f1b2e}
+.pollcard{margin-top:4px;width:100%;border-radius:14px;border:1px solid #ebe7f8;background:#fff;padding:22px 22px 8px;box-shadow:0 8px 26px rgba(60,40,140,.14);color:#211d35}
+.pollcard .titulo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.pollcard .pq{margin:0;font-size:21px;font-weight:700;color:#211d35}
+.pollcard .hint{margin:6px 0 16px;font-size:15px;color:#5f5a75}
+.pollcard .prazo{display:inline-flex;align-items:center;gap:8px;margin:0;padding:9px 16px;border-radius:999px;background:#fff;box-shadow:0 4px 14px rgba(80,50,180,.18);font-size:13px;font-weight:600;color:#3b3552}
+.pollcard .prazo svg{color:#7c5cf0;flex:none}
 .pollcard ul{list-style:none;margin:0;padding:0}
-.pollcard .opt{position:relative;display:flex;align-items:center;gap:10px;margin-bottom:8px;overflow:visible;border-radius:12px;background:#f6f5fa;min-height:42px}
-.pollcard .opt>span{position:absolute;inset:0 auto 0 0;background:#ece6ff;border-radius:12px;pointer-events:none}
-.pollcard .opt button{position:relative;flex:1;min-width:0;border:0;background:transparent;text-align:left;padding:11px 0 11px 14px;font-size:13px;font-weight:600;color:#1f1b2e;cursor:pointer}
-.pollcard .opt button:disabled{cursor:default}
-.pollcard .opt em{position:relative;display:flex;align-items:center;gap:8px;padding-right:14px;font-style:normal}
-.pollcard .opt.on{box-shadow:0 0 0 1.5px #7c5cf5}
-.pollcard .opt b{font-size:12px;color:#8a85a0}
-.pollcard small{display:block;margin-top:2px;font-size:11.5px;color:#8a85a0}
+.pollcard .opt{display:block;width:100%;border:0;background:none;padding:10px 0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.pollcard .opt:disabled{cursor:default}
+.pollcard .row{display:flex;align-items:center;gap:12px;min-height:40px}
+.pollcard .check{width:26px;height:26px;flex:none;box-sizing:border-box;border-radius:50%;border:2px solid #9a93b5;display:grid;place-items:center;color:#fff;font-size:15px;font-weight:700}
+.pollcard .opt.on .check{background:#4a00f0;border-color:#4a00f0}
+.pollcard .opt.on .check::after{content:"✓"}
+.pollcard .label{flex:1;font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.pollcard .n{font-size:17px;font-weight:700;min-width:16px;text-align:right}
+.pollcard .bar{height:10px;margin:6px 0 0 38px;border-radius:9px;background:#eeebf8;overflow:hidden}
+.pollcard .bar i{display:block;height:100%;background:#7c4dff;border-radius:9px;transition:width .35s}
+.pollcard .info{font-size:15px;font-weight:600;color:#4b4761;margin:12px 0 10px}
+.pollcard .morevotes{width:100%;min-height:48px;border:0;border-top:1px solid #e9e5f6;background:none;font:700 16px Manrope,sans-serif;color:#4a00f0;cursor:pointer}
+.pollcard .votes{font-size:15px;padding-bottom:12px;line-height:1.8}
 .faces{display:flex}
-.faces i{display:grid;width:24px;height:24px;margin-left:-8px;place-items:center;border-radius:50%;border:2px solid #fff;font-size:8px;font-style:normal;font-weight:800;color:#4a4560}
+.faces i{display:grid;width:38px;height:38px;margin-left:-10px;place-items:center;border-radius:50%;border:2px solid #fff;font-size:13px;font-style:normal;font-weight:700;color:#4a4560}
 .faces i:first-child{margin-left:0}
-.faces i.more{background:#ece6ff;color:#4f33b8;font-size:10px}
+.faces i.more{background:#ece6ff;color:#4f33b8;font-size:12px}
 .pk button{border:0;background:transparent;border-radius:12px;cursor:pointer;transition:.12s}
 .erow button{aspect-ratio:1;width:100%;height:auto}
 .pk button:hover{background:var(--p50)}
@@ -459,18 +468,9 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
 .an{display:flex;align-items:center;gap:12px;background:#2563EB;color:#fff;border-radius:18px;padding:14px 12px 14px 22px;box-shadow:0 12px 24px -10px rgba(37,99,235,.35),0 2px 6px rgba(31,27,46,.1);transition:padding .25s ease,border-radius .25s ease}
 .stk{font-size:56px;line-height:1.15;margin-top:6px}
 .stk .em{width:56px;height:56px}
-.poll{margin-top:12px;display:flex;flex-direction:column;gap:8px}
-.poll b.q{font-size:14px;font-weight:700}
-.opt{position:relative;overflow:hidden;height:40px;border:0;border-radius:12px;background:#f3f1f9;text-align:left;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:0 12px;font-weight:700;font-size:13.5px}
-.opt>span{position:absolute;inset:0 auto 0 0;background:var(--p100);border-radius:12px}
-.opt em{position:relative;font-style:normal}
-.opt>b{position:relative;color:var(--p700);font-size:12px}
-.opt.on{box-shadow:inset 0 0 0 1.5px var(--p500)}
 .pollopts{display:flex;flex-direction:column;gap:8px;margin:8px 0 0}
 #pollAdd{display:inline-flex;align-items:center;height:auto;margin:4px 0 18px;padding:0 2px;background:transparent;box-shadow:none;border-radius:0}
 .pollopts .f2{height:44px}
-.me .opt{background:#fff}
-.msg.me .pollcard .opt{background:#f6f5fa;min-height:42px;height:auto;padding:0;overflow:visible}
 .an .t{flex:1;min-width:0;margin:0;font-size:14.5px;font-weight:600;line-height:1.5;letter-spacing:-.005em;word-break:break-word}
 .anb{width:32px;height:32px;border:0;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;cursor:pointer;display:grid;place-items:center;flex:none;font-size:20px;line-height:1;transition:background .15s}
 .anb:hover{background:rgba(255,255,255,.3)}
@@ -591,6 +591,6 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
   </div>
 </div>
 <script src="/emoji-library.js?v=35"></script>
-<script src="/feedbacks.js?v=49"></script>
+<script src="/feedbacks.js?v=50"></script>
 </body>
 </html>
