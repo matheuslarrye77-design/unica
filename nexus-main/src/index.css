@@ -746,6 +746,7 @@ textarea.journal-share {
   font-weight: 400;
 }
 
+@keyframes notice-in { from { transform: translateX(115%); opacity: 0; } }
 @keyframes unica-spin { to { transform: rotate(360deg); } }
 @keyframes unica-bob {
   0%, 100% { transform: translate(-50%, 0); }

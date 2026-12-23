@@ -7,6 +7,7 @@ import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { refreshTeam } from '@/lib/useTeamDirectory';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { savePersonPrefs, saveRamal, useInstitution } from '@/lib/institution';
+import { askComputerNotices } from '@/components/NotificationHost';
 import { AtSign, Camera, Mail, MessageSquare, Plus, Reply, Settings, Smile } from 'lucide-react';
 import { forgetSticker, listStickers, saveSticker, type SavedSticker } from '@/lib/stickers';
 import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
@@ -293,6 +294,9 @@ const SettingsExtras: FC = () => {
       <section className="mt-4 rounded-[22px] bg-white p-6 shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]">
         <h2 className="text-base font-bold text-[#1f1b2e]">Notificações</h2>
         <p className="mt-1 text-[13px] text-[#5f5a78]">Escolha sobre o que você quer ser avisado. As alterações são salvas na hora.</p>
+        <button type="button" className="mt-3 rounded-full bg-[#4f00ff] px-4 py-2 text-[13px] font-medium text-white transition hover:-translate-y-0.5 active:scale-[0.98]" onClick={() => {
+          void askComputerNotices().then((ok) => toast.success(ok ? 'Avisos do computador ativados.' : 'Este navegador não liberou os avisos do computador.'));
+        }}>Ativar avisos do computador</button>
         <div className="mt-2">
           {NOTIFS.map((item) => {
             const Icon = item.icon;

@@ -29,6 +29,7 @@ import { hydrateProfilePhotos, liveAvatar, readProfilePhotos, saveProfilePhoto }
 import { handlePhoto, handleUpload } from './uploads.js';
 import { handleGoals } from './goalsApi.mjs';
 import { canSeeMood, canSeePost, cleanAudience, cleanMood, cleanMoodAudience } from './postPrivacy.mjs';
+import { commentPreview, dropNotifications, findPersonByName, listNotifications, markNotifications, notifyComment, notifyMention, notifyMentionsInText, queueReaction } from './notifications.mjs';
 
 type Account = {
   id: string;
@@ -753,6 +754,172 @@ export function extraApi(): Connect.NextHandleFunction {
     return withTeamAccounts(accounts, dir);
   }
 
+  function noticePeople() {
+    return directoryAccounts().map((person) => ({ id: person.id, name: person.name, avatar: person.avatar }));
+  }
+
+  async function safeNotify(task: () => Promise<void>) {
+    try {
+      await task();
+    } catch {
+      /* a ação principal já foi gravada */
+    }
+  }
+
+  async function notifyJournalDiff(before: { id?: string; author?: string; authorId?: string; comments?: { id: string; author: string; text: string; replyTo?: string; likedBy?: string[]; media?: unknown }[]; reactedBy?: string[] }[], after: typeof before, actor: Account) {
+    const people = noticePeople();
+    const previous = new Map(before.filter((item) => item.id).map((item) => [item.id as string, item]));
+    for (const article of after) {
+      if (!article.id) continue;
+      const old = previous.get(article.id);
+      const href = `/announcements/${article.id}`;
+      const owner = article.authorId || findPersonByName(people, article.author ?? '')?.id || '';
+      const oldComments = new Map((old?.comments ?? []).map((comment) => [comment.id, comment]));
+      for (const comment of article.comments ?? []) {
+        const prior = oldComments.get(comment.id);
+        if (!prior) {
+          const author = findPersonByName(people, comment.author);
+          if (comment.author !== actor.name && author?.id !== actor.id) continue;
+          const shown = commentPreview(comment.text, comment.media);
+          if (comment.replyTo) {
+            const parent = (article.comments ?? []).find((item) => item.id === comment.replyTo);
+            const parentPerson = parent ? findPersonByName(people, parent.author) : null;
+            if (parentPerson) {
+              await notifyMention(dir, {
+                userId: parentPerson.id,
+                actorId: actor.id,
+                actorName: actor.name,
+                actorAvatar: actor.avatar,
+                action: 'respondeu seu comentário',
+                preview: shown.preview,
+                media: shown.media,
+                href,
+                targetId: article.id,
+              });
+            }
+          } else if (owner) {
+            await notifyComment(dir, {
+              userId: owner,
+              actorId: actor.id,
+              actorName: actor.name,
+              actorAvatar: actor.avatar,
+              action: 'comentou na sua publicação',
+              preview: shown.preview,
+              media: shown.media,
+              href,
+              targetId: article.id,
+            });
+          }
+          await notifyMentionsInText(dir, {
+            text: comment.text,
+            people,
+            actor,
+            href,
+            targetId: article.id,
+            preview: comment.text,
+            media: comment.media,
+          });
+        } else {
+          const beforeLikes = new Set(prior.likedBy ?? []);
+          for (const name of comment.likedBy ?? []) {
+            if (beforeLikes.has(name) || name !== actor.name) continue;
+            const ownerComment = findPersonByName(people, comment.author);
+            if (!ownerComment) continue;
+            await queueReaction(dir, {
+              userId: ownerComment.id,
+              actorId: actor.id,
+              actorName: actor.name,
+              actorAvatar: actor.avatar,
+              targetId: comment.id,
+              href,
+              action: 'reagiu ao seu comentário',
+            });
+          }
+        }
+      }
+      const oldReactions = new Set(old?.reactedBy ?? []);
+      if ((article.reactedBy ?? []).includes(actor.name) && !oldReactions.has(actor.name) && owner) {
+        await queueReaction(dir, {
+          userId: owner,
+          actorId: actor.id,
+          actorName: actor.name,
+          actorAvatar: actor.avatar,
+          targetId: article.id,
+          href,
+          action: 'reagiu à sua publicação',
+        });
+      }
+    }
+  }
+
+  function chatReactionNames(rx: Record<string, string[]> | undefined) {
+    return new Set(Object.values(rx ?? {}).flat());
+  }
+
+  async function notifyChatDiff(before: { id: number; authorId: string; text: string; media?: unknown; rx?: Record<string, string[]>; rep?: { id: string; authorId: string; text: string; media?: unknown; rx?: Record<string, string[]>; kids?: unknown[] }[] }[], after: typeof before, actor: Account) {
+    const people = noticePeople();
+    const previous = new Map(before.map((item) => [item.id, item]));
+    const walkReplies = (replies: { id: string; authorId: string; text: string; media?: unknown; rx?: Record<string, string[]>; kids?: unknown[] }[] | undefined, oldReplies: typeof replies, messageId: number, parentAuthorId: string) => {
+      const oldMap = new Map((oldReplies ?? []).map((reply) => [reply.id, reply]));
+      for (const reply of replies ?? []) {
+        const prior = oldMap.get(reply.id);
+        const href = '/feedbacks';
+        if (!prior && reply.authorId === actor.id) {
+          const shown = commentPreview(reply.text, reply.media);
+          if (parentAuthorId) {
+            void notifyMention(dir, {
+              userId: parentAuthorId,
+              actorId: actor.id,
+              actorName: actor.name,
+              actorAvatar: actor.avatar,
+              action: 'respondeu seu post em Feedbacks',
+              preview: shown.preview,
+              media: shown.media,
+              href,
+              targetId: String(messageId),
+            });
+          }
+          void notifyMentionsInText(dir, { text: reply.text, people, actor, href, targetId: String(messageId), preview: reply.text, media: reply.media });
+        } else if (prior) {
+          const beforeNames = chatReactionNames(prior.rx);
+          if ([...chatReactionNames(reply.rx)].some((name) => name === actor.name && !beforeNames.has(name))) {
+            void queueReaction(dir, {
+              userId: reply.authorId,
+              actorId: actor.id,
+              actorName: actor.name,
+              actorAvatar: actor.avatar,
+              targetId: reply.id,
+              href,
+              action: 'reagiu à sua mensagem',
+            });
+          }
+        }
+        walkReplies(reply.kids as typeof replies, prior?.kids as typeof replies, messageId, reply.authorId);
+      }
+    };
+    for (const message of after) {
+      const old = previous.get(message.id);
+      if (!old && message.authorId === actor.id) {
+        await notifyMentionsInText(dir, { text: message.text, people, actor, href: '/feedbacks', targetId: String(message.id), preview: message.text, media: message.media });
+      }
+      if (old) {
+        const beforeNames = chatReactionNames(old.rx);
+        if ([...chatReactionNames(message.rx)].some((name) => name === actor.name && !beforeNames.has(name))) {
+          await queueReaction(dir, {
+            userId: message.authorId,
+            actorId: actor.id,
+            actorName: actor.name,
+            actorAvatar: actor.avatar,
+            targetId: String(message.id),
+            href: '/feedbacks',
+            action: 'reagiu à sua mensagem',
+          });
+        }
+      }
+      walkReplies(message.rep, old?.rep, message.id, message.authorId);
+    }
+  }
+
   function knownLoginEmail(email: string) {
     const loginId = String(email ?? '').trim().toLowerCase();
     return accounts.some((item) => item.email.toLowerCase() === loginId);
@@ -825,6 +992,8 @@ export function extraApi(): Connect.NextHandleFunction {
     badBody?: boolean;
     saved?: string[];
     repost?: Repost;
+    added?: boolean;
+    comment?: Comment;
   };
 
   async function applyFeed(res: ServerResponse, mutator: (feed: FeedStore) => FeedChange | Promise<FeedChange>) {
@@ -1964,7 +2133,8 @@ export function extraApi(): Connect.NextHandleFunction {
     const recognitionBoardRoute = url === '/api/recognition';
     const birthdayRoute = url === '/api/birthday-card' || url.startsWith('/api/birthday-card/');
     const profilePhotoRoute = url === '/api/profile-photo' || url === '/api/profile-photos';
-    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && url !== '/api/first-access' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !activitiesRoute && !recognitionLikeRoute && !recognitionBoardRoute && !birthdayRoute && !profilePhotoRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
+    const notificationRoute = url === '/api/notifications' || url.startsWith('/api/notifications/');
+    if (!url.startsWith('/api/login') && !url.startsWith('/api/session') && !url.startsWith('/api/logout') && url !== '/api/account' && url !== '/api/first-access' && !feedRoute && !uploadRoute && !photoRoute && !celebrationRoute && !gifRoute && !stickerRoute && !goalsRoute && !journalRoute && !feedbackChatRoute && !libraryRoute && !activitiesRoute && !recognitionLikeRoute && !recognitionBoardRoute && !birthdayRoute && !profilePhotoRoute && !notificationRoute && !url.startsWith('/api/reposts') && !url.startsWith('/api/document-favorites') && !url.startsWith('/api/colleagues') && !url.startsWith('/api/password-resets') && !url.startsWith('/api/events')) {
       return next();
     }
     try {
@@ -2043,7 +2213,7 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
-      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute || activitiesRoute || profilePhotoRoute || recognitionBoardRoute || recognitionLikeRoute) ? await muralUser(req) : await accountFrom(req);
+      const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute || activitiesRoute || profilePhotoRoute || recognitionBoardRoute || recognitionLikeRoute || notificationRoute) ? await muralUser(req) : await accountFrom(req);
       if (goalsRoute) {
         if (!user) return send(res, 401, { error: 'unauthorized' });
         const auth = loadAuth();
@@ -2097,6 +2267,22 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (uploadRoute) {
         await handleUpload(req, res, url, user.id, dir);
+        return;
+      }
+
+      if (notificationRoute) {
+        if (!user) return send(res, 401, { error: 'auth' });
+        if (req.method === 'GET' && url === '/api/notifications') {
+          send(res, 200, await listNotifications(dir, user.id));
+          return;
+        }
+        if (req.method === 'POST' && url === '/api/notifications/read') {
+          const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { ids?: unknown; all?: unknown };
+          const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === 'string') : [];
+          send(res, 200, await markNotifications(dir, user.id, ids, body.all === true));
+          return;
+        }
+        send(res, 404, { error: 'missing' });
         return;
       }
 
@@ -2242,6 +2428,16 @@ export function extraApi(): Connect.NextHandleFunction {
             console.error('[unica] recognition board', 'failed');
           }
         }
+        if (!result.duplicate) {
+          await safeNotify(() => notifyMentionsInText(dir, {
+            text: savedPost.body,
+            people: noticePeople(),
+            actor: user,
+            href: `/publicacao/${savedPost.id}`,
+            targetId: savedPost.id,
+            preview: savedPost.body,
+          }));
+        }
         send(res, result.duplicate ? 200 : 201, { post: publicPost(savedPost, user, result.store.saved?.[user.id] ?? []) });
         } catch {
           if (!res.headersSent) send(res, 500, { error: 'publish' });
@@ -2267,11 +2463,23 @@ export function extraApi(): Connect.NextHandleFunction {
           post.likedBy = [...new Set(next.map((item) => item.userId))];
           post.likes = Math.max(0, (typeof post.likes === 'number' ? post.likes : before.length) + next.length - before.length);
           post.updatedAt = new Date().toISOString();
-          return { store: feed, post };
+          return { store: feed, post, added: !same };
         });
         if (!result) return;
         if (result.missing || !result.post) return send(res, 404, { error: 'missing' });
-        send(res, 200, { post: publicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
+        const likedPost = result.post;
+        if (result.added) {
+          await safeNotify(() => queueReaction(dir, {
+            userId: likedPost.authorId,
+            actorId: user.id,
+            actorName: user.name,
+            actorAvatar: user.avatar,
+            targetId: likedPost.id,
+            href: `/publicacao/${likedPost.id}`,
+            action: 'reagiu à sua publicação',
+          }));
+        }
+        send(res, 200, { post: publicPost(likedPost, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2387,7 +2595,7 @@ export function extraApi(): Connect.NextHandleFunction {
             if (!target) replyTo = '';
             else if (target.replyTo) replyTo = target.replyTo;
           }
-          post.comments.push({
+          const comment = {
             id: `c-${Date.now()}`,
             author: user.name,
             authorId: user.id,
@@ -2400,13 +2608,57 @@ export function extraApi(): Connect.NextHandleFunction {
             ...(blocks.length ? { blocks } : {}),
             replyTo: replyTo || undefined,
             createdAt: new Date().toISOString(),
-          });
+          };
+          post.comments.push(comment);
           post.updatedAt = new Date().toISOString();
-          return { store: feed, post };
+          return { store: feed, post, comment };
         });
         if (!result) return;
         if (result.missing || !result.post) return send(res, 404, { error: 'missing' });
-        send(res, 201, { post: publicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
+        const commentedPost = result.post;
+        const savedComment = result.comment ?? commentedPost.comments[commentedPost.comments.length - 1];
+        const shown = commentPreview(savedComment?.body, savedComment?.media);
+        await safeNotify(async () => {
+          const people = noticePeople();
+          if (savedComment?.replyTo) {
+            const parent = commentedPost.comments.find((item) => item.id === savedComment.replyTo);
+            if (parent?.authorId) {
+              await notifyMention(dir, {
+                userId: parent.authorId,
+                actorId: user.id,
+                actorName: user.name,
+                actorAvatar: user.avatar,
+                action: 'respondeu seu comentário',
+                preview: shown.preview,
+                media: shown.media,
+                href: `/publicacao/${commentedPost.id}`,
+                targetId: commentedPost.id,
+              });
+            }
+          } else {
+            await notifyComment(dir, {
+              userId: commentedPost.authorId,
+              actorId: user.id,
+              actorName: user.name,
+              actorAvatar: user.avatar,
+              action: 'comentou na sua publicação',
+              preview: shown.preview,
+              media: shown.media,
+              href: `/publicacao/${commentedPost.id}`,
+              targetId: commentedPost.id,
+            });
+          }
+          await notifyMentionsInText(dir, {
+            text: savedComment?.body,
+            people,
+            actor: user,
+            href: `/publicacao/${commentedPost.id}`,
+            targetId: commentedPost.id,
+            preview: savedComment?.body,
+            media: savedComment?.media,
+          });
+        });
+        send(res, 201, { post: publicPost(commentedPost, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2421,11 +2673,24 @@ export function extraApi(): Connect.NextHandleFunction {
           comment.likedBy = already ? comment.likedBy.filter((id) => id !== user.id) : [...comment.likedBy, user.id];
           comment.likes = comment.likedBy.length;
           post.updatedAt = new Date().toISOString();
-          return { store: feed, post };
+          return { store: feed, post, added: !already, comment };
         });
         if (!result) return;
         if (result.missing || !result.post) return send(res, 404, { error: 'missing' });
-        send(res, 200, { post: publicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
+        const likedCommentPost = result.post;
+        const likedComment = result.comment;
+        if (result.added && likedComment?.authorId) {
+          await safeNotify(() => queueReaction(dir, {
+            userId: likedComment.authorId,
+            actorId: user.id,
+            actorName: user.name,
+            actorAvatar: user.avatar,
+            targetId: likedComment.id,
+            href: `/publicacao/${likedCommentPost.id}`,
+            action: 'reagiu ao seu comentário',
+          }));
+        }
+        send(res, 200, { post: publicPost(likedCommentPost, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2561,11 +2826,12 @@ export function extraApi(): Connect.NextHandleFunction {
           feed.deletedRepostIds = [...new Set([...(feed.deletedRepostIds ?? []), ...removedReposts])];
           feed.posts.splice(index, 1);
           feed.reposts = feed.reposts.filter((item) => item.originalId !== post.id);
-          return { store: feed };
+          return { store: feed, post };
         });
         if (!result) return;
         if (result.forbidden) return send(res, 403, { error: 'forbidden' });
         if (result.missing) return send(res, 404, { error: 'missing' });
+        await safeNotify(() => dropNotifications(dir, (item: { targetId?: string; href?: string }) => item.targetId === deletePost[1] || String(item.href ?? '').includes(`/publicacao/${deletePost[1]}`)));
         send(res, 200, { ok: true });
         return;
       }
@@ -2883,11 +3149,29 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!id) return send(res, 400, { error: 'id' });
         const people = new Set(likes[id] ?? []);
         const on = typeof body.on === 'boolean' ? body.on : !people.has(user.id);
+        const added = on && !people.has(user.id);
         if (on) people.add(user.id);
         else people.delete(user.id);
         if (people.size) likes[id] = [...people];
         else delete likes[id];
         await saveRecognitionLikes(likes);
+        if (added) {
+          await safeNotify(async () => {
+            const board = await loadRecognitionBoard();
+            const item = board.items.find((entry) => entry.id === id);
+            const target = item ? findPersonByName(noticePeople(), item.to) : null;
+            if (!target) return;
+            await queueReaction(dir, {
+              userId: target.id,
+              actorId: user.id,
+              actorName: user.name,
+              actorAvatar: user.avatar,
+              targetId: id,
+              href: '/kudos',
+              action: 'reagiu ao seu reconhecimento',
+            });
+          });
+        }
         send(res, 200, { likes });
         return;
       }
@@ -3055,6 +3339,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (target && !isLeader(user) && !ownsLibraryDocument(target, user)) return send(res, 403, { error: 'forbidden' });
         const deletedIds = [...new Set([...current.deletedIds, id])];
         await saveLibrary(current.documents.filter((entry) => entry.id !== id), deletedIds);
+        await safeNotify(() => dropNotifications(dir, (item: { targetId?: string; href?: string }) => item.targetId === id || String(item.href ?? '').includes(id)));
         send(res, 200, { ok: true, deletedIds });
         return;
       }
@@ -3148,6 +3433,7 @@ export function extraApi(): Connect.NextHandleFunction {
           deletedIds,
         };
         await keepFeedbackChat(next);
+        await safeNotify(() => notifyChatDiff(current.messages, next.messages, user));
         send(res, 200, next);
         return;
       }
@@ -3173,9 +3459,25 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'PUT' && url === '/api/journal') {
-        if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { articles?: unknown; deletedIds?: unknown; covers?: unknown };
         const current = await loadJournalDurable();
+        if (!isLeader(user)) {
+          const incoming = (Array.isArray(body.articles) ? body.articles : [])
+            .slice(0, 400)
+            .map((item) => cleanJournalArticle(item))
+            .filter((article): article is NonNullable<ReturnType<typeof cleanJournalArticle>> => article !== null);
+          const byId = new Map(incoming.map((article) => [article.id, article]));
+          const articles = (current.articles as NonNullable<ReturnType<typeof cleanJournalArticle>>[]).map((article) => {
+            const next = byId.get(article.id);
+            if (!next) return article;
+            return { ...article, comments: next.comments, reactions: next.reactions, reactedBy: next.reactedBy };
+          });
+          const next = { initialized: true, articles, deletedIds: current.deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers: current.covers };
+          await keepJournal(next);
+          await safeNotify(() => notifyJournalDiff(current.articles as typeof articles, articles, user));
+          send(res, 200, next);
+          return;
+        }
         const deletedIds = [...new Set([
           ...current.deletedIds,
           ...retiredDrafts,
@@ -3196,6 +3498,10 @@ export function extraApi(): Connect.NextHandleFunction {
             : incomingCovers;
         const next = { initialized: true, articles: [...articles, ...kept], deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers };
         await keepJournal(next);
+        await safeNotify(() => notifyJournalDiff(current.articles as typeof articles, next.articles as typeof articles, user));
+        for (const id of deletedIds) {
+          if (!current.deletedIds.includes(id)) await safeNotify(() => dropNotifications(dir, (item: { targetId?: string; href?: string }) => item.targetId === id || String(item.href ?? '').includes(`/announcements/${id}`)));
+        }
         send(res, 200, next);
         return;
       }
@@ -3271,6 +3577,7 @@ export function extraApi(): Connect.NextHandleFunction {
           const deletedIds = [...new Set([...store.deletedIds, eventMatch[1]])];
           saveEvents(events.filter((item) => item.id !== eventMatch[1]), deletedIds);
           if (current?.type === 'aniversario') dropBirthday(current.personId, current.personName);
+          await safeNotify(() => dropNotifications(dir, (item: { targetId?: string; href?: string }) => item.targetId === eventMatch[1] || String(item.href ?? '').includes(eventMatch[1])));
           send(res, 200, { ok: true, deletedIds });
           return;
         }

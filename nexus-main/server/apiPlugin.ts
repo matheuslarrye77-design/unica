@@ -14,8 +14,9 @@ import { currentUser, employees } from '../src/data/mockData.js';
 import { teamRoster } from '../src/data/team.js';
 import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
 import { mergeFirstAccessPeople, readFirstAccessPeople, saveFirstAccessPerson } from './firstAccessStore.mjs';
+import { dropNotifications, notifySuggestion } from './notifications.mjs';
 
-type Person = { id: string; name: string; role: string; department?: string };
+type Person = { id: string; name: string; role: string; department?: string; avatar?: string };
 
 type Policy = { mode: 'leadership' | 'selected' | 'everyone'; userIds: string[] };
 
@@ -505,6 +506,18 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         };
         item.replies = [...(item.replies ?? []), reply];
         save(store);
+        if (item.authorId && item.authorId !== user.id) {
+          void notifySuggestion(dir, {
+            userId: item.authorId,
+            actorId: user.id,
+            actorName: user.name,
+            actorAvatar: user.avatar ?? '',
+            action: 'respondeu sua sugestão',
+            preview: text || 'Sugestão respondida',
+            href: '/sugestoes',
+            targetId: item.id,
+          }).catch(() => undefined);
+        }
         send(res, 201, { feedback: publicFeedback(item, user.id) });
         return;
       }
@@ -521,6 +534,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         store.feedback = store.feedback.filter((entry) => entry.id !== statusMatch[1]);
         store.suggestionsSeeded = true;
         save(store);
+        void dropNotifications(dir, (notice: { targetId?: string }) => notice.targetId === statusMatch[1]).catch(() => undefined);
         send(res, 200, { ok: true });
         return;
       }

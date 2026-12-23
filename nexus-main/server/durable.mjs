@@ -16,6 +16,7 @@ const FILES = [
   ['recognition-likes', 'recognition-likes.json'],
   ['library', 'library.json'],
   ['activities', 'activities.json'],
+  ['notifications', 'notifications.json'],
 ];
 
 function blobToken() {

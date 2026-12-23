@@ -28,6 +28,7 @@ export function dataDir() {
       'events.json',
       'library.json',
       'activities.json',
+      'notifications.json',
       'celebrations.json',
       'birthday-cards.json',
       'stickers.json',

@@ -6,6 +6,7 @@ import { ThemeProvider } from './components/ThemeProvider';
 import { FocusModeProvider } from './contexts/FocusModeContext';
 import { ScrollToTop } from './components/ScrollToTop';
 import { FloatingHelpButton } from './components/FloatingHelpButton';
+import { NotificationHost } from './components/NotificationHost';
 import { InstitutionProvider } from './components/InstitutionProvider';
 import { AppFrame } from './components/Sidebar';
 import { Dashboard } from './pages/Dashboard';
@@ -175,6 +176,7 @@ const App: FC = () => {
                 <ScrollToTop />
                 <AppRoutes />
                 <FloatingHelpButton />
+                <NotificationHost />
                 <Toaster />
               </AppFrame>
               </FirstAccessGate>
