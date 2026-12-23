@@ -71,6 +71,36 @@ async function postSticker(body: Record<string, string>) {
   return payload;
 }
 
+async function persistShelfItem(item: SavedSticker) {
+  const id = stickerId(item.url);
+  if (id) {
+    const payload = await postSticker({ source: id });
+    return payload.sticker ? { ...item, ...payload.sticker } : item;
+  }
+  const response = await fetch(item.url, { credentials: 'include' });
+  if (!response.ok) throw new Error('file');
+  const blob = await response.blob();
+  if (blob.size < 32) throw new Error('file');
+  const file = new File([blob], 'figurinha.png', { type: blob.type || 'image/png' });
+  const payload = await postSticker({ data: await fileBase64(file) });
+  if (!payload.sticker?.url) throw new Error('file');
+  await keepStickerFile(payload.sticker.url, file);
+  return { ...item, ...payload.sticker };
+}
+
+async function syncShelf(remote: SavedSticker[], local: SavedSticker[]) {
+  const missing = local.filter((item) => !remote.some((entry) => entry.url === item.url || entry.id === item.id));
+  const restored: SavedSticker[] = [];
+  for (const item of missing) {
+    try {
+      restored.push(await persistShelfItem(item));
+    } catch {
+      restored.push(item);
+    }
+  }
+  return orderedStickers([...remote, ...restored]);
+}
+
 export async function listStickers() {
   const local = readShelf();
   try {
@@ -78,11 +108,7 @@ export async function listStickers() {
     const body = await readJson(response);
     if (!response.ok) throw new Error(body.error || 'unavailable');
     const remote = Array.isArray(body.stickers) ? body.stickers : [];
-    if (remote.length === 0 && local.length > 0) {
-      writeShelf(local);
-      return local;
-    }
-    const merged = orderedStickers([...remote, ...local.filter((item) => !remote.some((entry) => entry.url === item.url))]);
+    const merged = await syncShelf(remote, local);
     writeShelf(merged);
     return merged;
   } catch {
@@ -199,13 +225,11 @@ export async function keepSticker(url: string) {
     url,
     createdAt: new Date().toISOString(),
   };
-  if (id) {
-    try {
-      const payload = await postSticker({ source: id });
-      if (payload.sticker?.url) sticker = { ...sticker, ...payload.sticker };
-    } catch {
-      /* a prateleira local segura a figurinha se o servidor ainda não tiver a cópia */
-    }
+  try {
+    const saved = await persistShelfItem(sticker);
+    if (saved?.url) sticker = { ...sticker, ...saved };
+  } catch {
+    /* a prateleira local segura a figurinha se o servidor ainda não tiver a cópia */
   }
   writeShelf([sticker, ...readShelf().filter((item) => item.url !== url)]);
   rememberSticker(url, true);

@@ -3,14 +3,25 @@ import { mergeTeamRoster, type DirectoryPerson, type RosterPayload } from '@/lib
 import { authHeaders, setRosterAvatarLookup } from '@/lib/session';
 import { useEffect, useState } from 'react';
 
+const CACHE_KEY = 'unica-team-directory';
+
 let live: DirectoryPerson[] | null = null;
 let ticket = 0;
 let inflight: Promise<void> | null = null;
 let queued = false;
 const listeners = new Set<(people: DirectoryPerson[]) => void>();
 
+function readCache(): DirectoryPerson[] | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null') as DirectoryPerson[] | null;
+    return Array.isArray(parsed) ? parsed.filter((person) => person && typeof person.id === 'string' && typeof person.name === 'string') : null;
+  } catch {
+    return null;
+  }
+}
+
 export function currentTeam() {
-  return live ?? teamRoster;
+  return live ?? readCache() ?? teamRoster;
 }
 
 setRosterAvatarLookup((authorId, author) => {
@@ -20,6 +31,11 @@ setRosterAvatarLookup((authorId, author) => {
 
 function publish(people: DirectoryPerson[]) {
   live = people;
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(people));
+  } catch {
+    /* o mural continua com a equipe já carregada */
+  }
   listeners.forEach((listener) => listener(people));
 }
 

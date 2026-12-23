@@ -405,7 +405,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const fromName = existing ? existing.from : user.name;
   const photoUrls = photos.map((item) => item.url);
   const labels = pollOpen ? options.map((item) => item.trim()).filter(Boolean) : [];
-  const poll: PollOption[] | undefined = labels.length ? labels.map((label, index) => ({ id: `opt-${index}`, label, votes: 0 })) : undefined;
+  const poll: PollOption[] | undefined = labels.length ? labels.map((label, index) => ({ id: `opt-${index + 1}`, label, votes: 0 })) : undefined;
 
   function blocks(): PostBlock[] | undefined {
     const decorative = stickers.length + gifs.length > 0;
@@ -908,8 +908,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   <div className={isRecognition ? 'relative overflow-visible rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative overflow-visible rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
                     {flowNodes()}
                     {pollOpen ? (
-                      <div className="mt-3">
-                        <span className="relative inline-flex max-w-[280px] items-center gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
+                      <div className="mt-3 flex w-full justify-start">
+                        <span className="relative inline-flex w-fit max-w-[280px] items-center justify-start gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
                           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
                           <button type="button" onClick={openPoll} className="min-w-0 text-left">
                             <span className="block max-w-[170px] truncate">{pollQuestion}</span>

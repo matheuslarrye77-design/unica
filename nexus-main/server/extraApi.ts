@@ -2060,12 +2060,18 @@ export function extraApi(): Connect.NextHandleFunction {
         const listed = cleanAttachments(body.attachments);
         const attachment = cleanAttachment(body.attachment) ?? listed[0];
         const attachments = listed.length ? listed : (attachment ? [attachment] : []);
-        const labels = Array.isArray(body.poll)
-          ? body.poll.map((item) => String(item.label ?? '').trim()).filter(Boolean).slice(0, 12)
+        const chosen = Array.isArray(body.poll)
+          ? body.poll.map((item) => ({ id: String(item?.id ?? ''), label: String(item?.label ?? '').trim() })).filter((item) => item.label).slice(0, 12)
           : [];
+        const labels = chosen.map((item) => item.label);
         const unique = new Set(labels.map((label) => label.toLowerCase()));
         if (labels.length > 0 && (labels.length < 2 || unique.size !== labels.length)) return send(res, 400, { error: 'poll' });
-        const poll = labels.length ? labels.map((label, index) => ({ id: `opt-${index + 1}`, label, votes: 0 })) : undefined;
+        const usedIds = new Set<string>();
+        const poll = chosen.length ? chosen.map((item, index) => {
+          const given = /^opt-[A-Za-z0-9_-]{1,40}$/.test(item.id) && !usedIds.has(item.id) ? item.id : `opt-${index + 1}`;
+          usedIds.add(given);
+          return { id: given, label: item.label, votes: 0 };
+        }) : undefined;
         const text = poll ? (written || joined) : (blocks?.length ? joined : written);
         const journalHref = typeof body.journalHref === 'string' && /^\/announcements\/[A-Za-z0-9._-]{1,80}$/.test(body.journalHref) ? body.journalHref : undefined;
         const bannerTitle = String(body.bannerTitle ?? '').trim().slice(0, 180);
@@ -2195,12 +2201,18 @@ export function extraApi(): Connect.NextHandleFunction {
       const voteMatch = /^\/api\/feed\/([^/]+)\/vote$/.exec(url);
       if (req.method === 'POST' && voteMatch) {
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { optionId?: string };
-        const optionId = String(body.optionId ?? '');
+        const requestedId = String(body.optionId ?? '');
         const result = await applyFeed(res, (feed) => {
           const post = openPost(feed, voteMatch[1], user);
           if (!post?.poll) return { skip: true, missing: true, store: feed };
           if (post.pollClosesAt && Date.parse(post.pollClosesAt) <= Date.now()) return { skip: true, closed: true, store: feed };
-          if (!post.poll.some((item) => item.id === optionId)) return { skip: true, badOption: true, store: feed };
+          let optionId = requestedId;
+          if (!post.poll.some((item) => item.id === optionId)) {
+            const zero = /^opt-(\d+)$/.exec(requestedId);
+            const index = zero ? Number(zero[1]) : -1;
+            optionId = post.poll.find((item) => item.id === `opt-${index + 1}`)?.id ?? post.poll[index]?.id ?? '';
+          }
+          if (!optionId) return { skip: true, badOption: true, store: feed };
           if (post.pollMultiple) {
             post.voteSets = post.voteSets ?? {};
             const picked = new Set(post.voteSets[user.id] ?? []);
@@ -2667,7 +2679,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (req.method === 'DELETE') {
           const name = stored?.name || seeded?.name || '';
           auth.colleagues = auth.colleagues.filter((item) => item.id !== id);
-          if (seeded) auth.rosterHidden = [...new Set([...(auth.rosterHidden ?? []), id])];
+          auth.rosterHidden = [...new Set([...(auth.rosterHidden ?? []), id])];
           if (auth.rosterPatches) delete auth.rosterPatches[id];
           saveAuth(auth);
           dropBirthday(id, name);

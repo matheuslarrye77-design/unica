@@ -33,7 +33,7 @@ export function detectImage(bytes) {
 
 function safeUser(userId) {
   const id = String(userId ?? '');
-  return /^[A-Za-z0-9_-]{1,40}$/.test(id) ? id : '';
+  return /^[A-Za-z0-9_-]{1,80}$/.test(id) ? id : '';
 }
 
 function libraryFile(dir) {

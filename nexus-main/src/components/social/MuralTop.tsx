@@ -1,6 +1,7 @@
 import { NotificationDropdown } from '@/components/NotificationDropdown';
 import { MOODS } from '@/components/shell/TeamMood';
 import { calendarEvents } from '@/data/mockData';
+import { teamRoster } from '@/data/team';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { CHANNEL_LABEL, STATUS_LABEL, canSeeActivity, hydrateActivities, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
 import { parseAgendaDate, readDeletedEvents, useAgendaEvents } from '@/lib/events';
@@ -187,7 +188,8 @@ export const MuralTop: FC = () => {
   }, [agenda]);
 
   const people = useMemo(() => {
-    const roster: Person[] = directory.map((person) => ({ id: person.id, name: person.name, avatar: person.avatar }));
+    const seeds = new Set(teamRoster.map((person) => person.id));
+    const roster: Person[] = directory.filter((person) => !seeds.has(person.id)).map((person) => ({ id: person.id, name: person.name, avatar: person.avatar }));
     const others = roster.filter((person) => person.name !== user.name && person.id !== user.id);
     const ranked = [...others].sort((a, b) => {
       const ai = order.indexOf(a.id);
@@ -531,7 +533,7 @@ const MissionMenu: FC<{ count: number; items: Activity[] }> = ({ count, items })
         })}
       </div>
       <div className="border-t border-gray-100 p-3">
-        <Link to="/projects?painel=missoes" className="flex h-9 items-center justify-center rounded-xl text-sm font-semibold text-blue-600 hover:bg-blue-50">Ver atividades</Link>
+        <Link to="/projects" className="flex h-9 items-center justify-center rounded-xl text-sm font-semibold text-blue-600 hover:bg-blue-50">Ver atividades</Link>
       </div>
     </DropdownMenuContent>
   </DropdownMenu>

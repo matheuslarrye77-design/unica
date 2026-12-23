@@ -329,6 +329,35 @@ export function preferDurablePayload(supabasePayload, blobPayload) {
   return blobPayload || null;
 }
 
+function rosterTime(payload) {
+  const value = Date.parse(payload?.updatedAt || '');
+  return Number.isFinite(value) ? value : 0;
+}
+
+function rosterHidden(payload) {
+  return Array.isArray(payload?.hidden) ? payload.hidden.filter((id) => typeof id === 'string' && id) : [];
+}
+
+export function mergeRoster(left, right) {
+  if (!left && !right) return null;
+  if (!left) return right;
+  if (!right) return left;
+  const newer = rosterTime(left) >= rosterTime(right) ? left : right;
+  const older = newer === left ? right : left;
+  const hidden = [...new Set([...rosterHidden(left), ...rosterHidden(right)])];
+  const blocked = new Set(hidden);
+  const colleagues = (Array.isArray(newer.colleagues) ? newer.colleagues : Array.isArray(older.colleagues) ? older.colleagues : [])
+    .filter((person) => person?.id && !blocked.has(String(person.id)));
+  const patches = { ...(older.patches && typeof older.patches === 'object' ? older.patches : {}), ...(newer.patches && typeof newer.patches === 'object' ? newer.patches : {}) };
+  for (const id of hidden) delete patches[id];
+  return {
+    colleagues,
+    patches,
+    hidden,
+    updatedAt: newer.updatedAt || older.updatedAt,
+  };
+}
+
 export async function readDocument(id) {
   const backup = await readSupabaseDocument(id);
   const blob = blobToken() ? await readBlob(id) : { ok: true, payload: null };
@@ -347,6 +376,12 @@ export async function readDocument(id) {
   if (id === 'library' || id === 'events' || id === 'activities') {
     const merge = id === 'library' ? mergeLibrary : id === 'events' ? mergeEvents : mergeActivities;
     const merged = merge(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
+    if (merged) return { ok: true, payload: merged };
+    if (backup.ok) return backup;
+    return blob;
+  }
+  if (id === 'roster') {
+    const merged = mergeRoster(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
     if (merged) return { ok: true, payload: merged };
     if (backup.ok) return backup;
     return blob;
@@ -1074,7 +1109,7 @@ export async function openDocuments(dir) {
         const remote = await readDocument(id);
         if (!remote.ok) continue;
         if (id !== 'feed' && remote.payload && !ready.has(id)) continue;
-        let payload = id === 'feed' ? mergeFeed(local, remote.payload) : local;
+        let payload = id === 'feed' ? mergeFeed(local, remote.payload) : id === 'roster' ? mergeRoster(local, remote.payload) : local;
         let saved = await writeDocument(id, payload);
         if (saved && id === 'feed') {
           const again = await readDocument(id);

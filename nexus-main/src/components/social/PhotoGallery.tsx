@@ -72,9 +72,11 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
     if (!node || !size) return;
     const measure = () => {
       const box = node.getBoundingClientRect();
-      if (box.width < 2 || box.height < 2) return;
-      const fullHeight = box.width * (size.h / size.w);
-      setLimited(size.h > size.w && fullHeight > box.height + 12);
+      if (box.width < 2 || box.height < 2 || size.w < 1 || size.h < 1) return;
+      const scale = Math.max(box.width / size.w, box.height / size.h);
+      const shownWidth = box.width / scale;
+      const shownHeight = box.height / scale;
+      setLimited(size.w - shownWidth > 24 || size.h - shownHeight > 24);
     };
     measure();
     const observer = new ResizeObserver(measure);
