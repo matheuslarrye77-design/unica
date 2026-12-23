@@ -6,6 +6,7 @@ import { emptyStore, monthBucketOf, parseReport, publicStore, reportBankSnapshot
 import { handleGoals } from './goalsApi.mjs';
 import { createGoalsStore } from './goalsStore.mjs';
 import { applyGoalsReview, ingestReport } from './ledger.mjs';
+import { GOALS_ASSISTANT_TEMPLATE } from '../src/data/goalsAssistantTemplate.ts';
 import { teamRoster } from '../src/data/team.ts';
 
 const now = new Date(2026, 10, 2, 12, 0, 0);
@@ -136,6 +137,9 @@ test('a interface do banco mostra mês/ano, gestão e resultados separados', () 
   assert.match(ui, /Novembro\/\$\{year\}|\/\$\{year\}/);
   assert.match(ui, /pendingRules\.comparisons/);
   assert.match(ui, /\/api\/goals\/center/);
+  assert.match(ui, /aria-label="Copiar modelo do assistente de metas"/);
+  assert.match(ui, /GOALS_ASSISTANT_TEMPLATE/);
+  assert.match(ui, /<Copy className="h-4 w-4" \/>/);
   assert.match(ui, /data\.conference/);
   assert.match(ui, /conference\.people/);
   assert.match(ui, /messages\.slice\(-6\)/);
@@ -1313,6 +1317,39 @@ test('observação no chat vira regra, pede esclarecimento se for ambígua e zer
   }, { store: persist });
   assert.equal(ambiguous.body.kind, 'clarify', ambiguous.body.reply);
   assert.match(ambiguous.body.reply, /faltas|zerar|aviso/i);
+});
+
+test('modelo copiável do assistente é aceito depois de trocar mês, números e nomes', async () => {
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /\[mês\] de \[ano\]/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /primeira resposta no máximo \[número\] minutos/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /TMA no máximo \[número\] minutos/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /tempo de espera no máximo \[número\] minutos/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /\[número\] segundos de espera/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /\[número\] minutos de duração/);
+  assert.equal(GOALS_ASSISTANT_TEMPLATE.includes(' s '), false);
+  assert.equal(/\bno máximo \[número\] segundos\b/.test(GOALS_ASSISTANT_TEMPLATE), false);
+  const filled = GOALS_ASSISTANT_TEMPLATE
+    .replace('[mês]', 'outubro')
+    .replace('[ano]', '2027')
+    .replaceAll('[número]', '8')
+    .replace('primeira resposta no máximo 8 minutos', 'primeira resposta no máximo 5 minutos')
+    .replace('TMA no máximo 8 minutos', 'TMA no máximo 9 minutos')
+    .replace('tempo de espera no máximo 8 minutos', 'tempo de espera no máximo 1 minuto')
+    .replaceAll('8 segundos de espera', '30 segundos de espera')
+    .replaceAll('8 minutos de duração', '6 minutos de duração')
+    .replaceAll('8 faltas sem atestado', '0 faltas sem atestado')
+    .replace('faltas sem atestado no máximo 8', 'faltas sem atestado no máximo 1');
+  const result = await postCenter({ text: filled, mode: 'overall' });
+  assert.equal(result.body.kind, 'conference', result.body.reply);
+  assert.equal(result.body.conference.period.label, 'Outubro/2027');
+  assert.equal(result.body.conference.people.length, 15);
+  assert.equal(result.body.conference.goals.find((item) => item.indicator === 'primeira').value, 5);
+  assert.equal(result.body.conference.goals.find((item) => item.indicator === 'espera').value, 1);
+  const rafa = result.body.conference.people.find((row) => row.userId === 'tm-8');
+  const fernanda = result.body.conference.people.find((row) => row.userId === 'tm-17');
+  assert.equal(rafa.results.find((item) => item.indicator === 'primeira').value, 8);
+  assert.equal(fernanda.results.find((item) => item.indicator === 'espera').value, 0.5);
+  assert.equal(fernanda.results.find((item) => item.indicator === 'duracao').value, 6);
 });
 
 

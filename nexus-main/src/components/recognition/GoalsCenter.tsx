@@ -1,7 +1,8 @@
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { authHeaders, getDemoId } from '@/lib/session';
 import { cn } from '@/lib/utils';
-import { ArrowLeftRight, BarChart3, Bot, Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, FileText, MessageCircle, Pencil, Phone, Send, Settings2, Smile, Sparkles, Star, Ticket, Timer, Trash2, Trophy, User, X } from 'lucide-react';
+import { GOALS_ASSISTANT_TEMPLATE } from '@/data/goalsAssistantTemplate';
+import { ArrowLeftRight, BarChart3, Bot, Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, FileText, MessageCircle, Pencil, Phone, Send, Settings2, Smile, Sparkles, Star, Ticket, Timer, Trash2, Trophy, User, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -1197,6 +1198,32 @@ export const GoalsAssistant: FC<{ startWide?: boolean; onClose?: () => void }> =
     void talk(draft);
   }
 
+  async function copyTemplate() {
+    setDraft(GOALS_ASSISTANT_TEMPLATE);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(GOALS_ASSISTANT_TEMPLATE);
+      copied = true;
+    } catch {
+      const field = document.createElement('textarea');
+      field.value = GOALS_ASSISTANT_TEMPLATE;
+      field.setAttribute('readonly', '');
+      field.style.position = 'fixed';
+      field.style.left = '-9999px';
+      document.body.appendChild(field);
+      field.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      }
+      field.remove();
+    }
+    toast.success(copied
+      ? 'Modelo copiado. Substitua o mês, o ano, os números e os nomes dos colaboradores.'
+      : 'Modelo colocado no chat. Substitua o mês, o ano, os números e os nomes dos colaboradores.');
+  }
+
   return (
     <aside className={cn('z-[70] flex min-h-0 flex-col overflow-hidden rounded-[22px] border border-gray-100 bg-white shadow-[0_16px_40px_rgba(15,23,42,0.12)]', wide ? 'fixed top-3 right-3 bottom-3 left-3 lg:left-[104px]' : 'fixed right-5 bottom-[160px] h-[min(70vh,640px)] w-[min(92vw,380px)]')}>
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-3 py-3">
@@ -1204,6 +1231,9 @@ export const GoalsAssistant: FC<{ startWide?: boolean; onClose?: () => void }> =
           <Sparkles className="h-4 w-4 shrink-0 text-blue-600" /> <span className="truncate">Fale com o assistente de metas</span>
         </h3>
         <div className="flex shrink-0 items-center gap-2">
+          <button type="button" aria-label="Copiar modelo do assistente de metas" title="Copiar modelo" onClick={() => void copyTemplate()} className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
+            <Copy className="h-4 w-4" />
+          </button>
           <button type="button" aria-label="Abrir banco de dados dos relatórios" title="Banco de dados" onClick={() => setBankOpen(true)} className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
             <FileText className="h-4 w-4" />
           </button>
