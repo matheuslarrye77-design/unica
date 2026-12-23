@@ -2659,7 +2659,7 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'GET' && url === '/api/colleagues') {
         const auth = loadAuth();
-        const photos = await hydrateProfilePhotos(dir);
+        const photos = readProfilePhotos(dir);
         const colleagues = (auth.colleagues ?? []).map((item) => ({ ...item, avatar: liveAvatar(photos, item.id, item.avatar) }));
         const patches = { ...(auth.rosterPatches ?? {}) };
         for (const [id, photo] of Object.entries(photos)) {
@@ -2825,6 +2825,33 @@ export function extraApi(): Connect.NextHandleFunction {
         const salt = randomBytes(16).toString('hex');
         auth.passwords = { ...(auth.passwords ?? {}), [email]: { salt, hash: hashPassword(password, salt), mustChange: body.forceChange !== false } };
         saveAuth(auth);
+        if (!supabaseConfigError()) {
+          try {
+            const store = supabaseAuthStore();
+            const found = await store.findCredential(email);
+            if (found) {
+              const saved = await store.setPasswordForUser(found.user.id, password);
+              if (!saved) return send(res, 503, { error: 'unavailable' });
+            } else {
+              const person = liveRoster(auth).find((item) => item.email.toLowerCase() === email);
+              if (!person) return send(res, 404, { error: 'missing' });
+              const created = await store.createUser({
+                id: person.id,
+                email,
+                name: person.name,
+                role: person.role || person.funcao,
+                department: 'Atendimento',
+                avatar: person.avatar || '',
+              }, password);
+              if (!created.created) {
+                const again = await store.findCredential(email);
+                if (!again || !(await store.setPasswordForUser(again.user.id, password))) return send(res, 503, { error: 'unavailable' });
+              }
+            }
+          } catch {
+            return send(res, 503, { error: 'unavailable' });
+          }
+        }
         send(res, 200, { ok: true, method: 'temp', password });
         return;
       }

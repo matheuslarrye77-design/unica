@@ -24,6 +24,11 @@ export function currentTeam() {
   return live ?? readCache() ?? teamRoster;
 }
 
+export function rememberTeam(people: DirectoryPerson[]) {
+  publish(people);
+  return people;
+}
+
 setRosterAvatarLookup((authorId, author) => {
   const person = currentTeam().find((item) => (authorId && item.id === authorId) || (author && item.name === author));
   return person?.avatar ?? '';

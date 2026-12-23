@@ -3,7 +3,7 @@ import { PageFrame } from '@/components/shell/PageFrame';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { TEAM_FUNCOES, type TeamFuncao, type TeamMember } from '@/data/team';
 import { foldTeam } from '@/lib/teamDirectory';
-import { refreshTeam, useTeamDirectory } from '@/lib/useTeamDirectory';
+import { currentTeam, refreshTeam, rememberTeam, useTeamDirectory } from '@/lib/useTeamDirectory';
 import { cn } from '@/lib/utils';
 import { isLeader, saveBirthDate, useInstitution } from '@/lib/institution';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
@@ -25,6 +25,35 @@ const FILTER_GROUPS: { title: string; items: TeamFuncao[] }[] = [
   { title: 'Cargo', items: ['Líder', 'Supervisor'] },
   { title: 'Subsetor', items: ['Chat', 'E-mail', 'Ligação'] },
 ];
+
+const GROUP_ORDER: TeamFuncao[] = ['Supervisor', 'Líder', 'E-mail', 'Ligação', 'Chat'];
+
+async function copyText(value: string) {
+  const field = document.createElement('textarea');
+  field.value = value;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.left = '-9999px';
+  document.body.appendChild(field);
+  field.focus();
+  field.select();
+  field.setSelectionRange(0, value.length);
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch {
+    copied = false;
+  }
+  field.remove();
+  if (copied) return true;
+  try {
+    if (!navigator.clipboard?.writeText) return false;
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const field = 'h-[42px] w-full rounded-[11px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 text-sm outline-none focus:border-[#9b82ff] focus:bg-white';
 const mainBtn = 'inline-flex h-11 items-center justify-center gap-2 rounded-[11px] bg-[#6644e0] px-5 text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff] disabled:shadow-none';
@@ -90,6 +119,12 @@ export const EmployeeDirectoryPage: FC = () => {
     return [person.name, person.email, person.ramal, person.funcao].some((value) => foldTeam(String(value ?? '')).includes(needle));
   });
   const filterLabel = selected.length === 0 ? 'Todos' : selected.length === 1 ? selected[0] : `${selected.length} filtros`;
+  const groups = GROUP_ORDER.map((funcao) => ({
+    funcao,
+    people: filtered
+      .filter((person) => person.funcao === funcao)
+      .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR', { sensitivity: 'base' })),
+  })).filter((group) => group.people.length > 0);
 
   function toggleRole(funcao: TeamFuncao) {
     setSelected((current) => current.includes(funcao) ? current.filter((item) => item !== funcao) : [...current, funcao]);
@@ -162,20 +197,26 @@ export const EmployeeDirectoryPage: FC = () => {
         toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail e função.');
         return;
       }
-      const saved = await response.json().catch(() => ({})) as { colleague?: { id?: string } };
+      const saved = await response.json().catch(() => ({})) as { colleague?: TeamMember };
       const personId = editing?.id || saved.colleague?.id || '';
+      if (saved.colleague?.id) {
+        const next = editing
+          ? currentTeam().map((person) => (person.id === saved.colleague?.id ? { ...person, ...saved.colleague } : person))
+          : [saved.colleague, ...currentTeam().filter((person) => person.id !== saved.colleague?.id)];
+        rememberTeam(next);
+      }
       if (editing && personId) {
         try {
           await saveBirthDate(personId, form.birthDate);
         } catch {
           toast.error('Os dados foram salvos, mas a data de nascimento não pôde ser atualizada.');
-          await refreshTeam();
+          void refreshTeam();
           closeForm();
           setForm(emptyForm);
           return;
         }
       }
-      await refreshTeam();
+      void refreshTeam();
       closeForm();
       setForm(emptyForm);
       toast.success(editing ? 'Membro atualizado.' : 'Colaborador adicionado. Senha inicial: Senha123@.', { id: 'team-member-save' });
@@ -189,6 +230,8 @@ export const EmployeeDirectoryPage: FC = () => {
     if (removingRef.current) return;
     if (!window.confirm(`Excluir ${person.name}?`)) return;
     removingRef.current = true;
+    const previous = currentTeam();
+    rememberTeam(previous.filter((item) => item.id !== person.id));
     try {
       const response = await fetch(`/api/colleagues/${encodeURIComponent(person.id)}`, {
         method: 'DELETE',
@@ -196,11 +239,15 @@ export const EmployeeDirectoryPage: FC = () => {
         headers: authHeaders(),
       });
       if (!response.ok) {
+        rememberTeam(previous);
         toast.error(response.status === 403 ? 'Somente a gestão pode excluir membros.' : 'Não foi possível excluir.');
         return;
       }
-      await refreshTeam();
+      void refreshTeam();
       toast.success('Membro excluído.', { id: 'team-member-delete' });
+    } catch {
+      rememberTeam(previous);
+      toast.error('Não foi possível excluir.');
     } finally {
       removingRef.current = false;
     }
@@ -255,12 +302,8 @@ export const EmployeeDirectoryPage: FC = () => {
   async function resetPassword() {
     if (!pwFor || pwBusy) return;
     if (pwTemp) {
-      try {
-        await navigator.clipboard.writeText(pwTemp);
-        toast.success('Senha copiada.');
-      } catch {
-        toast.error('Selecione e copie a senha manualmente.');
-      }
+      if (await copyText(pwTemp)) toast.success('Senha copiada.');
+      else toast.error('Selecione e copie a senha manualmente.');
       return;
     }
     setPwBusy(true);
@@ -355,59 +398,66 @@ export const EmployeeDirectoryPage: FC = () => {
         {filtered.length === 0 ? (
           <p className="py-10 text-center text-sm text-[#8a85a0]">Nenhum colaborador encontrado</p>
         ) : (
-          <div className={cn('px-[3px]', layout === 'grid' ? 'grid grid-cols-1 gap-[18px] md:grid-cols-2 xl:grid-cols-3' : 'flex flex-col gap-3.5')}>
-            {filtered.map((person) => {
-              const Icon = ROLE_ICON[person.funcao] ?? User;
-              const row = layout === 'list';
-              return (
-                <article key={person.id} className={cn('rounded-[26px] bg-white px-[22px] pt-5 pb-[22px] shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]', row && 'flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5')}>
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    {person.avatar ? (
-                      <img src={person.avatar} alt="" className="h-14 w-14 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" />
-                    ) : (
-                      <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#8a85a0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" aria-hidden="true"><UserRound className="h-7 w-7" /></span>
-                    )}
-                    <div className="min-w-0">
-                      <h2 className="truncate text-[17px] font-bold tracking-[-0.01em] text-[#1f1b2e]">{person.name}</h2>
-                      <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-white px-[11px] py-1 text-xs font-bold text-[#4f33b8] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">
-                        <Icon className="h-3 w-3" />
-                        {person.funcao}
-                      </span>
-                    </div>
-                  </div>
-                  {row ? null : <hr className="my-4 h-px border-0 bg-[#e8e4f4]" />}
-                  <div className={cn('flex min-w-0 flex-wrap items-center gap-x-[18px] gap-y-2.5 text-[13.5px]', row && 'flex-1')}>
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[#6b6682]"><Phone className="h-4 w-4 text-[#9b82ff]" />Ramal: {person.ramal || '—'}</span>
-                    <a href={`mailto:${person.email}`} className="font-semibold break-all text-[#6644e0] hover:underline">{person.email}</a>
-                  </div>
-                  <div className={cn('team-acts', row && 'is-row')} role="group" aria-label="Ações">
-                    {canManageTeam ? (
-                      <>
-                        <button type="button" className="team-act" data-tip="Editar" aria-label="Editar" onClick={() => openEdit(person)}>
-                          <Pencil className="h-[19px] w-[19px]" strokeWidth={2} />
-                        </button>
-                        <button type="button" className="team-act danger" data-tip="Excluir" aria-label="Excluir" onClick={() => void removeMember(person)}>
-                          <Trash2 className="h-[19px] w-[19px]" strokeWidth={2} />
-                        </button>
-                      </>
-                    ) : null}
-                    {canAliases ? (
-                      <button type="button" className="team-act" data-tip="Nomes nos relatórios" aria-label="Nomes nos relatórios" onClick={() => void openAliases(person)}>
-                        <FileText className="h-[19px] w-[19px]" strokeWidth={2} />
-                      </button>
-                    ) : null}
-                    {leader ? (
-                      <button type="button" className="team-act" data-tip="Redefinir senha" aria-label="Redefinir senha" onClick={() => openPassword(person)}>
-                        <KeyRound className="h-[19px] w-[19px]" strokeWidth={2} />
-                      </button>
-                    ) : null}
-                    <a href={`mailto:${person.email}`} className="team-act" data-tip="Enviar e-mail" aria-label={`Enviar e-mail para ${person.name}`}>
-                      <Mail className="h-[19px] w-[19px]" strokeWidth={2} />
-                    </a>
-                  </div>
-                </article>
-              );
-            })}
+          <div className="flex flex-col gap-7 px-[3px]">
+            {groups.map((group) => (
+              <section key={group.funcao}>
+                <h2 className="mb-3 text-[13px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">{group.funcao === 'Supervisor' ? 'Supervisores' : group.funcao === 'Líder' ? 'Líderes' : group.funcao}</h2>
+                <div className={cn(layout === 'grid' ? 'grid grid-cols-1 gap-[18px] md:grid-cols-2 xl:grid-cols-3' : 'flex flex-col gap-3.5')}>
+                  {group.people.map((person) => {
+                    const Icon = ROLE_ICON[person.funcao] ?? User;
+                    const row = layout === 'list';
+                    return (
+                      <article key={person.id} className={cn('rounded-[26px] bg-white px-[22px] pt-5 pb-[22px] shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]', row && 'flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5')}>
+                        <div className="flex min-w-0 items-center gap-3.5">
+                          {person.avatar ? (
+                            <img src={person.avatar} alt="" className="h-14 w-14 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" />
+                          ) : (
+                            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#8a85a0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" aria-hidden="true"><UserRound className="h-7 w-7" /></span>
+                          )}
+                          <div className="min-w-0">
+                            <h2 className="truncate text-[17px] font-bold tracking-[-0.01em] text-[#1f1b2e]">{person.name}</h2>
+                            <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-white px-[11px] py-1 text-xs font-bold text-[#4f33b8] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">
+                              <Icon className="h-3 w-3" />
+                              {person.funcao}
+                            </span>
+                          </div>
+                        </div>
+                        {row ? null : <hr className="my-4 h-px border-0 bg-[#e8e4f4]" />}
+                        <div className={cn('flex min-w-0 flex-wrap items-center gap-x-[18px] gap-y-2.5 text-[13.5px]', row && 'flex-1')}>
+                          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[#6b6682]"><Phone className="h-4 w-4 text-[#9b82ff]" />Ramal: {person.ramal || '—'}</span>
+                          <button type="button" className="font-semibold break-all text-left text-[#6644e0] hover:underline" onClick={() => void copyText(person.email).then((ok) => toast[ok ? 'success' : 'error'](ok ? 'E-mail copiado.' : 'Não foi possível copiar o e-mail.'))}>{person.email}</button>
+                        </div>
+                        <div className={cn('team-acts', row && 'is-row')} role="group" aria-label="Ações">
+                          {canManageTeam ? (
+                            <>
+                              <button type="button" className="team-act" data-tip="Editar" aria-label="Editar" onClick={() => openEdit(person)}>
+                                <Pencil className="h-[19px] w-[19px]" strokeWidth={2} />
+                              </button>
+                              <button type="button" className="team-act danger" data-tip="Excluir" aria-label="Excluir" onClick={() => void removeMember(person)}>
+                                <Trash2 className="h-[19px] w-[19px]" strokeWidth={2} />
+                              </button>
+                            </>
+                          ) : null}
+                          {canAliases ? (
+                            <button type="button" className="team-act" data-tip="Nomes nos relatórios" aria-label="Nomes nos relatórios" onClick={() => void openAliases(person)}>
+                              <FileText className="h-[19px] w-[19px]" strokeWidth={2} />
+                            </button>
+                          ) : null}
+                          {leader ? (
+                            <button type="button" className="team-act" data-tip="Redefinir senha" aria-label="Redefinir senha" onClick={() => openPassword(person)}>
+                              <KeyRound className="h-[19px] w-[19px]" strokeWidth={2} />
+                            </button>
+                          ) : null}
+                          <a href={`mailto:${person.email}`} className="team-act" data-tip="Enviar e-mail" aria-label={`Enviar e-mail para ${person.name}`}>
+                            <Mail className="h-[19px] w-[19px]" strokeWidth={2} />
+                          </a>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
           </div>
         )}
       </div>

@@ -376,8 +376,10 @@ export function mergeRoster(left, right) {
 }
 
 export async function readDocument(id) {
-  const backup = await readSupabaseDocument(id);
-  const blob = blobToken() ? await readBlob(id) : { ok: true, payload: null };
+  const [backup, blob] = await Promise.all([
+    readSupabaseDocument(id),
+    blobToken() ? readBlob(id) : Promise.resolve({ ok: true, payload: null }),
+  ]);
   if (id === 'feed') {
     if (backup.payload && blob.payload) return { ok: true, payload: mergeFeed(blob.payload, backup.payload) };
     if (backup.ok && backup.payload) return { ok: true, payload: backup.payload };
@@ -1096,12 +1098,12 @@ export async function openDocuments(dir) {
   if (!blobToken() && supabaseConfigError()) {
     return { async flush() {} };
   }
-  for (const [id, file] of FILES) {
+  await Promise.all(FILES.map(async ([id, file]) => {
     const remote = await readDocument(id);
-    if (!remote.ok) continue;
+    if (!remote.ok) return;
     if (!remote.payload) {
       missing.add(id);
-      continue;
+      return;
     }
     const local = readJson(path.join(dir, file));
     const payload = id === 'feed'
@@ -1115,23 +1117,23 @@ export async function openDocuments(dir) {
     const full = path.join(dir, file);
     fs.writeFileSync(full, JSON.stringify(payload));
     ready.add(id);
-  }
+  }));
   for (const [id, file] of FILES) {
     const full = path.join(dir, file);
     snapshot.set(id, fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '');
   }
   return {
     async flush() {
-      for (const [id, file] of FILES) {
+      await Promise.all(FILES.map(async ([id, file]) => {
         const full = path.join(dir, file);
-        if (!fs.existsSync(full)) continue;
+        if (!fs.existsSync(full)) return;
         const text = fs.readFileSync(full, 'utf8');
-        if (text === snapshot.get(id) && !missing.has(id)) continue;
+        if (text === snapshot.get(id) && !missing.has(id)) return;
         const local = readJson(full);
-        if (!local) continue;
+        if (!local) return;
         const remote = await readDocument(id);
-        if (!remote.ok) continue;
-        if (id !== 'feed' && remote.payload && !ready.has(id)) continue;
+        if (!remote.ok) return;
+        if (id !== 'feed' && remote.payload && !ready.has(id)) return;
         let payload = id === 'feed' ? mergeFeed(local, remote.payload) : id === 'roster' ? mergeRoster(local, remote.payload) : local;
         let saved = await writeDocument(id, payload);
         if (saved && id === 'feed') {
@@ -1147,7 +1149,7 @@ export async function openDocuments(dir) {
           }
           if (saved) fs.writeFileSync(full, JSON.stringify(payload));
         }
-      }
+      }));
     },
   };
 }
