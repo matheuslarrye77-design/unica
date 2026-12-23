@@ -146,7 +146,6 @@ export const ManualPodiumDialog: FC<{
           </div>
           {[0, 1, 2].map((slot) => {
             const list = options(slot);
-            const selected = picks[slot];
             return (
               <section key={slot} className="relative mt-4 overflow-visible rounded-[22px] border border-[#E5DDF8] px-4 pt-1 pb-4">
                 <p className="mt-4 flex items-center gap-2 text-[11.5px] font-semibold tracking-[0.07em] text-[#8A7C98] uppercase">
