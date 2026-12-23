@@ -67,13 +67,13 @@ let tt;function toast(t,undo){
   clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('show'),undo?5000:2000);
 }
 function person(){
-  const demo=localStorage.getItem('unica-demo-profile')||'matheus';
-  if(demo==='helena') return {id:'helena', name:'Helena Duarte'};
-  if(demo==='matheus') return {id:'1', name:'Matheus Larrie'};
   try{
     const saved=JSON.parse(localStorage.getItem('unica-user')||'null');
     if(saved&&saved.id&&saved.name) return {id:String(saved.id), name:String(saved.name)};
   }catch(_){}
+  const demo=localStorage.getItem('unica-demo-profile')||'matheus';
+  if(demo==='helena') return {id:'helena', name:'Helena Duarte'};
+  if(demo==='matheus') return {id:'1', name:'Matheus Larrie'};
   return {id:'1', name:'Matheus Larrie'};
 }
 const who=person();
@@ -576,7 +576,7 @@ function flowHTML(item, path){
       let text=String(block.text||'');
       if(previous&&previous.type!=='text') text=text.replace(/^\n/, '');
       if(next&&next.type!=='text') text=text.replace(/\n$/, '');
-      if(!text.trim()){const breaks=(text.match(/\n/g)||[]).length; flush(); if(breaks) html+=`<div class="flowgap" style="height:${breaks*22}px"></div>`; return}
+      if(!text.trim()){let breaks=(text.match(/\n/g)||[]).length; if(!breaks&&String(block.text||'').includes('\n')) breaks=1; flush(); if(breaks) html+=`<div class="flowgap" style="height:${breaks*22}px"></div>`; return}
       const solo=soloEmoji(text);
       flush(); html+=solo?`<div class="stk solo">${emojiImg(solo)}</div>`:`<p class="tx">${FMT(text)}</p>`; return;
     }
@@ -769,14 +769,48 @@ $('fRep').onchange=async e=>{
 
 const FIGS=[['Aplauso','/figurinhas/sticker-aplauso.png'],['Festa','/figurinhas/sticker-festa.png'],['Joinha','/figurinhas/sticker-joinha.png'],['Parabéns','/figurinhas/sticker-parabens.png'],['Risada','/figurinhas/sticker-risada.png'],['Surpresa','/figurinhas/sticker-surpresa.png'],['Vergonha','/figurinhas/sticker-vergonha.png'],['Desespero','/figurinhas/sticker-desespero.png']];
 const GIFS=[['Parabéns!','#7c5cf5,#ec6fb0'],['Valeu!','#22b8a0,#3b82f6'],['Arrasou','#f2a33a,#e5484d'],['Palmas','#3b82f6,#7c5cf5'],['Boa!','#22b8a0,#84d05a'],['Uhuu!','#ec6fb0,#f2a33a']];
+const SHELF_KEY='unica-sticker-shelf';
 let savedStickers=[];
+function orderedStickers(items){
+  return [...items].sort((a,b)=>(Number(b.priority)||0)-(Number(a.priority)||0)||(Number(b.uses)||0)-(Number(a.uses)||0)||String(b.usedAt||'').localeCompare(String(a.usedAt||''))||String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+}
+function readShelf(){
+  try{
+    const parsed=JSON.parse(localStorage.getItem(SHELF_KEY)||'[]');
+    return Array.isArray(parsed)?parsed.filter(item=>item&&typeof item.url==='string'&&typeof item.id==='string'):[];
+  }catch(_){return []}
+}
+function writeShelf(items){
+  const next=orderedStickers(items).slice(0,40);
+  try{localStorage.setItem(SHELF_KEY, JSON.stringify(next))}catch(_){}
+  return next;
+}
+function mergeStickers(remote, local){
+  const out=[], seen=new Set();
+  [...remote, ...local].forEach(item=>{
+    if(!item||!item.url||seen.has(item.url)||seen.has(item.id)) return;
+    seen.add(item.url); if(item.id) seen.add(item.id);
+    out.push(item);
+  });
+  return orderedStickers(out);
+}
+function loadShelfStickers(){
+  savedStickers=mergeStickers(savedStickers, readShelf());
+}
 async function refreshStickers(){
+  loadShelfStickers();
   try{
     const response=await fetch('/api/stickers',{credentials:'include', headers:apiHeaders()});
-    if(!response.ok) return;
+    if(!response.ok) return savedStickers;
     const data=await response.json();
-    savedStickers=Array.isArray(data.stickers)?data.stickers:[];
+    const remote=Array.isArray(data.stickers)?data.stickers:[];
+    savedStickers=writeShelf(mergeStickers(remote, readShelf()));
   }catch(_){}
+  return savedStickers;
+}
+function paintStickers(){
+  if(rpkMode!=='s'||!$('rpk').classList.contains('open')) return;
+  fillRpk('s'); bindStk(); repositionTools();
 }
 function figsHTML(attr){
   const plus=`<button type="button" class="stkplus" id="stkadd" aria-label="Enviar figurinha">${I('<path d="M12 5v14M5 12h14"/>',22)}</button>`;
@@ -798,7 +832,7 @@ function bindStk(){
       const response=await fetch('/api/stickers',{method:'POST', credentials:'include', headers:apiHeaders(), body:JSON.stringify({data:btoa(binary)})});
       if(!response.ok) throw new Error('file');
       const body=await response.json();
-      if(body.sticker) savedStickers.unshift(body.sticker);
+      if(body.sticker) savedStickers=writeShelf(mergeStickers([body.sticker], savedStickers));
       fillRpk('s'); bindStk();
     }catch(_){toast('Não foi possível guardar a figurinha')}
   };
@@ -860,7 +894,7 @@ function openRpk(btn,mode,m){
   closeRpk();closePk();closeRmenu();if(was)return;
   toolFor='reply';rpkM=m.id;rpkMode=mode;
   const width=mode==='s'?312:360;
-  if(mode==='s'){void refreshStickers().then(()=>showTools(btn,mode,width)); return}
+  if(mode==='s'){loadShelfStickers(); showTools(btn,mode,width); void refreshStickers().then(paintStickers); return}
   showTools(btn,mode,width);
 }
 function openMainTools(mode){
@@ -868,7 +902,7 @@ function openMainTools(mode){
   closeRpk();closePk();closeRmenu();if(was)return;
   toolFor='main';rpkM='main';rpkMode=mode;
   const width=mode==='s'?312:360;
-  if(mode==='s'){void refreshStickers().then(()=>showTools($('plus'),mode,width)); return}
+  if(mode==='s'){loadShelfStickers(); showTools($('plus'),mode,width); void refreshStickers().then(paintStickers); return}
   showTools($('plus'),mode,width);
 }
 $('rpk').onclick=async e=>{
@@ -879,8 +913,8 @@ $('rpk').onclick=async e=>{
     const id=pin?pin.dataset.pin:forget.dataset.forget;
     const response=await fetch('/api/stickers',{method:'POST', credentials:'include', headers:apiHeaders(), body:JSON.stringify(pin?{priority:id}:{forget:id})});
     if(!response.ok){toast('Não foi possível atualizar a figurinha'); return}
-    if(forget) savedStickers=savedStickers.filter(item=>item.id!==id);
-    else{const item=savedStickers.find(entry=>entry.id===id); if(item){item.priority=(Number(item.priority)||0)+1; savedStickers.sort((a,b)=>(Number(b.priority)||0)-(Number(a.priority)||0))}}
+    if(forget) savedStickers=writeShelf(savedStickers.filter(item=>item.id!==id));
+    else{const item=savedStickers.find(entry=>entry.id===id); if(item){item.priority=(Number(item.priority)||0)+1; savedStickers=writeShelf(savedStickers)}}
     fillRpk('s'); bindStk();
     return;
   }
@@ -1165,6 +1199,7 @@ function drawPieces(keep){
       const bare=!piece.text.replace(/\n/g,'');
       const gap=piece.text.includes('\n')||piece.id===focusId;
       if(bare&&!gap&&row.length&&next&&next.type==='image'&&next.display) return;
+      if(piece.text.includes('\n')&&bare){flush(); html+=textPiece(piece, ''); return}
       if(bare&&!gap&&piece!==lastText) return;
       flush();
       html+=textPiece(piece, piece===lastText&&!piece.text?hint:'');
@@ -1176,6 +1211,11 @@ function drawPieces(keep){
   flush();
   if(!html) html=textPiece(lastText||pieces[0]||{id:focusId, type:'text', text:''}, hint);
   $('pieces').innerHTML=html;
+  pieces.forEach(piece=>{
+    if(piece.type!=='text') return;
+    const field=pieceField(piece.id);
+    if(field&&field.value!==piece.text) field.value=piece.text||'';
+  });
   hydrateAudio($('pieces'));
   fitPhotos($('pieces'));
   if(caret){const box=$('caret'); if(box) box.focus()}
@@ -1199,8 +1239,8 @@ function breakBefore(id){
   const index=pieces.findIndex(piece=>piece.id===id);
   if(index<0) return;
   const previous=pieces[index-1];
-  if(previous?.type==='text'){if(previous.text) previous.text+='\n'; focusId=previous.id}
-  else{const text={id:pieceId(), type:'text', text:''}; pieces.splice(index, 0, text); focusId=text.id}
+  if(previous?.type==='text'){previous.text=(previous.text||'')+'\n'; focusId=previous.id}
+  else{const text={id:pieceId(), type:'text', text:'\n'}; pieces.splice(index, 0, text); focusId=text.id}
   caret=null;
   tidyPieces();
   drawPieces();
@@ -1210,8 +1250,8 @@ function breakAfter(id){
   const index=pieces.findIndex(piece=>piece.id===id);
   if(index<0) return;
   const following=pieces[index+1];
-  if(following?.type==='text'){if(following.text) following.text='\n'+following.text; focusId=following.id}
-  else{const text={id:pieceId(), type:'text', text:''}; pieces.splice(index+1, 0, text); focusId=text.id}
+  if(following?.type==='text'){following.text='\n'+(following.text||''); focusId=following.id}
+  else{const text={id:pieceId(), type:'text', text:'\n'}; pieces.splice(index+1, 0, text); focusId=text.id}
   caret=null;
   tidyPieces();
   drawPieces();
@@ -2095,6 +2135,7 @@ async function boot(){
     }
   }catch(_){}
   drawAll(); drawBanner(); updSaved();
+  loadShelfStickers(); void refreshStickers();
   requestAnimationFrame(()=>{toBottom(false); jumpVis()});
   setInterval(()=>{void pull()}, 2000);
 }

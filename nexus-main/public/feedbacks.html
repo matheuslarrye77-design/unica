@@ -31,14 +31,15 @@ button{-webkit-tap-highlight-color:transparent}
 .msg.me:has(.srow){width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%)}
 .msg.me .av.ghost{visibility:hidden;background:transparent;box-shadow:none}
 .msg.me .mc{flex:1;min-width:0;max-width:429px}
-.msg.me .flow .photo{display:flex;align-items:center;justify-content:center;width:100%;height:267px;max-height:267px;overflow:hidden;border-radius:12px;background:rgba(255,255,255,.55)}
+.msg.me .flow,.msg.me .media{max-width:100%}
+.msg.me .flow .photo{display:flex;align-items:center;justify-content:center;width:100%;max-width:100%;height:267px;max-height:267px;overflow:hidden;border-radius:12px;background:rgba(255,255,255,.55)}
 .msg.me .flow .photo img{width:100%;height:100%;max-height:267px;object-fit:contain}
 .msg.me .flow:has(.photo ~ .photo) .photo,.msg.me .flow:has(.photo ~ .vid) .photo,.msg.me .flow:has(.vid ~ .photo) .photo,.msg.me .flow:has(.vid ~ .vid) .photo{height:140px;max-height:140px}
 .msg.me .flow:has(.photo ~ .photo) .photo img,.msg.me .flow:has(.photo ~ .vid) .photo img,.msg.me .flow:has(.vid ~ .photo) .photo img{max-height:140px}
-.msg.me .vid,.msg.me .vid video{width:100%;max-height:267px;object-fit:contain}
+.msg.me .vid,.msg.me .vid video{width:100%;max-width:100%;max-height:267px;object-fit:contain}
 .msg.me .flow:has(.photo ~ .vid) .vid,.msg.me .flow:has(.vid ~ .vid) .vid,.msg.me .flow:has(.photo ~ .vid) .vid video,.msg.me .flow:has(.vid ~ .vid) .vid video,.msg.me .flow:has(.vid ~ .photo) .vid,.msg.me .flow:has(.vid ~ .photo) .vid video{max-height:140px}
 .msg.me .gifimg{max-width:100%;max-height:180px;object-fit:contain}
-.msg.me .flow .doc,.msg.me .ap{max-width:100%}
+.msg.me .flow .doc,.msg.me .ap{max-width:100%;width:100%}
 .msg.me .flow .doc{cursor:zoom-in;background:transparent;font:inherit}
 .msg.me .pollcard{width:100%;max-width:429px}
 .msg.fresh{animation:inL .38s cubic-bezier(.3,1.3,.5,1)}
@@ -446,7 +447,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
 .toast.act{pointer-events:auto}
 .toast button{background:none;border:0;color:var(--p200);font-weight:700;cursor:pointer;font-size:14px;margin-left:14px}
 @media(max-width:620px){.toprow{flex-wrap:wrap}.tools{margin-left:0;width:100%}}
-.fabs{position:fixed;right:20px;bottom:92px;display:flex;flex-direction:column;gap:12px;z-index:40}
+.fabs{position:fixed;right:20px;bottom:88px;display:flex;flex-direction:column;gap:12px;z-index:40}
 .fab{position:relative;width:56px;height:56px;border:0;border-radius:18px;background:#2563EB;color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 10px 15px -3px rgba(37,99,235,.25),0 4px 6px -4px rgba(37,99,235,.25);transition:transform .2s,background .2s,box-shadow .2s}
 .fab:hover{background:#3b82f6;transform:translateY(-2px)}
 .fab:active{transform:translateY(0) scale(.97)}
@@ -478,7 +479,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
 .an.min{padding:6px 6px 6px 20px;border-radius:999px;cursor:pointer}
 .an.min .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
 .an.min .anb svg{transform:none}
-@media(max-width:620px){.fabs{bottom:100px;right:12px}.fab{width:50px;height:50px;border-radius:16px}}
+@media(max-width:620px){.fabs{bottom:96px;right:12px}.fab{width:50px;height:50px;border-radius:16px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -591,6 +592,6 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
   </div>
 </div>
 <script src="/emoji-library.js?v=35"></script>
-<script src="/feedbacks.js?v=46"></script>
+<script src="/feedbacks.js?v=48"></script>
 </body>
 </html>
