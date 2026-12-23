@@ -115,7 +115,10 @@ export function actor(): SessionUser {
       email: profile.email,
     };
   }
-  const session = getSessionUser() ?? { ...currentUser, email: 'matheus.larrie@unica.local' };
+  const session = getSessionUser();
+  if (!session) {
+    return { id: '', name: '', role: '', department: '', avatar: photo || '', email: '' };
+  }
   return photo ? { ...session, avatar: photo } : session;
 }
 

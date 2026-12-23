@@ -175,7 +175,7 @@ async function finishUpload(meta: Meta, dataFile: string, metaFile: string) {
   meta.done = true;
   fs.writeFileSync(metaFile, JSON.stringify(meta));
   const bytes = fs.readFileSync(dataFile);
-  const stored = await writeUploadFile(meta.id, bytes, meta.mime, { name: meta.name });
+  const stored = await writeUploadFile(meta.id, bytes, meta.mime, { name: meta.name, ownerId: meta.ownerId });
   const localReady = !process.env.VERCEL && fs.existsSync(dataFile) && fs.statSync(dataFile).size === bytes.length;
   if (!stored && !localReady) {
     console.error('[unica] media write', 'upload');

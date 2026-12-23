@@ -24,7 +24,7 @@ import { handleCelebrations } from './celebrations/api.mjs';
 import { gifMediaUrl, searchGifs } from './giphy.mjs';
 import { handleStickerRequest, stickerMediaUrl } from './stickers.mjs';
 import { dataDir } from './dataDir.mjs';
-import { commitDocument, readDocument } from './durable.mjs';
+import { commitDocument, loadUploadSession, readDocument, readUploadOwner } from './durable.mjs';
 import { hydrateProfilePhotos, liveAvatar, readProfilePhotos, saveProfilePhoto } from './profilePhotos.mjs';
 import { handlePhoto, handleUpload } from './uploads.js';
 import { handleGoals } from './goalsApi.mjs';
@@ -1732,6 +1732,7 @@ export function extraApi(): Connect.NextHandleFunction {
     category: string;
     system: string;
     author: string;
+    authorId?: string;
     publishedAt: string;
     updatedAt: string;
     published: boolean;
@@ -1767,6 +1768,7 @@ export function extraApi(): Connect.NextHandleFunction {
       category,
       system,
       author: clip(row.author, 80).trim() || 'Equipe',
+      ...(clip(row.authorId, 80).trim() ? { authorId: clip(row.authorId, 80).trim() } : {}),
       publishedAt: clip(row.publishedAt, 40).trim() || new Date().toISOString(),
       updatedAt: clip(row.updatedAt, 40).trim() || new Date().toISOString(),
       published: row.published !== false,
@@ -2795,6 +2797,7 @@ export function extraApi(): Connect.NextHandleFunction {
         else auth.rosterPatches = { ...(auth.rosterPatches ?? {}), [id]: next };
         saveAuth(auth);
         renameBirthday(id, previousName, name);
+        await renameLibraryAuthor(id, previousName, name);
         if (stored) {
           try {
             await syncColleagueLogin(next, String(current.email ?? ''));
@@ -2889,15 +2892,132 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
+      function libraryPeople() {
+        const people = new Map<string, { id: string; name: string }>();
+        for (const person of [...directoryAccounts(), ...liveRoster(loadAuth())]) {
+          const id = String(person.id ?? '').trim();
+          const name = String(person.name ?? '').trim();
+          if (id && name) people.set(id, { id, name });
+        }
+        return people;
+      }
+
+      function placeholderAuthor(name: string) {
+        const folded = foldPerson(name);
+        return folded === 'matheus larrie' || folded === 'matheus larrye';
+      }
+
+      function rewriteAuthorName(text: string, previous: string, name: string) {
+        if (!text || !previous || foldPerson(previous) === foldPerson(name)) return text;
+        const escaped = previous.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return text.replace(new RegExp(escaped, 'gi'), name);
+      }
+
+      function displayLibraryAuthor(authorId: string, stored: string) {
+        const live = authorId ? String(libraryPeople().get(authorId)?.name ?? '').trim() : '';
+        if (live) return placeholderAuthor(live) ? 'Matheus Lopes' : live;
+        if (placeholderAuthor(stored)) return 'Matheus Lopes';
+        return stored || 'Equipe';
+      }
+
+      async function uploadOwnerId(fileUrl: string) {
+        const match = /^\/api\/uploads\/(up-[a-f0-9]{16})$/.exec(fileUrl);
+        if (!match) return '';
+        try {
+          const meta = JSON.parse(fs.readFileSync(path.join(dir, 'uploads', `${match[1]}.json`), 'utf8')) as { ownerId?: unknown };
+          const local = String(meta.ownerId ?? '').trim();
+          if (local) return local;
+        } catch {
+          /* o dono ainda pode estar no arquivo remoto ou na sessão */
+        }
+        try {
+          const remote = String(await readUploadOwner(match[1]) ?? '').trim();
+          if (remote) return remote;
+        } catch {
+          /* a sessão do envio ainda pode ter o dono */
+        }
+        try {
+          const session = await loadUploadSession(match[1]);
+          return String(session?.ownerId ?? '').trim();
+        } catch {
+          return '';
+        }
+      }
+
+      async function healLibraryDocument(item: LibraryDocument) {
+        const people = libraryPeople();
+        let authorId = String(item.authorId ?? '').trim();
+        if (!authorId) authorId = await uploadOwnerId(item.fileUrl);
+        if (!authorId && !placeholderAuthor(item.author)) {
+          const named = [...people.values()].find((person) => samePerson(person.name, item.author));
+          if (named) authorId = named.id;
+        }
+        if (!authorId && placeholderAuthor(item.author)) {
+          const lopes = [...people.values()].find((person) => foldPerson(person.name) === 'matheus lopes');
+          authorId = lopes?.id || '1';
+        }
+        const previous = item.author;
+        const author = displayLibraryAuthor(authorId, item.author);
+        const renamed = previous && author && !samePerson(previous, author);
+        return {
+          ...item,
+          author,
+          ...(authorId ? { authorId } : {}),
+          ...(renamed ? {
+            title: rewriteAuthorName(item.title, previous, author),
+            subtitle: rewriteAuthorName(item.subtitle, previous, author),
+            description: rewriteAuthorName(item.description, previous, author),
+          } : {}),
+        };
+      }
+
+      function ownsLibraryDocument(item: LibraryDocument, account: Account) {
+        if (item.authorId && item.authorId === account.id) return true;
+        return samePerson(item.author, account.name);
+      }
+
+      async function healLibraryStore() {
+        const current = await loadLibraryStore();
+        const documents: LibraryDocument[] = [];
+        let changed = false;
+        for (const item of current.documents) {
+          const next = await healLibraryDocument(item);
+          documents.push(next);
+          if (next.author !== item.author || next.authorId !== item.authorId || next.title !== item.title || next.subtitle !== item.subtitle || next.description !== item.description) changed = true;
+        }
+        if (changed) await saveLibrary(documents, current.deletedIds);
+        return { ...current, documents };
+      }
+
+      async function renameLibraryAuthor(id: string, previous: string, name: string) {
+        if (!id || !previous || foldPerson(previous) === foldPerson(name)) return;
+        const current = await healLibraryStore();
+        let changed = false;
+        const documents = current.documents.map((item) => {
+          const owned = item.authorId === id || (!item.authorId && samePerson(item.author, previous));
+          if (!owned) return item;
+          changed = true;
+          return {
+            ...item,
+            authorId: id,
+            author: name,
+            title: rewriteAuthorName(item.title, previous, name),
+            subtitle: rewriteAuthorName(item.subtitle, previous, name),
+            description: rewriteAuthorName(item.description, previous, name),
+          };
+        });
+        if (changed) await saveLibrary(documents, current.deletedIds);
+      }
+
       if (req.method === 'GET' && url === '/api/library') {
-        send(res, 200, await loadLibraryStore());
+        send(res, 200, await healLibraryStore());
         return;
       }
 
       if (req.method === 'PUT' && url === '/api/library') {
         if (!user) return send(res, 401, { error: 'auth' });
         const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { document?: unknown; deletedIds?: unknown };
-        const current = await loadLibraryStore();
+        const current = await healLibraryStore();
         const deletedIds = [...new Set([...current.deletedIds, ...readDeletedIds(body.deletedIds)])];
         const blocked = new Set(deletedIds);
         if (body.document) {
@@ -2907,8 +3027,14 @@ export function extraApi(): Connect.NextHandleFunction {
           const documents = current.documents.filter((entry) => !blocked.has(entry.id));
           const index = documents.findIndex((entry) => entry.id === item.id);
           const previous = index >= 0 ? documents[index] : null;
-          if (previous && !isLeader(user) && !samePerson(previous.author, user.name)) return send(res, 403, { error: 'forbidden' });
-          const next = isLeader(user) ? item : { ...item, featured: previous?.featured === true, pinnedAt: previous?.pinnedAt, author: previous?.author || user.name };
+          if (previous && !isLeader(user) && !ownsLibraryDocument(previous, user)) return send(res, 403, { error: 'forbidden' });
+          const authorId = previous ? String(previous.authorId ?? '').trim() : user.id;
+          const author = previous
+            ? displayLibraryAuthor(authorId, previous.author)
+            : displayLibraryAuthor(user.id, user.name);
+          const next = isLeader(user)
+            ? { ...item, authorId, author }
+            : { ...item, featured: previous?.featured === true, pinnedAt: previous?.pinnedAt, authorId, author };
           if (index >= 0) documents[index] = next;
           else documents.unshift(next);
           await saveLibrary(documents.slice(0, 200), deletedIds);
@@ -2924,9 +3050,9 @@ export function extraApi(): Connect.NextHandleFunction {
       if (libraryItem && req.method === 'DELETE') {
         if (!user) return send(res, 401, { error: 'auth' });
         const id = decodeURIComponent(libraryItem[1]);
-        const current = await loadLibraryStore();
+        const current = await healLibraryStore();
         const target = current.documents.find((entry) => entry.id === id);
-        if (target && !isLeader(user) && !samePerson(target.author, user.name)) return send(res, 403, { error: 'forbidden' });
+        if (target && !isLeader(user) && !ownsLibraryDocument(target, user)) return send(res, 403, { error: 'forbidden' });
         const deletedIds = [...new Set([...current.deletedIds, id])];
         await saveLibrary(current.documents.filter((entry) => entry.id !== id), deletedIds);
         send(res, 200, { ok: true, deletedIds });

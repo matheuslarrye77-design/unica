@@ -13,6 +13,7 @@ export type CompanyDocument = {
   category: DocumentCategory;
   system: DocumentSystem;
   author: string;
+  authorId?: string;
   publishedAt: string;
   updatedAt: string;
   published: boolean;
@@ -380,6 +381,7 @@ async function syncDocument(document: CompanyDocument) {
           category: next.category,
           system: next.system,
           author: next.author,
+          ...(next.authorId ? { authorId: next.authorId } : {}),
           publishedAt: next.publishedAt,
           updatedAt: next.updatedAt,
           published: next.published,

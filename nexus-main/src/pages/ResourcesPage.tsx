@@ -76,7 +76,7 @@ export const ResourcesPage: FC = () => {
   const canManage = canManageDocuments(user);
   const canEdit = canSend || canManage;
   function canTouch(document: CompanyDocument) {
-    return canManage || fold(document.author) === fold(user.name);
+    return canManage || Boolean(document.authorId && document.authorId === user.id) || fold(document.author) === fold(user.name);
   }
 
   useEffect(() => {
@@ -502,6 +502,7 @@ const DocumentEditor: FC<{
       category,
       system,
       author: document?.author?.trim() || actor().name,
+      authorId: document?.authorId || actor().id || undefined,
       publishedAt: document?.publishedAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       published,

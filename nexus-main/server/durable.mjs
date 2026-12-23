@@ -638,6 +638,7 @@ async function writeSupabaseUpload(id, bytes, contentType, meta) {
       name: String(meta?.name || 'arquivo').slice(0, 180),
       mime: contentType,
       size: payload.length,
+      ownerId: String(meta?.ownerId || ''),
     }))), { contentType: 'application/json', upsert: true });
     if (file.error) {
       console.error('[unica] media write', file.error.message || 'supabase');
@@ -678,8 +679,13 @@ function uploadRecord(id, bytes, contentType, meta) {
     name: String(meta?.name || 'arquivo').slice(0, 180),
     mime: contentType,
     size: bytes.length,
+    ownerId: String(meta?.ownerId || ''),
     data: Buffer.from(bytes).toString('base64'),
   };
+}
+
+function ownerFromMeta(meta) {
+  return String(meta?.ownerId || '').trim();
 }
 
 export async function writeUploadFile(id, bytes, contentType, meta) {
@@ -691,7 +697,7 @@ export async function writeUploadFile(id, bytes, contentType, meta) {
   const stored = hasSupabase ? await writeSupabaseUpload(id, payload, contentType, meta) : false;
   const file = hasBlob ? await putPrivate(`unica/uploads/${id}`, payload, contentType) : false;
   if (file) {
-    await putPrivate(`unica/uploads/${id}.json`, Buffer.from(JSON.stringify({ name: String(meta?.name || 'arquivo').slice(0, 180), mime: contentType, size: payload.length })), 'application/json');
+    await putPrivate(`unica/uploads/${id}.json`, Buffer.from(JSON.stringify({ name: String(meta?.name || 'arquivo').slice(0, 180), mime: contentType, size: payload.length, ownerId: String(meta?.ownerId || '') })), 'application/json');
     return true;
   }
   if (stored) return true;
@@ -738,6 +744,54 @@ async function readPiece(id) {
 export async function saveUploadSession(id, meta) {
   if (!UPLOAD_FILE.test(id)) return false;
   return writePiece(`upload-session-${id}`, sessionPayload(meta));
+}
+
+export async function readUploadOwner(id) {
+  if (!UPLOAD_FILE.test(id)) return '';
+  if (!supabaseConfigError()) {
+    try {
+      const info = await supabaseClient().storage.from(MURAL_BUCKET).download(`uploads/${id}.json`);
+      if (!info.error && info.data) {
+        const owner = ownerFromMeta(JSON.parse(await info.data.text()));
+        if (owner) return owner;
+      }
+    } catch {
+      /* o dono ainda pode estar no blob ou na sessão */
+    }
+    try {
+      const packed = await readSupabaseDocument(`media-${id}`);
+      const owner = packed.ok ? ownerFromMeta(packed.payload) : '';
+      if (owner) return owner;
+    } catch {
+      /* segue para o blob */
+    }
+  }
+  if (blobToken()) {
+    try {
+      const info = await getPrivate(`unica/uploads/${id}.json`);
+      if (info?.bytes?.length) {
+        const owner = ownerFromMeta(JSON.parse(info.bytes.toString('utf8')));
+        if (owner) return owner;
+      }
+    } catch {
+      /* o registro compacto ainda pode ter o dono */
+    }
+    try {
+      const packed = await fetchBlob(`unica/media/${id}.json`);
+      if (packed.ok && packed.bytes?.length) {
+        const owner = ownerFromMeta(JSON.parse(packed.bytes.toString('utf8')));
+        if (owner) return owner;
+      }
+    } catch {
+      /* a sessão do envio ainda pode ter o dono */
+    }
+  }
+  try {
+    const session = await loadUploadSession(id);
+    return String(session?.ownerId || '').trim();
+  } catch {
+    return '';
+  }
 }
 
 export async function loadUploadSession(id) {

@@ -7,7 +7,8 @@ export function readStickerLibrary(): Promise<{ mode: 'local' | 'blob'; ok: bool
 export function writeStickerLibrary(items: { id: string; userId: string; mime: string; createdAt: string }[], gifs?: { id: string; userId: string; title: string; url: string; createdAt: string }[]): Promise<{ mode: 'local' | 'blob'; ok: boolean }>;
 export function readStickerFile(id: string): Promise<{ mode?: 'local' | 'blob'; ok: boolean; bytes: Buffer | null; type: string }>;
 export function writeStickerFile(id: string, bytes: Buffer, contentType: string): Promise<boolean>;
-export function writeUploadFile(id: string, bytes: Buffer, contentType: string, meta: { name?: string }): Promise<boolean>;
+export function writeUploadFile(id: string, bytes: Buffer, contentType: string, meta: { name?: string; ownerId?: string }): Promise<boolean>;
+export function readUploadOwner(id: string): Promise<string>;
 export function readUploadFile(id: string): Promise<{ bytes: Buffer; mime: string; name: string } | null>;
 export function statUploadFile(id: string): Promise<{ size: number; mime: string; name: string; sample: Buffer; remote?: unknown } | null>;
 export function readUploadSlice(id: string, start: number, end: number): Promise<Buffer | null>;
