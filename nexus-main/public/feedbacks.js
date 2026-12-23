@@ -2199,6 +2199,6 @@ async function boot(){
   drawAll(); drawBanner(); updSaved();
   loadShelfStickers(); void refreshStickers();
   requestAnimationFrame(()=>{toBottom(false); jumpVis()});
-  setInterval(()=>{void pull()}, 2000);
+  setInterval(()=>{void pull()}, 8000);
 }
 void boot();

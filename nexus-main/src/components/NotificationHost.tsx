@@ -120,7 +120,7 @@ export const NotificationHost: FC = () => {
       }
     };
     void pull();
-    const timer = window.setInterval(() => { void pull(); }, 1200);
+    const timer = window.setInterval(() => { void pull(); }, 8000);
     const onVisible = () => { void pull(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);

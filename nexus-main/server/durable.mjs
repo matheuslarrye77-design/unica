@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { serverSecretKey, supabaseConfigError } from './auth/supabaseStore.mjs';
+import { blobAvailable, blobTimeoutMs, noteBlobFailure, noteBlobSuccess, noteSupabaseFailure, noteSupabaseSuccess, supabaseAvailable, supabaseTimeoutMs, withTimeout } from './remoteGate.mjs';
 
 const FILES = [
   ['institution', 'institution.json'],
@@ -55,15 +56,19 @@ async function fetchBlob(pathname, range) {
   const token = blobToken();
   const storeId = activeStoreId();
   if (!token || !storeId) return { ok: false, status: 0, bytes: null, type: '', size: 0 };
+  if (!blobAvailable()) return { ok: false, status: 403, bytes: null, type: '', size: 0 };
   try {
     const response = await fetch(`https://${storeId}.private.blob.vercel-storage.com/${pathname}`, {
       headers: blobHeaders(token, storeId, range ? { Range: range } : {}),
+      signal: AbortSignal.timeout(blobTimeoutMs()),
     });
     if (response.status === 404) return { ok: true, status: 404, bytes: null, type: '', size: 0 };
     if (!response.ok) {
       console.error('[unica] document read', response.status);
+      noteBlobFailure(String(response.status));
       return { ok: false, status: response.status, bytes: null, type: '', size: 0 };
     }
+    noteBlobSuccess();
     const bytes = Buffer.from(await response.arrayBuffer());
     const total = /\/(\d+)\s*$/.exec(response.headers.get('content-range') || '');
     return {
@@ -73,8 +78,10 @@ async function fetchBlob(pathname, range) {
       type: response.headers.get('content-type') || '',
       size: total ? Number(total[1]) : Number(response.headers.get('content-length') || bytes.length),
     };
-  } catch {
-    console.error('[unica] document read', 'network');
+  } catch (error) {
+    const kind = error?.name === 'TimeoutError' || error?.code === 'timeout' ? 'timeout' : 'network';
+    console.error('[unica] document read', kind);
+    noteBlobFailure(kind);
     return { ok: false, status: 0, bytes: null, type: '' };
   }
 }
@@ -211,15 +218,24 @@ function supabaseClient() {
 
 async function readSupabaseDocument(id) {
   if (!process.env.SUPABASE_URL || !serverSecretKey()) return { ok: false, payload: null };
+  if (!supabaseAvailable()) return { ok: false, payload: null };
   try {
-    const { data, error } = await supabaseClient().from('unica_documents').select('payload').eq('id', id).maybeSingle();
+    const { data, error } = await withTimeout(
+      supabaseClient().from('unica_documents').select('payload').eq('id', id).maybeSingle(),
+      supabaseTimeoutMs(),
+    );
     if (error) {
-      console.error('[unica] document read', error.code || 'unknown');
+      const code = error.code || 'unknown';
+      console.error('[unica] document read', code);
+      noteSupabaseFailure(code);
       return { ok: false, payload: null };
     }
+    noteSupabaseSuccess();
     return { ok: true, payload: data?.payload ?? null };
-  } catch {
-    console.error('[unica] document read', 'network');
+  } catch (error) {
+    const code = error?.code === 'timeout' ? 'timeout' : 'network';
+    console.error('[unica] document read', code);
+    noteSupabaseFailure(code);
     return { ok: false, payload: null };
   }
 }
@@ -432,15 +448,24 @@ async function readBlob(id) {
 
 async function writeSupabaseDocument(id, payload) {
   if (supabaseConfigError()) return false;
+  if (!supabaseAvailable()) return false;
   try {
-    const { error } = await supabaseClient().from('unica_documents').upsert({ id, payload, updated_at: new Date().toISOString() });
+    const { error } = await withTimeout(
+      supabaseClient().from('unica_documents').upsert({ id, payload, updated_at: new Date().toISOString() }),
+      supabaseTimeoutMs(),
+    );
     if (error) {
-      console.error('[unica] document write', error.code || 'unknown');
+      const code = error.code || 'unknown';
+      console.error('[unica] document write', code);
+      noteSupabaseFailure(code);
       return false;
     }
+    noteSupabaseSuccess();
     return true;
-  } catch {
-    console.error('[unica] document write', 'network');
+  } catch (error) {
+    const code = error?.code === 'timeout' ? 'timeout' : 'network';
+    console.error('[unica] document write', code);
+    noteSupabaseFailure(code);
     return false;
   }
 }
@@ -479,6 +504,7 @@ async function writeRaw(pathname, body, contentType) {
   const token = blobToken();
   const storeId = activeStoreId();
   if (!token || !storeId) return false;
+  if (!blobAvailable()) return false;
   try {
     const payload = typeof body === 'string' ? body : new Uint8Array(body);
     const response = await fetch(`https://vercel.com/api/blob/?pathname=${pathname}`, {
@@ -491,14 +517,19 @@ async function writeRaw(pathname, body, contentType) {
       }),
       body: payload,
       duplex: 'half',
+      signal: AbortSignal.timeout(blobTimeoutMs()),
     });
     if (!response.ok) {
       console.error('[unica] document write', response.status);
+      noteBlobFailure(String(response.status));
       return false;
     }
+    noteBlobSuccess();
     return true;
-  } catch {
-    console.error('[unica] document write', 'network');
+  } catch (error) {
+    const kind = error?.name === 'TimeoutError' || error?.code === 'timeout' ? 'timeout' : 'network';
+    console.error('[unica] document write', kind);
+    noteBlobFailure(kind);
     return false;
   }
 }
@@ -1151,6 +1182,9 @@ export async function openDocuments(dir) {
   const missing = new Set();
   const snapshot = new Map();
   if (!blobToken() && supabaseConfigError()) {
+    return { async flush() {} };
+  }
+  if (!supabaseAvailable() && !blobAvailable()) {
     return { async flush() {} };
   }
   await Promise.all(FILES.map(async ([id, file]) => {

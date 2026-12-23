@@ -82,7 +82,7 @@ export const ResourcesPage: FC = () => {
   useEffect(() => {
     const refresh = () => { loadDocuments().then(setDocuments).catch(() => toast.error('Não foi possível abrir a central de documentos.')); };
     refresh();
-    const timer = window.setInterval(refresh, 2500);
+    const timer = window.setInterval(refresh, 8000);
     window.addEventListener('focus', refresh);
     void fetch('/api/document-favorites', { credentials: 'include', headers: authHeaders() })
       .then((response) => response.json() as Promise<{ ids: string[] }>)

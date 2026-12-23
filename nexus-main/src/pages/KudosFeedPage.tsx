@@ -155,7 +155,7 @@ export const KudosFeedPage: FC = () => {
         .catch(() => undefined);
     };
     pull();
-    const timer = window.setInterval(pull, 2500);
+    const timer = window.setInterval(pull, 8000);
     window.addEventListener('focus', pull);
     return () => {
       cancelled = true;

@@ -127,7 +127,7 @@ async function readBlobGoals(env) {
 export function createGoalsStore(options = {}) {
   const env = options.env ?? process.env;
   const dir = options.dir ?? path.resolve(process.cwd(), 'data');
-  const timeoutMs = options.timeoutMs ?? 8000;
+  const timeoutMs = options.timeoutMs ?? 2500;
   const retries = options.retries ?? 8;
   const migrateBlob = options.migrateBlob ?? ((stageEnv) => readBlobGoals(stageEnv));
   const remote = Boolean(env.VERCEL) || Boolean(options.remote);

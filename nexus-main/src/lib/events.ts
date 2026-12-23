@@ -75,7 +75,7 @@ export function useAgendaEvents() {
       }).catch(() => setEvents([]));
     };
     refresh();
-    const timer = window.setInterval(refresh, 2500);
+    const timer = window.setInterval(refresh, 8000);
     window.addEventListener('unica-events', refresh);
     window.addEventListener('focus', refresh);
     return () => {

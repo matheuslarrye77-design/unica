@@ -177,7 +177,7 @@ async function readBlobFeed(env) {
 export function createFeedStore(options = {}) {
   const env = options.env ?? process.env;
   const dir = options.dir ?? path.resolve(process.cwd(), 'data');
-  const timeoutMs = options.timeoutMs ?? 15000;
+  const timeoutMs = options.timeoutMs ?? 2500;
   const retries = options.retries ?? 8;
   const migrateBlob = options.migrateBlob ?? ((stageEnv) => readBlobFeed(stageEnv));
   const configured = Boolean(env.SUPABASE_URL && serverSecretKey(env));

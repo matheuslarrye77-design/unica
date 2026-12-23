@@ -334,26 +334,68 @@ export function loadActivityStore(): ActivityStore {
   }
 }
 
-export function saveActivityStore(store: ActivityStore) {
+function writeActivityStore(store: ActivityStore) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   localStorage.setItem(READY_KEY, '1');
+}
+
+function activityTime(item: Activity) {
+  const value = Date.parse(item.updatedAt || '');
+  return Number.isNaN(value) ? 0 : value;
+}
+
+function mergeActivityLists(local: Activity[], remote: Activity[], blocked: Set<string>) {
+  const seedIds = new Set(seedActivities.map((item) => item.id));
+  const byId = new Map<string, Activity>();
+  for (const item of remote) {
+    if (!blocked.has(item.id)) byId.set(item.id, item);
+  }
+  let localWon = false;
+  for (const item of local) {
+    if (blocked.has(item.id)) continue;
+    const current = byId.get(item.id);
+    if (!current) {
+      if (!seedIds.has(item.id)) {
+        byId.set(item.id, item);
+        localWon = true;
+      }
+      continue;
+    }
+    if (activityTime(item) > activityTime(current)) {
+      byId.set(item.id, item);
+      localWon = true;
+    }
+  }
+  return { activities: [...byId.values()], localWon };
+}
+
+let persistInflight = false;
+
+export function saveActivityStore(store: ActivityStore) {
+  writeActivityStore(store);
   void persistActivities(store);
 }
 
 async function persistActivities(store: ActivityStore) {
+  persistInflight = true;
   try {
-    await fetch('/api/activities', {
+    const response = await fetch('/api/activities', {
       method: 'PUT',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ activities: store.activities, categories: store.categories, deletedIds: readDeletedActivities() }),
     });
+    if (!response.ok) return false;
+    return true;
   } catch {
-    /* a cópia local continua até a próxima gravação */
+    return false;
+  } finally {
+    persistInflight = false;
   }
 }
 
 export async function hydrateActivities() {
+  if (persistInflight) return loadActivityStore();
   try {
     const response = await fetch('/api/activities', { credentials: 'include', headers: { 'Content-Type': 'application/json' } });
     if (!response.ok) return loadActivityStore();
@@ -364,13 +406,13 @@ export async function hydrateActivities() {
     const local = loadActivityStore();
     if (data.initialized && Array.isArray(data.activities)) {
       const remote = data.activities.filter((item) => isActivity(item) && !blocked.has(item.id));
-      const remoteIds = new Set(remote.map((item) => item.id));
-      const extras = local.activities.filter((item) => !remoteIds.has(item.id) && !blocked.has(item.id) && !seedActivities.some((seed) => seed.id === item.id));
+      const merged = mergeActivityLists(local.activities, remote, blocked);
       const next = {
-        activities: [...extras, ...remote],
+        activities: merged.activities,
         categories: Array.isArray(data.categories) && data.categories.length ? data.categories : local.categories,
       };
-      saveActivityStore(next);
+      writeActivityStore(next);
+      if (merged.localWon) void persistActivities(next);
       window.dispatchEvent(new Event('unica-activities'));
       return next;
     }
@@ -378,7 +420,7 @@ export async function hydrateActivities() {
       activities: local.activities.filter((item) => !blocked.has(item.id)),
       categories: local.categories,
     };
-    saveActivityStore(seeded);
+    writeActivityStore(seeded);
     window.dispatchEvent(new Event('unica-activities'));
     return seeded;
   } catch {

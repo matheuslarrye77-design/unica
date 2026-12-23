@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { noteSupabaseFailure, noteSupabaseSuccess, supabaseAvailable, supabaseTimeoutMs, withTimeout } from '../remoteGate.mjs';
 import { hashPassword, normalizeLoginId, passwordMatches } from './credentials.mjs';
 
 export function serverSecretKey(env = process.env) {
@@ -28,8 +29,23 @@ function client(env = process.env) {
 }
 
 function fail(error) {
-  console.error('[unica-auth] database', error?.code || 'unknown');
+  const code = error?.code || 'unknown';
+  console.error('[unica-auth] database', code);
+  noteSupabaseFailure(code);
   throw new Error('unavailable');
+}
+
+async function run(task) {
+  if (!supabaseAvailable()) fail({ code: 'timeout' });
+  try {
+    const result = await withTimeout(task, supabaseTimeoutMs());
+    if (result?.error) fail(result.error);
+    noteSupabaseSuccess();
+    return result;
+  } catch (error) {
+    if (error?.message === 'unavailable') throw error;
+    fail(error);
+  }
 }
 
 function publicUser(row) {
@@ -47,116 +63,110 @@ export function supabaseAuthStore(env = process.env) {
   const db = client(env);
   return {
     async findCredential(loginId) {
-      const { data, error } = await db
+      const { data } = await run(db
         .from('unica_users')
         .select('id, name, role, department, avatar, email, password_hash, password_salt')
         .eq('email', loginId)
-        .maybeSingle();
-      if (error) fail(error);
+        .maybeSingle());
       if (!data) return null;
       return { user: publicUser(data), passwordSalt: data.password_salt, passwordHash: data.password_hash };
     },
     async createSession({ tokenHash, userId, expiresAt }) {
-      const { error } = await db.from('unica_sessions').insert({
+      await run(db.from('unica_sessions').insert({
         token_hash: tokenHash,
         user_id: userId,
         expires_at: expiresAt,
-      });
-      if (error) fail(error);
+      }));
     },
     async getSession(hash) {
-      const session = await db
+      const session = await run(db
         .from('unica_sessions')
         .select('user_id, expires_at')
         .eq('token_hash', hash)
-        .maybeSingle();
-      if (session.error) fail(session.error);
+        .maybeSingle());
       if (!session.data) return { status: 'missing' };
       if (Date.parse(session.data.expires_at) <= Date.now()) return { status: 'expired' };
-      const user = await db
+      const user = await run(db
         .from('unica_users')
         .select('id, name, role, department, avatar, email')
         .eq('id', session.data.user_id)
-        .maybeSingle();
-      if (user.error) fail(user.error);
+        .maybeSingle());
       if (!user.data) return { status: 'missing' };
       return { status: 'ok', user: publicUser(user.data) };
     },
     async deleteSession(hash) {
-      const { error } = await db.from('unica_sessions').delete().eq('token_hash', hash);
-      if (error) fail(error);
+      await run(db.from('unica_sessions').delete().eq('token_hash', hash));
     },
     async updatePassword(currentPassword, nextPassword, email) {
       const loginId = normalizeLoginId(email);
       if (!loginId) return false;
-      const found = await db.from('unica_users').select('id, password_hash, password_salt').eq('email', loginId).maybeSingle();
-      if (found.error) fail(found.error);
+      const found = await run(db.from('unica_users').select('id, password_hash, password_salt').eq('email', loginId).maybeSingle());
       if (!found.data || !passwordMatches(currentPassword, found.data.password_salt, found.data.password_hash)) return false;
       const salt = randomBytes(16).toString('hex');
-      const saved = await db.from('unica_users').update({
+      await run(db.from('unica_users').update({
         password_hash: hashPassword(nextPassword, salt),
         password_salt: salt,
-      }).eq('id', found.data.id);
-      if (saved.error) fail(saved.error);
+      }).eq('id', found.data.id));
       return true;
     },
     async setPasswordForUser(userId, nextPassword) {
       const id = String(userId ?? '').trim();
       if (!id || !nextPassword) return false;
       const salt = randomBytes(16).toString('hex');
-      const saved = await db.from('unica_users').update({
+      const saved = await run(db.from('unica_users').update({
         password_hash: hashPassword(nextPassword, salt),
         password_salt: salt,
-      }).eq('id', id).select('id').maybeSingle();
-      if (saved.error) fail(saved.error);
+      }).eq('id', id).select('id').maybeSingle());
       return Boolean(saved.data);
     },
     async createUser(account, password) {
       const id = String(account?.id ?? '').trim();
       const email = String(account?.email ?? '').trim().toLowerCase();
       if (!id || !email || !password) return { created: false, exists: false };
-      const byEmail = await db.from('unica_users').select('id').eq('email', email).maybeSingle();
-      if (byEmail.error) fail(byEmail.error);
+      const byEmail = await run(db.from('unica_users').select('id').eq('email', email).maybeSingle());
       if (byEmail.data) return { created: false, exists: true };
-      const byId = await db.from('unica_users').select('id').eq('id', id).maybeSingle();
-      if (byId.error) fail(byId.error);
+      const byId = await run(db.from('unica_users').select('id').eq('id', id).maybeSingle());
       if (byId.data) return { created: false, exists: true };
       const salt = randomBytes(16).toString('hex');
-      const inserted = await db.from('unica_users').insert({
-        id,
-        email,
-        name: String(account.name ?? ''),
-        role: String(account.role ?? ''),
-        department: String(account.department ?? ''),
-        avatar: String(account.avatar ?? ''),
-        password_hash: hashPassword(password, salt),
-        password_salt: salt,
-      });
+      if (!supabaseAvailable()) fail({ code: 'timeout' });
+      let inserted;
+      try {
+        inserted = await withTimeout(db.from('unica_users').insert({
+          id,
+          email,
+          name: String(account.name ?? ''),
+          role: String(account.role ?? ''),
+          department: String(account.department ?? ''),
+          avatar: String(account.avatar ?? ''),
+          password_hash: hashPassword(password, salt),
+          password_salt: salt,
+        }), supabaseTimeoutMs());
+      } catch (error) {
+        fail(error);
+      }
       if (inserted.error?.code === '23505') return { created: false, exists: true };
       if (inserted.error) fail(inserted.error);
+      noteSupabaseSuccess();
       return { created: true, exists: false };
     },
     async updateUser(account) {
       const id = String(account?.id ?? '').trim();
       const email = String(account?.email ?? '').trim().toLowerCase();
       if (!id || !email) return false;
-      const clash = await db.from('unica_users').select('id').eq('email', email).maybeSingle();
-      if (clash.error) fail(clash.error);
+      const clash = await run(db.from('unica_users').select('id').eq('email', email).maybeSingle());
       if (clash.data && clash.data.id !== id) return false;
-      const saved = await db.from('unica_users').update({
+      const saved = await run(db.from('unica_users').update({
         email,
         name: String(account.name ?? ''),
         role: String(account.role ?? ''),
         department: String(account.department ?? ''),
-      }).eq('id', id).select('id').maybeSingle();
-      if (saved.error) fail(saved.error);
+      }).eq('id', id).select('id').maybeSingle());
       return Boolean(saved.data);
     },
     async deleteUser(userId) {
       const id = String(userId ?? '').trim();
       if (!id) return false;
-      const removed = await db.from('unica_users').delete().eq('id', id);
-      if (removed.error) fail(removed.error);
+      await run(db.from('unica_users').delete().eq('id', id));
       return true;
     },
   };

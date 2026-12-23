@@ -80,7 +80,7 @@ export const ActivityBoard: FC = () => {
       });
     };
     refresh();
-    const timer = window.setInterval(refresh, 2500);
+    const timer = window.setInterval(refresh, 8000);
     window.addEventListener('focus', refresh);
     window.addEventListener('unica-activities', refresh);
     return () => {

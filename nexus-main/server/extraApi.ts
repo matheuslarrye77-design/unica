@@ -2067,7 +2067,9 @@ export function extraApi(): Connect.NextHandleFunction {
         const byId = new Map<string, NonNullable<ReturnType<typeof cleanActivity>>>();
         for (const item of [...local.activities, ...(Array.isArray(payload.activities) ? payload.activities : [])]) {
           const clean = cleanActivity(item);
-          if (clean && !blocked.has(clean.id)) byId.set(clean.id, clean);
+          if (!clean || blocked.has(clean.id)) continue;
+          const previous = byId.get(clean.id);
+          if (!previous || Date.parse(clean.updatedAt || '') >= Date.parse(previous.updatedAt || '')) byId.set(clean.id, clean);
         }
         const activities = [...byId.values()];
         return {
@@ -2089,9 +2091,15 @@ export function extraApi(): Connect.NextHandleFunction {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'activities.json'), JSON.stringify(payload));
     try {
-      await commitDocument('activities', payload);
+      const saved = await commitDocument('activities', payload);
+      if (process.env.VERCEL && !saved) {
+        console.error('[unica] activities write', 'failed');
+        return false;
+      }
+      return true;
     } catch {
       console.error('[unica] activities write', 'failed');
+      return !process.env.VERCEL;
     }
   }
 
@@ -3360,10 +3368,17 @@ export function extraApi(): Connect.NextHandleFunction {
           return clean && !blocked.has(clean.id) ? [clean] : [];
         });
         const incomingIds = new Set(incoming.map((item) => item.id));
+        const currentById = new Map(current.activities.map((item) => [item.id, item]));
+        const mergedIncoming = incoming.map((item) => {
+          const previous = currentById.get(item.id);
+          if (!previous) return item;
+          return Date.parse(item.updatedAt || '') >= Date.parse(previous.updatedAt || '') ? item : previous;
+        });
         const kept = current.activities.filter((item) => !blocked.has(item.id) && !incomingIds.has(item.id));
         const categories = Array.isArray(body.categories) ? body.categories.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 40) : current.categories;
-        const next = { activities: [...incoming, ...kept].slice(0, 400), categories, deletedIds };
-        await saveActivities(next);
+        const next = { activities: [...mergedIncoming, ...kept].slice(0, 400), categories, deletedIds };
+        const saved = await saveActivities(next);
+        if (!saved) return send(res, 503, { error: 'storage' });
         send(res, 200, { ...next, initialized: true });
         return;
       }

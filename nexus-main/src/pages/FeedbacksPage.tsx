@@ -151,7 +151,7 @@ export const FeedbacksPage: FC = () => {
     };
     load(true);
     const refresh = () => load(false);
-    const timer = window.setInterval(refresh, 2500);
+    const timer = window.setInterval(refresh, 8000);
     window.addEventListener('focus', refresh);
     const created = (event: Event) => {
       const item = (event as CustomEvent<FeedbackItem>).detail;

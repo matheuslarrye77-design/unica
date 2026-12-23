@@ -150,6 +150,7 @@ export async function logout() {
 
 export async function restoreSession() {
   const response = await fetch('/api/session', { credentials: 'include', headers: authHeaders() });
+  if (response.status === 503) return getSessionUser();
   if (!response.ok) {
     localStorage.removeItem(TOKEN);
     localStorage.removeItem(USER);
