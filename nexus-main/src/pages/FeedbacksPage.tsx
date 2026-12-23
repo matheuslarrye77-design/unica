@@ -13,7 +13,7 @@ import { usePageSearch } from '@/lib/pageSearch';
 import { actor, useDemoProfile } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { JournalCommentBox } from '@/pages/JournalCommentBox';
-import { ChevronDown, ChevronRight, FileText, Filter, MessageSquare, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, FileText, Filter, Headset, MessageSquare, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FC, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -51,14 +51,31 @@ function initials(name: string) {
 function whenLabel(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const diff = Math.round((start - day) / 86_400_000);
   const time = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  if (diff === 0) return `Hoje, ${time}`;
-  if (diff === 1) return `Ontem, ${time}`;
-  return `${date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, ${time}`;
+  return `${date.toLocaleDateString('pt-BR')}, ${time}`;
+}
+
+function AnonymousFace({ size }: { size: 40 | 48 }) {
+  const icon = size === 48 ? 28 : 24;
+  return (
+    <span role="img" aria-label="Anônimo" className={cn('grid shrink-0 place-items-center rounded-full bg-[#6d3df0]', size === 48 ? 'h-12 w-12' : 'h-10 w-10')}>
+      <svg aria-hidden="true" width={icon} height={icon} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 11h18M6 11l1.6-6.2c.2-.7.8-1 1.5-.8l1.4.5c1 .3 2 .3 3 0l1.4-.5c.7-.2 1.3.1 1.5.8L18 11" />
+        <circle cx="7.5" cy="16.5" r="3" />
+        <circle cx="16.5" cy="16.5" r="3" />
+        <path d="M10.5 16c1-.8 2-.8 3 0" />
+      </svg>
+    </span>
+  );
+}
+
+function PersonFace({ name, anonymous, size }: { name: string; anonymous: boolean; size: 40 | 48 }) {
+  if (anonymous) return <AnonymousFace size={size} />;
+  return (
+    <span className={cn('grid shrink-0 place-items-center rounded-full bg-[#8b6cf0] font-bold text-white', size === 48 ? 'h-12 w-12 text-sm' : 'h-10 w-10 text-xs')}>
+      {initials(name)}
+    </span>
+  );
 }
 
 function replyLabel(count: number) {
@@ -100,6 +117,7 @@ export const FeedbacksPage: FC = () => {
   const [authorFilter, setAuthorFilter] = useState('');
   const [period, setPeriod] = useState<'todos' | '7' | '30'>('todos');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [menuId, setMenuId] = useState<string | null>(null);
   const [statusItem, setStatusItem] = useState<FeedbackItem | null>(null);
   const [savingStatus, setSavingStatus] = useState<string | null>(null);
   const [composer, setComposer] = useState(false);
@@ -160,6 +178,17 @@ export const FeedbacksPage: FC = () => {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [filtersOpen]);
+
+  useEffect(() => {
+    if (!menuId) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('[data-suggestion-menu]')) return;
+      setMenuId(null);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [menuId]);
 
   const narrowed = statusFilter !== 'todos' || Boolean(authorFilter.trim()) || period !== 'todos' || Boolean(query.trim());
   const filtered = useMemo(() => {
@@ -262,7 +291,7 @@ export const FeedbacksPage: FC = () => {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-col gap-[18px] px-[3px]">
+        <div className="mt-4 flex flex-col gap-5 px-[3px]">
           {loading ? <p className="rounded-2xl border border-[#EFE6F4] bg-white px-4 py-8 text-center text-sm text-[#8A7C98]">Carregando sugestões...</p> : null}
           {failed ? <p className="rounded-2xl border border-[#F8D0E3] bg-white px-4 py-8 text-center text-sm text-[#9D174D]">Não foi possível carregar as sugestões.</p> : null}
           {!loading && !failed && filtered.length === 0 ? (
@@ -279,59 +308,75 @@ export const FeedbacksPage: FC = () => {
             const name = item.anonymous ? 'Anônimo' : item.authorName || 'Colaborador';
             const open = openId === item.id;
             const count = item.replies?.length ?? 0;
+            const canDelete = item.mine || item.authorId === user.id;
             return (
-              <article key={item.id} className="rounded-[22px] bg-white px-5 py-4 shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]">
-                <div className="flex items-start gap-3.5">
-                  <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#ece6ff] text-xs font-bold text-[#4f33b8]">{initials(name)}</span>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-[15px] font-semibold break-words text-[#1f1b2e]">{item.title || item.message}</h3>
-                    <SuggestionBody item={item} />
-                    <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2">
-                      <span className="text-[12.5px] text-[#8a85a0]"><b className="mr-2 font-semibold text-[#4a4560]">{name}</b>{whenLabel(item.createdAt)}</span>
-                      <span className="rounded-full bg-[#f6f5fa] px-2.5 py-1 text-[12px] font-semibold text-[#4a4560]">{TYPE_LABEL[item.type] || 'Feedback'}</span>
-                      <span className="rounded-full bg-[#f6f5fa] px-2.5 py-1 text-[12px] font-semibold text-[#4a4560]">{DESTINATION[item.destination]}</span>
-                      <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-                        <div className="relative">
-                          {canChangeStatus ? (
-                            <button
-                              type="button"
-                              className={cn('inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]', savingStatus === item.id && 'opacity-60')}
-                              style={{ color: STATUS[item.status].dot }}
-                              onClick={() => setStatusItem(item)}
-                              disabled={savingStatus === item.id}
-                              aria-label={`Alterar status de ${item.title || 'sugestão'}`}
-                            >
-                              <i className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS[item.status].dot }} />
-                              {STATUS[item.status].label}
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" style={{ color: STATUS[item.status].dot }}>
-                              <i className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS[item.status].dot }} />
-                              {STATUS[item.status].label}
-                            </span>
-                          )}
-                        </div>
-                        <button type="button" className="rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#6644e0] hover:bg-[#f6f3ff]" onClick={() => openReply(item.id)}>Responder</button>
-                        {item.mine || item.authorId === user.id ? <button type="button" className="rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#e5484d] hover:bg-[#fff1f2]" onClick={() => { if (!window.confirm('Excluir esta sugestão?')) return; void deleteFeedback(item.id).then(() => setItems((current) => rememberFeedback(current.filter((entry) => entry.id !== item.id)))).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button> : null}
-                        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#8a85a0]">
-                          <MessageSquare className="h-3.5 w-3.5" /> {replyLabel(count)}
-                        </span>
-                        <button type="button" aria-label={open ? 'Fechar' : 'Abrir'} onClick={() => setOpenId(open ? null : item.id)} className="grid h-[30px] w-[30px] place-items-center rounded-full text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">
-                          <ChevronRight className={cn('h-4 w-4 transition-transform', open && 'rotate-90')} />
-                        </button>
-                      </div>
-                    </div>
+              <article key={item.id} className="flex flex-col gap-3.5 rounded-2xl bg-white px-6 pt-[22px] pb-2.5 shadow-[0_6px_24px_rgba(60,40,140,.09)]">
+                <div className="flex flex-wrap items-center gap-3.5">
+                  <PersonFace name={name} anonymous={item.anonymous} size={48} />
+                  <div className="min-w-[140px] flex-1">
+                    <div className="text-base font-bold text-[#211d35]">{name}</div>
+                    <div className="text-[13px] text-[#6b6780]">{whenLabel(item.createdAt)}</div>
                   </div>
+                  <span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-[9px] text-[13px] font-semibold text-[#3b3552] shadow-[0_4px_14px_rgba(80,50,180,.16)]">
+                    <MessageSquare className="h-[15px] w-[15px] text-[#7c5cf0]" strokeWidth={1.8} />
+                    {TYPE_LABEL[item.type] || 'Feedback'}
+                  </span>
+                  <span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-[9px] text-[13px] font-semibold text-[#3b3552] shadow-[0_4px_14px_rgba(80,50,180,.16)]">
+                    <Headset className="h-[15px] w-[15px] text-[#7c5cf0]" strokeWidth={1.8} />
+                    {DESTINATION[item.destination]}
+                  </span>
+                  {canDelete ? (
+                    <div className="relative" data-suggestion-menu>
+                      <button type="button" aria-label="Mais opções" aria-expanded={menuId === item.id} className="grid h-11 w-11 place-items-center text-lg font-bold text-[#6b6780]" onClick={() => setMenuId((current) => current === item.id ? null : item.id)}>•••</button>
+                      {menuId === item.id ? (
+                        <div className="absolute top-11 right-0 z-20 min-w-[140px] rounded-2xl bg-white p-1.5 shadow-[0_8px_24px_rgba(60,40,140,.16)]">
+                          <button type="button" className="w-full rounded-xl px-3 py-2 text-left text-[13px] font-semibold text-[#e5484d] hover:bg-[#fff1f2]" onClick={() => { setMenuId(null); if (!window.confirm('Excluir esta sugestão?')) return; void deleteFeedback(item.id).then(() => setItems((current) => rememberFeedback(current.filter((entry) => entry.id !== item.id)))).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+                <div>
+                  <h2 className="mb-2 text-xl font-bold break-words text-[#211d35]">{item.title || item.message}</h2>
+                  <SuggestionBody item={item} />
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-[22px] border-t border-[#e4ddf7] pt-1.5">
+                  {canChangeStatus ? (
+                    <button
+                      type="button"
+                      className={cn('inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-semibold shadow-[0_3px_12px_rgba(80,50,180,.16)]', savingStatus === item.id && 'opacity-60')}
+                      style={{ color: STATUS[item.status].dot }}
+                      onClick={() => setStatusItem(item)}
+                      disabled={savingStatus === item.id}
+                      aria-label={`Alterar status de ${item.title || 'sugestão'}`}
+                    >
+                      <i className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS[item.status].dot }} />
+                      {STATUS[item.status].label}
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-semibold shadow-[0_3px_12px_rgba(80,50,180,.16)]" style={{ color: STATUS[item.status].dot }}>
+                      <i className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS[item.status].dot }} />
+                      {STATUS[item.status].label}
+                    </span>
+                  )}
+                  <button type="button" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#4a00f0]" onClick={() => openReply(item.id)}>Responder</button>
+                  <button type="button" aria-expanded={open} aria-label={open ? 'Fechar respostas' : 'Abrir respostas'} onClick={() => setOpenId(open ? null : item.id)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[#6b6780]">
+                    <MessageSquare className="h-4 w-4" strokeWidth={1.8} />
+                    {replyLabel(count)}
+                    {open ? <ChevronUp className="h-4 w-4" strokeWidth={1.8} /> : <ChevronRight className="h-4 w-4" strokeWidth={1.8} />}
+                  </button>
                 </div>
                 {open ? (
-                  <div className="mt-3.5 border-t border-[#e8e4f4] pt-3.5">
+                  <div className="flex flex-col gap-3 pb-1">
                     {(item.replies ?? []).map((reply) => {
+                      const replyAnonymous = !reply.authorName;
                       const replyName = reply.authorName || 'Anônimo';
                       return (
-                        <div key={reply.id} className="mb-2.5 flex gap-2.5">
-                          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[10px] font-bold text-[#4f33b8]">{initials(replyName)}</span>
-                          <div className="min-w-0 max-w-full rounded-[6px_18px_18px_18px] bg-[#f6f5fa] px-3.5 pt-2 pb-[9px] text-[13px] leading-[1.45] text-[#4a4560]">
-                            <b className="block text-[13px] font-bold text-[#1f1b2e]">{replyName} <span className="text-[11.5px] font-normal text-[#8a85a0]">{whenLabel(reply.createdAt)}</span></b>
+                        <div key={reply.id} className="flex gap-3">
+                          <PersonFace name={replyName} anonymous={replyAnonymous} size={40} />
+                          <div className="min-w-0 max-w-full rounded-[4px_16px_16px_16px] bg-[#f6f4fb] px-[18px] py-3 text-sm leading-[1.45] text-[#211d35]">
+                            <b className="block text-sm font-bold text-[#211d35]">{replyName}</b>
+                            <div className="mb-2 text-xs text-[#6b6780]">{whenLabel(reply.createdAt)}</div>
                             <ReplyBody reply={reply} />
                           </div>
                         </div>
@@ -392,7 +437,7 @@ function SuggestionBody({ item }: { item: FeedbackItem }) {
   if (item.blocks?.length) return <ReplyBlocks blocks={item.blocks} />;
   return (
     <>
-      {item.message ? <p className="mt-1 text-[13px] leading-[1.45] break-words whitespace-pre-wrap text-[#5f5a78]">{item.message}</p> : null}
+      {item.message ? <p className="text-[15px] leading-[1.45] break-words whitespace-pre-wrap text-[#4b4761]">{item.message}</p> : null}
       {item.images?.length ? <div className="mt-2 grid gap-2">{item.images.filter((file) => file.kind === 'image').map((file) => <FeedPhoto key={file.url} src={file.url} alt={file.name || 'Imagem'} className="rounded-xl" />)}</div> : null}
     </>
   );
@@ -428,7 +473,7 @@ function ReplyBlocks({ blocks }: { blocks: SuggestionBlock[] }) {
         if (blanks) rows.push(<div key={`quebra-${index}`} style={{ height: blanks * 22 }} />);
         return;
       }
-      rows.push(<p key={`texto-${index}`} className="mt-1 text-[13px] leading-[1.45] whitespace-pre-wrap break-words text-[#5f5a78]">{shown}</p>);
+      rows.push(<p key={`texto-${index}`} className="text-[15px] leading-[1.45] whitespace-pre-wrap break-words text-[#4b4761]">{shown}</p>);
       return;
     }
     if (block.type === 'image') {
@@ -446,7 +491,7 @@ function ReplyBlocks({ blocks }: { blocks: SuggestionBlock[] }) {
     rows.push(<a key={`${block.url}-${index}`} href={block.url} download={block.name} className="inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{block.name || 'Arquivo'}</a>);
   });
   flush();
-  return <div className="mt-1 flex min-w-0 flex-col gap-1.5">{rows}</div>;
+  return <div className="flex min-w-0 flex-col gap-1.5">{rows}</div>;
 }
 
 function ReplyBody({ reply }: { reply: FeedbackItem['replies'][number] }) {
