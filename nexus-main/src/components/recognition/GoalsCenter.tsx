@@ -2,7 +2,8 @@ import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { authHeaders, getDemoId } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { GOALS_ASSISTANT_TEMPLATE } from '@/data/goalsAssistantTemplate';
-import { ArrowLeftRight, BarChart3, Bot, Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, FileText, MessageCircle, Pencil, Phone, Send, Settings2, Smile, Sparkles, Star, Ticket, Timer, Trash2, Trophy, User, X } from 'lucide-react';
+import { ManualPodiumDialog } from '@/components/recognition/ManualPodiumDialog';
+import { ArrowLeftRight, BarChart3, Bot, Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, FileText, MessageCircle, Pencil, Phone, Plus, Send, Settings2, Smile, Sparkles, Star, Ticket, Timer, Trash2, Trophy, User, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -112,7 +113,7 @@ export type GoalsPayload = {
   podiums?: {
     periodKey: string;
     periodLabel: string;
-    mode?: 'preset' | 'overall' | 'custom';
+    mode?: 'preset' | 'overall' | 'custom' | 'manual';
     modeLabel?: string;
     channel?: 'Ligação' | 'Chat' | 'E-mail' | '';
     selected?: string[];
@@ -126,6 +127,7 @@ export type GoalsPayload = {
       displayScore?: string;
       detailsAvailable?: boolean;
       voided?: string;
+      description?: string;
       metrics?: {
         id: string;
         name: string;
@@ -294,6 +296,7 @@ type Board = {
   setDraft: (value: string) => void;
   busy: boolean;
   choose: (next: Criterion, silent?: boolean) => Promise<void>;
+  onChange: (goals: GoalsPayload) => void;
   startCustom: () => void;
   startOverall: () => void;
   talk: (text: string) => Promise<void>;
@@ -574,6 +577,7 @@ export const GoalsProvider: FC<{
     setDraft,
     busy,
     choose,
+    onChange,
     startCustom,
     startOverall,
     talk,
@@ -590,7 +594,24 @@ export const GoalsProvider: FC<{
 
 export const GoalsCenter: FC = () => {
   const board = useBoard();
-  const { goals, selected, phase, preview, periodKey, replace, setPeriodKey, setReplace, busy, startCustom, startOverall, patchRow, approveWith } = board;
+  const { goals, selected, phase, preview, periodKey, replace, setPeriodKey, setReplace, busy, startCustom, startOverall, patchRow, approveWith, onChange } = board;
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualBusy, setManualBusy] = useState(false);
+
+  async function saveManual(payload: { title: string; channel: 'Ligação' | 'Chat' | 'E-mail'; places: { userId: string; description: string }[] }) {
+    setManualBusy(true);
+    try {
+      const data = await send('/api/goals/manual', 'POST', payload) as GoalsPayload;
+      onChange({ ...data, canManage: goals.canManage, people: data.people ?? goals.people });
+      window.dispatchEvent(new Event('unica-goals-saved'));
+      setManualOpen(false);
+      toast.success('Pódio manual salvo.');
+    } catch {
+      toast.error('Não foi possível salvar o pódio.');
+    } finally {
+      setManualBusy(false);
+    }
+  }
 
   const cards = [
     {
@@ -634,7 +655,7 @@ export const GoalsCenter: FC = () => {
           <Trophy className="h-4 w-4 text-[#4600F3]" /> Escolha o modo da Central
         </h3>
         <p className="mt-0.5 text-[12.5px] text-[#8A7C98]">O modo orienta a interpretação. Você pode mudar de assunto no chat a qualquer momento.</p>
-        <div className="mt-3 grid items-stretch gap-3 sm:grid-cols-2">
+        <div className="mt-3 grid items-stretch gap-3 lg:grid-cols-[repeat(3,minmax(0,1fr))]">
           {cards.map((card) => {
             const committed = phase === 'idle' && selected.mode === card.id;
             const pending = (card.id === 'custom' && phase === 'custom') || (card.id === 'overall' && phase === 'overall');
@@ -657,7 +678,7 @@ export const GoalsCenter: FC = () => {
                   type="button"
                   disabled={!goals.canManage}
                   onClick={() => onSelect(card.id)}
-                  className={cn('mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-semibold', committed ? 'bg-[#4600F3] text-white' : pending ? 'bg-[#EDE7FE] text-[#3600C2]' : 'border border-[#DDD4F5] text-[#3600C2]')}
+                  className={cn('mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-semibold transition duration-200 hover:-translate-y-0.5 active:scale-[0.98]', committed ? 'bg-[#4600F3] text-white' : pending ? 'bg-[#EDE7FE] text-[#3600C2]' : 'border border-[#DDD4F5] text-[#3600C2]')}
                 >
                   {committed ? <Check className="h-3.5 w-3.5" /> : card.id === 'custom' ? <Pencil className="h-3.5 w-3.5" /> : <BarChart3 className="h-3.5 w-3.5" />}
                   {committed ? 'Selecionado' : pending ? 'Definindo no chat' : 'Selecionar'}
@@ -665,7 +686,30 @@ export const GoalsCenter: FC = () => {
               </article>
             );
           })}
+          <article className="relative flex h-full flex-col rounded-[22px] border border-[#E5DDF8] bg-white p-4 shadow-[0_8px_22px_rgba(70,0,243,0.05)]">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#EDE7FE] text-[#4600F3]"><Trophy className="h-5 w-5" /></span>
+            <h4 className="mt-3 text-[15px] font-semibold text-[#241B33]">Pódio Manual</h4>
+            <p className="mt-1 text-[12.5px] leading-5 text-[#8A7C98]">Monte o pódio por conta própria, sem depender do chatbot. Defina o título, escolha os colaboradores e explique o motivo de cada posição.</p>
+            <ul className="mt-3 grid flex-1 gap-1.5 text-[12.5px] text-[#5C5168]">
+              {['Crie o pódio de Ligação, Chat ou E-mail', 'Escolha o 1º, 2º e 3º lugar entre os colaboradores da equipe', 'Cada posição tem uma descrição, exibida ao passar o mouse'].map((point) => (
+                <li key={point} className="flex items-start gap-2">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#4600F3]" />
+                  {point}
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              disabled={!goals.canManage}
+              onClick={() => setManualOpen(true)}
+              className="mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full border border-[#DDD4F5] px-4 text-[13px] font-semibold text-[#3600C2] transition duration-200 hover:-translate-y-0.5 hover:bg-[#F8F6FF] active:scale-[0.98]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Criar pódio
+            </button>
+          </article>
         </div>
+        <ManualPodiumDialog open={manualOpen} busy={manualBusy} onClose={() => setManualOpen(false)} onSave={saveManual} />
       </section>
 
       {preview ? (

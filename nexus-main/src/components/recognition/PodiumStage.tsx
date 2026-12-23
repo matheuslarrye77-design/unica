@@ -16,10 +16,12 @@ const STEP = {
   3: { strong: '#6B33F6', height: 'h-20', avatar: 'h-12 w-12' },
 } as const;
 
-const MODE_ORDER = ['overall', 'custom'] as const;
+const MODE_ORDER = ['overall', 'custom', 'manual'] as const;
 
 function podiumMode(item: { mode?: string } | undefined) {
-  return item?.mode === 'custom' ? 'custom' : 'overall';
+  if (item?.mode === 'custom') return 'custom';
+  if (item?.mode === 'manual') return 'manual';
+  return 'overall';
 }
 const CATEGORIES: { id: 'Ligação' | 'Chat' | 'E-mail'; Icon: LucideIcon }[] = [
   { id: 'Ligação', Icon: Phone },
@@ -136,16 +138,21 @@ const PersonCard: FC<{ person: Ranking; mode: string; channel?: string }> = ({ p
   const place = (person.place === 2 || person.place === 3 ? person.place : 1) as 1 | 2 | 3;
   const tone = STEP[place];
   const score =
-    mode === 'overall' && person.score != null
-      ? percentText(person.score)
-      : (person.displayScore || (person.score == null ? '—' : String(person.score)));
+    mode === 'manual'
+      ? ''
+      : mode === 'overall' && person.score != null
+        ? percentText(person.score)
+        : (person.displayScore || (person.score == null ? '—' : String(person.score)));
   const member = roster.find((item) => item.id === person.userId || foldTeam(item.name) === foldTeam(person.name));
+  const shownName = member?.name || person.name;
   const role = member?.role ?? '';
   const funcao = member?.funcao ?? '';
   const touch = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches;
   const metrics = (person.metrics ?? []).filter((item) => metricApplies(item.id, funcao, channel));
-  const lines = person.detailsAvailable && metrics.length ? metrics.map((item) => metricLine(item, mode)) : [];
-  if (person.voided) lines.unshift(`Regra: ${person.voided}`);
+  const lines = mode === 'manual'
+    ? [person.description?.trim() || 'Sem descrição gravada.']
+    : person.detailsAvailable && metrics.length ? metrics.map((item) => metricLine(item, mode)) : [];
+  if (mode !== 'manual' && person.voided) lines.unshift(`Regra: ${person.voided}`);
   if (mode === 'overall' && person.score != null) lines.push(`Total: ${percentText(person.score)}`);
   useEffect(() => {
     if (!open || !touch) return;
@@ -167,13 +174,13 @@ const PersonCard: FC<{ person: Ranking; mode: string; channel?: string }> = ({ p
           <Crown className={place === 1 ? 'h-4 w-4' : 'h-3.5 w-3.5'} style={{ color: tone.strong }} />
         </div>
       </div>
-      <p className="max-w-[5.5rem] truncate text-[13px] font-medium text-[#241B33]" title={person.name}>{person.name}</p>
+      <p className="max-w-[5.5rem] truncate text-[13px] font-medium text-[#241B33]" title={shownName}>{shownName}</p>
       {role ? <p className="max-w-[5.5rem] truncate text-[11px] text-[#8A7C98]">{role}</p> : null}
-      <p className="text-[13px] tabular-nums text-[#8A7C98]">{score}</p>
+      {score ? <p className="text-[13px] tabular-nums text-[#8A7C98]">{score}</p> : null}
       <button
         ref={trigger}
         type="button"
-        aria-label={`Detalhe da pontuação de ${person.name}`}
+        aria-label={mode === 'manual' ? `Descrição de ${shownName}` : `Detalhe da pontuação de ${shownName}`}
         aria-expanded={open}
         className={cn('mt-2 w-[5.5rem] rounded-t-xl text-left', tone.height)}
         style={{ background: tone.strong }}
@@ -226,14 +233,20 @@ export const PodiumStage: FC<{
   }, [periodKey, podiums, channel]);
   const forPeriod = podiums.filter((item) => item.periodKey === periodKey && item.channel === channel);
   const modes = MODE_ORDER.filter((mode) => forPeriod.some((item) => podiumMode(item) === mode));
-  const [mode, setMode] = useState(modes[0] || 'overall');
+  const newestMode = [...forPeriod].sort((left, right) => String(right.computedAt ?? '').localeCompare(String(left.computedAt ?? '')))[0];
+  const newestStamp = newestMode?.computedAt ?? '';
+  const modePicked = useRef(false);
+  const [mode, setMode] = useState(podiumMode(newestMode) || modes[0] || 'overall');
+  useEffect(() => { modePicked.current = false; }, [periodKey, channel, newestStamp]);
   useEffect(() => {
-    if (!modes.includes(mode as typeof MODE_ORDER[number])) setMode(modes[0] || 'overall');
-  }, [periodKey, channel, modes.join('|')]);
+    if (modePicked.current && modes.includes(mode as typeof MODE_ORDER[number])) return;
+    if (newestMode) setMode(podiumMode(newestMode));
+    else if (!modes.includes(mode as typeof MODE_ORDER[number])) setMode(modes[0] || 'overall');
+  }, [periodKey, channel, newestStamp, modes.join('|')]);
   const active = forPeriod.find((item) => podiumMode(item) === mode) ?? forPeriod[0];
   const standing = active?.ranking ?? [];
   const subtitle = active
-    ? (active.mode === 'custom' ? active.modeLabel : `${active.modeLabel} — ${active.periodLabel}`)
+    ? (active.mode === 'custom' || active.mode === 'manual' ? active.modeLabel : `${active.modeLabel} — ${active.periodLabel}`)
     : 'Ainda não há resultados confirmados no Banco de Dados';
 
   return (
@@ -278,19 +291,23 @@ export const PodiumStage: FC<{
       {modes.length > 1 ? (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {modes.map((item) => (
-            <button key={item} type="button" onClick={() => setMode(item)} className={cn('rounded-full px-3 py-1 text-[12px] font-medium', mode === item ? 'bg-[#4600F3] text-white' : 'border border-[#DDD4F5] text-[#3600C2]')}>
-              {item === 'custom' ? 'Critério personalizado' : forPeriod.find((entry) => entry.mode === item)?.modeLabel ?? item}
+            <button key={item} type="button" onClick={() => { modePicked.current = true; setMode(item); }} className={cn('rounded-full px-3 py-1 text-[12px] font-medium transition duration-200 hover:-translate-y-0.5', mode === item ? 'bg-[#4600F3] text-white' : 'border border-[#DDD4F5] text-[#3600C2]')}>
+              {item === 'custom' ? 'Critério personalizado' : item === 'manual' ? (forPeriod.find((entry) => entry.mode === item)?.modeLabel || 'Pódio manual') : forPeriod.find((entry) => entry.mode === item)?.modeLabel ?? item}
             </button>
           ))}
         </div>
       ) : null}
-      <div className="mx-auto mt-5 max-w-xl overflow-visible">
-        <div className="grid grid-cols-3 items-end gap-4 overflow-visible pt-4">
-          {([standing.find((row) => row.place === 2), standing.find((row) => row.place === 1), standing.find((row) => row.place === 3)]).map((person, index) => (
-            person ? <PersonCard key={`${person.place}-${person.userId}`} person={person} mode={podiumMode(active)} channel={channel} /> : <div key={`vazio-${index}`} className="min-h-[120px]" />
-          ))}
-        </div>
-      </div>
+      <PodiumPreview ranking={standing} mode={podiumMode(active)} channel={channel} />
     </section>
   );
 };
+
+export const PodiumPreview: FC<{ ranking: Ranking[]; mode?: string; channel?: string }> = ({ ranking, mode = 'manual', channel = '' }) => (
+  <div className="mx-auto mt-5 max-w-xl overflow-visible">
+    <div className="grid grid-cols-3 items-end gap-4 overflow-visible pt-4">
+      {([ranking.find((row) => row.place === 2), ranking.find((row) => row.place === 1), ranking.find((row) => row.place === 3)]).map((person, index) => (
+        person ? <PersonCard key={`${person.place}-${person.userId}`} person={person} mode={mode} channel={channel} /> : <div key={`vazio-${index}`} className="min-h-[120px]" />
+      ))}
+    </div>
+  </div>
+);

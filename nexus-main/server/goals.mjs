@@ -1495,7 +1495,7 @@ function presentPodium(item) {
   return {
     periodKey: String(source.periodKey ?? ''),
     periodLabel: String(source.periodLabel ?? ''),
-    mode: source.mode === 'custom' ? 'custom' : 'overall',
+    mode: source.mode === 'custom' ? 'custom' : source.mode === 'manual' ? 'manual' : 'overall',
     modeLabel: String(source.modeLabel ?? ''),
     channel: source.channel === 'Ligação' || source.channel === 'Chat' || source.channel === 'E-mail' ? source.channel : '',
     selected: Array.isArray(source.selected) ? source.selected.map((id) => String(id)) : [],
@@ -1509,6 +1509,7 @@ function presentPodium(item) {
       displayScore: row.displayScore == null ? (row.score == null ? '' : String(row.score)) : String(row.displayScore),
       detailsAvailable: row.detailsAvailable !== false,
       voided: String(row.voided ?? ''),
+      description: String(row.description ?? ''),
       metrics: Array.isArray(row.metrics) ? row.metrics.map(presentMetric) : [],
     })),
     basis: {

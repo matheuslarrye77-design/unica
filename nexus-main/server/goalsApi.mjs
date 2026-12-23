@@ -1,6 +1,6 @@
 import { isLeader } from './auth/permissions.mjs';
 import { commitTemplate, interpretCriteria, normalizeProposal } from './criteria.mjs';
-import { attachBankPodiums, interpretGoalsCenter, saveGoalsCenter } from './goalsCenter.mjs';
+import { attachBankPodiums, interpretGoalsCenter, saveGoalsCenter, saveManualPodium } from './goalsCenter.mjs';
 import { interpretGoalsTurn } from './goalsTurn.mjs';
 import { applyGoalsReview, applyLedgerRanking, clearReportBank, ingestReport, proposeFromLedger, saveGoalNotes } from './ledger.mjs';
 import { applyCriterion, buildApproval, emptyStore, fold, goalState, INDICATORS, looksLikeReport, overallScore, parseReport, publicStore, readCriterion, relinkLedger, runAssistant } from './goals.mjs';
@@ -196,6 +196,20 @@ export async function handleGoals(req, res, user, dir, colleagues, teamRoster, s
     if (req.method === 'POST' && url === '/api/goals/criterion') {
       const result = await commit((current) => ({ store: applyLedgerRanking(applyCriterion(current, body, String(body.periodKey ?? ''))) }));
       if (!result) return true;
+      send(res, 200, publicView(result.store, user, people));
+      return true;
+    }
+    if (req.method === 'POST' && url === '/api/goals/manual') {
+      const result = await commit((current) => {
+        const saved = saveManualPodium(current, body, people, new Date());
+        if (saved.error) return { skip: true, error: saved.error };
+        return { store: saved.store };
+      });
+      if (!result) return true;
+      if (result.error) {
+        send(res, 400, { error: result.error });
+        return true;
+      }
       send(res, 200, publicView(result.store, user, people));
       return true;
     }

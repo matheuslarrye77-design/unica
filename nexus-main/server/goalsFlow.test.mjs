@@ -1352,6 +1352,54 @@ test('modelo copiável do assistente é aceito depois de trocar mês, números e
   assert.equal(fernanda.results.find((item) => item.indicator === 'duracao').value, 6);
 });
 
+test('podio manual grava o top 3 e acompanha o nome atual da equipe', async () => {
+  const persist = memoryGoalsStore();
+  const saved = { status: 0, body: null };
+  await handleGoals(
+    { method: 'POST', url: '/api/goals/manual' },
+    {},
+    leader,
+    process.cwd(),
+    [],
+    teamRoster,
+    (_response, status, body) => { saved.status = status; saved.body = body; },
+    async () => Buffer.from(JSON.stringify({
+      title: 'Destaques de ligação',
+      channel: 'Ligação',
+      places: [
+        { userId: 'tm-5', description: 'Melhor tempo de espera' },
+        { userId: 'tm-9', description: 'Mais ligações atendidas' },
+        { userId: 'tm-14', description: 'Menos faltas' },
+      ],
+    })),
+    { store: persist, generate: async () => ({ error: 'unconfigured' }) },
+  );
+  assert.equal(saved.status, 200);
+  const created = podiumAt(saved.body, saved.body.podiums.find((item) => item.mode === 'manual')?.periodKey, 'manual', 'Ligação');
+  assert.equal(created.modeLabel, 'Destaques de ligação');
+  assert.deepEqual(created.ranking.map((row) => row.userId), ['tm-5', 'tm-9', 'tm-14']);
+  assert.equal(created.ranking[0].description, 'Melhor tempo de espera');
+  const renamed = teamRoster.map((person) => person.id === 'tm-5' ? { ...person, name: 'Gabriela Lima Souza' } : person);
+  const again = { status: 0, body: null };
+  await handleGoals(
+    { method: 'GET', url: '/api/goals' },
+    {},
+    leader,
+    process.cwd(),
+    [],
+    renamed,
+    (_response, status, body) => { again.status = status; again.body = body; },
+    async () => Buffer.from('{}'),
+    { store: persist, generate: async () => ({ error: 'unconfigured' }) },
+  );
+  const live = podiumAt(again.body, created.periodKey, 'manual', 'Ligação');
+  assert.equal(live.ranking[0].name, 'Gabriela Lima Souza');
+  const ui = fs.readFileSync(new URL('../src/components/recognition/GoalsCenter.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /Pódio Manual/);
+  assert.match(ui, /Criar pódio/);
+  assert.match(ui, /\/api\/goals\/manual/);
+});
+
 
 
 

@@ -844,8 +844,9 @@ const MODE_LABEL = {
   preset: 'Desempenho geral',
   overall: 'Desempenho geral',
   custom: 'Critérios personalizados',
+  manual: 'Pódio manual',
 };
-const MODE_RANK = { overall: 0, custom: 1, preset: 0 };
+const MODE_RANK = { overall: 0, custom: 1, preset: 0, manual: 2 };
 const PODIUM_CHANNELS = ['Ligação', 'Chat', 'E-mail'];
 const SKIP_FUNCOES = new Set(['Líder', 'Supervisor']);
 const CHANNEL_RANK = { Ligação: 0, Chat: 1, 'E-mail': 2 };
@@ -1177,6 +1178,97 @@ function buildModePodium(store, month, monthRecords, evaluation, now, channel = 
   return { ...shell, ranking: [] };
 }
 
+function livePersonName(people, userId, name) {
+  return personFromRoster(people, userId, name)?.name || name;
+}
+
+function withLiveNames(podium, people) {
+  return {
+    ...podium,
+    ranking: (podium.ranking ?? []).map((row) => ({
+      ...row,
+      name: livePersonName(people, row.userId, row.name),
+    })),
+  };
+}
+
+function presentManualPodium(item, people) {
+  const periodKey = monthOf(item.periodKey) || String(item.periodKey ?? '');
+  const title = String(item.modeLabel ?? '').trim() || MODE_LABEL.manual;
+  return withLiveNames({
+    ...item,
+    periodKey,
+    periodLabel: item.periodLabel || formatPeriodLabel(periodKey),
+    mode: 'manual',
+    modeLabel: title,
+    detailsAvailable: true,
+    ranking: (item.ranking ?? []).slice(0, 3).map((row) => ({
+      ...row,
+      displayScore: '',
+      detailsAvailable: true,
+      description: String(row.description ?? ''),
+      metrics: [],
+    })),
+    basis: item.basis ?? {
+      origin: 'Pódio manual',
+      periodLabel: item.periodLabel || formatPeriodLabel(periodKey),
+      modeLabel: title,
+      summary: 'Pódio montado pela gestão.',
+      indicators: [],
+    },
+  }, people);
+}
+
+export function saveManualPodium(store, body, people = [], now = new Date()) {
+  const title = String(body?.title ?? '').trim().slice(0, 60);
+  const channel = PODIUM_CHANNELS.includes(body?.channel) ? body.channel : '';
+  const places = Array.isArray(body?.places) ? body.places : [];
+  if (!title) return { error: 'title' };
+  if (!channel) return { error: 'channel' };
+  if (places.length !== 3) return { error: 'places' };
+  const ids = places.map((place) => String(place?.userId ?? ''));
+  if (ids.some((id) => !id) || new Set(ids).size !== 3) return { error: 'places' };
+  const ranking = places.map((place, index) => {
+    const person = (Array.isArray(people) ? people : []).find((item) => item.id === String(place.userId));
+    if (!person || podiumChannelOf(person) !== channel) return null;
+    return {
+      place: index + 1,
+      userId: person.id,
+      name: person.name,
+      score: null,
+      displayScore: '',
+      detailsAvailable: true,
+      description: String(place.description ?? '').trim().slice(0, 200),
+      metrics: [],
+    };
+  });
+  if (ranking.some((row) => !row)) return { error: 'people' };
+  const stamp = now instanceof Date ? now : new Date();
+  const periodKey = `${stamp.getFullYear()}-${String(stamp.getMonth() + 1).padStart(2, '0')}`;
+  const periodLabel = formatPeriodLabel(periodKey);
+  const podium = {
+    periodKey,
+    periodLabel,
+    mode: 'manual',
+    modeLabel: title,
+    channel,
+    selected: [],
+    weights: {},
+    detailsAvailable: true,
+    ranking,
+    basis: {
+      origin: 'Pódio manual',
+      periodLabel,
+      modeLabel: title,
+      summary: 'Pódio montado pela gestão.',
+      indicators: [],
+    },
+    computedAt: stamp.toISOString(),
+  };
+  const rest = (Array.isArray(store?.podiums) ? store.podiums : []).filter((item) => !(item.mode === 'manual' && (monthOf(item.periodKey) || item.periodKey) === periodKey && item.channel === channel));
+  return { store: attachBankPodiums({ ...store, podiums: [...rest, podium] }, stamp, people) };
+}
+
 export function attachBankPodiums(store, now = new Date(), people = []) {
   const records = Array.isArray(store?.ledger?.records) ? store.ledger.records : [];
   const confirmed = records.filter((row) => row.userId);
@@ -1184,17 +1276,20 @@ export function attachBankPodiums(store, now = new Date(), people = []) {
   const live = liveKeys.flatMap((key) => {
     const monthRecords = confirmed.filter((row) => monthOf(row.periodKey) === key);
     return evaluationsFor(store, key, monthRecords).flatMap((evaluation) => PODIUM_CHANNELS.map((channel) => (
-      buildModePodium(store, key, recordsForChannel(monthRecords, people, channel), evaluation, now, channel, people)
+      withLiveNames(buildModePodium(store, key, recordsForChannel(monthRecords, people, channel), evaluation, now, channel, people), people)
     )));
   });
   const liveIndex = new Set(live.map((item) => `${item.periodKey}:${item.mode}`));
-  const history = (Array.isArray(store?.podiums) ? store.podiums : []).filter((item) => {
+  const stored = Array.isArray(store?.podiums) ? store.podiums : [];
+  const manuals = stored.filter((item) => item.mode === 'manual' && (monthOf(item.periodKey) || item.periodKey)).map((item) => presentManualPodium(item, people));
+  const history = stored.filter((item) => {
+    if (item.mode === 'manual') return false;
     const key = monthOf(item.periodKey) || item.periodKey;
     const mode = publicEvalMode(item.mode);
     return key && !liveIndex.has(`${key}:${mode}`);
   }).map((item) => {
     const mode = publicEvalMode(item.mode);
-    return {
+    return withLiveNames({
     ...item,
     mode,
     modeLabel: item.mode === 'custom' ? item.modeLabel : MODE_LABEL.overall,
@@ -1212,11 +1307,11 @@ export function attachBankPodiums(store, now = new Date(), people = []) {
       summary: 'O detalhamento desta avaliação não está disponível.',
       indicators: [],
     },
-  };
+  }, people);
   });
   return {
     ...store,
-    podiums: [...live, ...history].sort((left, right) => {
+    podiums: [...live, ...manuals, ...history].sort((left, right) => {
       const byPeriod = String(right.periodKey).localeCompare(String(left.periodKey));
       if (byPeriod) return byPeriod;
       const byMode = (MODE_RANK[left.mode] ?? 9) - (MODE_RANK[right.mode] ?? 9);
