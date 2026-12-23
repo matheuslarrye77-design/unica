@@ -6,8 +6,7 @@ import { uploadMedia } from '@/lib/feed';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { refreshTeam } from '@/lib/useTeamDirectory';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
-import { isLeader, savePersonPrefs, saveRamal, useInstitution } from '@/lib/institution';
-import { ManagementSettingsPage } from '@/pages/ManagementSettingsPage';
+import { savePersonPrefs, saveRamal, useInstitution } from '@/lib/institution';
 import { AtSign, Camera, Mail, MessageSquare, Plus, Reply, Settings, Smile } from 'lucide-react';
 import { forgetSticker, listStickers, saveSticker, type SavedSticker } from '@/lib/stickers';
 import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
@@ -232,7 +231,6 @@ export const SettingsPage: FC = () => {
         </form>
       </section>
       <SettingsExtras />
-      {isLeader(user) ? <div className="mt-4"><ManagementSettingsPage embedded /></div> : null}
       {cropFile ? (
         <ImageCrop
           file={cropFile}

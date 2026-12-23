@@ -47,6 +47,7 @@ export type FeedbackItem = {
   blocks?: SuggestionBlock[];
   anonymous: boolean;
   authorId?: string | null;
+  mine?: boolean;
   authorName: string | null;
   createdAt: string;
   status: SuggestionStatus;

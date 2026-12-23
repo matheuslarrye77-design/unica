@@ -198,7 +198,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
     return 'novo';
   }
 
-  function publicFeedback(item: Feedback) {
+  function publicFeedback(item: Feedback, viewerId = '') {
     const replies = Array.isArray(item.replies) ? item.replies : [];
     return {
       id: item.id,
@@ -210,6 +210,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       blocks: item.blocks?.length ? cleanReplyBlocks(item.blocks) : undefined,
       anonymous: item.anonymous,
       authorId: item.anonymous ? null : item.authorId,
+      mine: Boolean(viewerId && item.authorId === viewerId),
       authorName: item.anonymous ? null : item.authorName,
       createdAt: item.createdAt,
       status: viewStatus(item.status),
@@ -432,7 +433,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         ensureSuggestions(store);
         const deleted = new Set(store.deletedFeedbackIds ?? []);
         const visible = store.feedback.filter((item) => !deleted.has(item.id) && (access === 'gestao' || item.authorId === user.id));
-        send(res, 200, { feedback: visible.map(publicFeedback) });
+        send(res, 200, { feedback: visible.map((item) => publicFeedback(item, user.id)) });
         return;
       }
 
@@ -469,7 +470,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         };
         store.feedback.unshift(item);
         save(store);
-        send(res, 201, { feedback: publicFeedback(item) });
+        send(res, 201, { feedback: publicFeedback(item, user.id) });
         return;
       }
 
@@ -490,7 +491,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         if (access !== 'gestao' && item.authorId !== user.id) return send(res, 403, { error: 'forbidden' });
         const recent = (item.replies ?? []).find((entry) => entry.authorId === user.id && entry.text === text && !attachments.length && !(entry.attachments ?? []).length && Date.now() - Date.parse(entry.createdAt) < 5000);
         if (recent) {
-          send(res, 200, { feedback: publicFeedback(item) });
+          send(res, 200, { feedback: publicFeedback(item, user.id) });
           return;
         }
         const reply: FeedbackReply = {
@@ -504,17 +505,18 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         };
         item.replies = [...(item.replies ?? []), reply];
         save(store);
-        send(res, 201, { feedback: publicFeedback(item) });
+        send(res, 201, { feedback: publicFeedback(item, user.id) });
         return;
       }
 
       const statusMatch = /^\/api\/feedback\/([^/]+)$/.exec(url);
       if (req.method === 'DELETE' && statusMatch) {
-        const { user, access } = await feedbackActor(req);
+        const { user } = await feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
         const store = load();
         const item = store.feedback.find((entry) => entry.id === statusMatch[1]);
-        if (item && access !== 'gestao' && item.authorId !== user.id) return send(res, 403, { error: 'forbidden' });
+        if (!item) return send(res, 404, { error: 'missing' });
+        if (item.authorId !== user.id) return send(res, 403, { error: 'forbidden' });
         store.deletedFeedbackIds = [...new Set([...(store.deletedFeedbackIds ?? []), statusMatch[1]])];
         store.feedback = store.feedback.filter((entry) => entry.id !== statusMatch[1]);
         store.suggestionsSeeded = true;
@@ -533,7 +535,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         if (!item) return send(res, 404, { error: 'missing' });
         item.status = next;
         save(store);
-        send(res, 200, { feedback: publicFeedback(item) });
+        send(res, 200, { feedback: publicFeedback(item, user.id) });
         return;
       }
 
