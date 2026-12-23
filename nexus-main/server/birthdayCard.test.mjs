@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { canPlaceSticker, handleBirthdayCard, UNLIMITED_USER_ID } from './birthdayCard.mjs';
+import { canPlaceSticker, cardSeasonYear, handleBirthdayCard, UNLIMITED_USER_ID } from './birthdayCard.mjs';
 
 function call(dir, method, url, user, body) {
   const req = new EventEmitter();
@@ -146,4 +146,31 @@ test('a foto vira adesivo por um clique só, fora do rótulo', () => {
     assert.equal(near.includes('absolute inset-0'), true);
   }
   assert.match(ui, /image\/\*/);
+});
+
+test('a temporada do cartão acompanha o aniversário e a semana de recados', () => {
+  assert.equal(cardSeasonYear(11, 25, new Date(2026, 11, 22)), 2026);
+  assert.equal(cardSeasonYear(11, 25, new Date(2026, 11, 27)), 2026);
+  assert.equal(cardSeasonYear(11, 28, new Date(2027, 0, 2)), 2026);
+  assert.equal(cardSeasonYear(11, 25, new Date(2027, 0, 10)), 2027);
+});
+
+test('o cartão do ano seguinte começa vazio', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unica-birthday-year-'));
+  const helena = { id: 'helena', name: 'Helena Duarte' };
+  try {
+    const placed = await call(dir, 'POST', '/api/birthday-card', helena, { personId: 'ana-souza', stickerId: 'png-0.png', message: 'Parabéns' });
+    assert.equal(placed.status, 201);
+    const file = path.join(dir, 'birthday-cards.json');
+    const store = JSON.parse(fs.readFileSync(file, 'utf8'));
+    store.stickers[0].year = 2025;
+    store.stickers[0].createdAt = '2025-12-20T12:00:00.000Z';
+    fs.writeFileSync(file, JSON.stringify(store));
+    const card = await call(dir, 'GET', '/api/birthday-card?personId=ana-souza', helena);
+    assert.equal(card.status, 200);
+    assert.equal(card.body.stickers.length, 0);
+    assert.equal(card.body.year, new Date().getFullYear());
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

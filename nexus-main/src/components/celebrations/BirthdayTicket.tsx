@@ -19,7 +19,7 @@ import {
   type BirthdayText,
   type TextStyle,
 } from '@/lib/birthdayCard';
-import { birthParts, inRecadoWeek, isBirthdayPerson } from '@/lib/birthdayWindow';
+import { birthParts, cardSeasonYear, inRecadoWeek, isBirthdayPerson } from '@/lib/birthdayWindow';
 import { recadoBirth, useOwnBirthDates } from '@/lib/ownBirthDate';
 import { celebrationPersonId } from '@/lib/celebrations';
 import { fitPhoto, removePhotoBackground } from '@/lib/cutout';
@@ -572,9 +572,14 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
   const cardPersonId = person?.id ?? personId ?? askedPerson ?? '';
 
   useEffect(() => {
+    people.forEach((item) => { void loadBirthdayCard(item.id).catch(() => undefined); });
+  }, [people]);
+
+  useEffect(() => {
     if (!cardPersonId) return;
     let alive = true;
-    const cached = peekBirthdayCard(cardPersonId);
+    const season = person ? cardSeasonYear(person.month, person.day) : undefined;
+    const cached = peekBirthdayCard(cardPersonId, season);
     setLift(null);
     setEnvelopeOpen(false);
     setDraftArt(null);
@@ -616,7 +621,7 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
       toast.error('Não foi possível abrir o bilhete.');
     });
     return () => { alive = false; };
-  }, [cardPersonId, demo]);
+  }, [cardPersonId, demo, person?.month, person?.day]);
 
   function choosePerson(id: string) {
     if (embedded) return;
@@ -1677,7 +1682,7 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
                       onClick={(event) => { if (reading && art) { event.stopPropagation(); openSticker(sticker, event.currentTarget.parentElement?.parentElement ?? event.currentTarget); } }}
                       className={cn('absolute inset-0', editingId === sticker.id ? 'cursor-grab touch-none' : reading ? 'cursor-pointer' : '')}
                     >
-                      {art ? <img src={art.src} alt="" draggable={false} className="pointer-events-none sticker-cut h-full w-full object-contain" style={{ transform: artTurn(sticker.rotation, sticker.flip) }} /> : null}
+                      {art ? <img src={art.src} alt="" draggable={false} decoding="async" loading="eager" className="pointer-events-none sticker-cut h-full w-full object-contain" style={{ transform: artTurn(sticker.rotation, sticker.flip) }} /> : null}
                     </div>
                   </div>
                 </div>

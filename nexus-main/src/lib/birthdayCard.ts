@@ -65,6 +65,7 @@ export type BirthdayCardPayload = {
   texts: BirthdayText[];
   marks: BirthdayMark[];
   color: string;
+  year: number;
   viewer: { id: string; unlimited: boolean };
   mine: { id: string; personId: string } | null;
 };
@@ -79,6 +80,13 @@ function headers(): Record<string, string> {
 
 function rememberCard(personId: string, payload: BirthdayCardPayload) {
   cardCache.set(personId, payload);
+  for (const sticker of payload.stickers) {
+    const src = /^stk-[a-f0-9]{16}$/.test(sticker.stickerId) ? `/api/stickers/${sticker.stickerId}` : '';
+    if (!src || typeof Image === 'undefined') continue;
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = src;
+  }
   return payload;
 }
 
@@ -89,8 +97,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export function peekBirthdayCard(personId: string) {
-  return cardCache.get(personId) ?? null;
+export function peekBirthdayCard(personId: string, year?: number) {
+  const cached = cardCache.get(personId) ?? null;
+  if (!cached) return null;
+  if (year && cached.year && cached.year !== year) return null;
+  return cached;
 }
 
 export function saveBirthdayColor(personId: string, color: string) {

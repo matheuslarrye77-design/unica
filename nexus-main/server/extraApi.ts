@@ -2060,7 +2060,36 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
       if (birthdayRoute) {
-        await handleBirthdayCard(req, res, url, user, dir);
+        const births = new Map<string, { month: number; day: number }>();
+        const rememberBirth = (id: string, value: string) => {
+          const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+          if (!id || !match || births.has(id)) return;
+          births.set(id, { month: Number(match[2]) - 1, day: Number(match[3]) });
+        };
+        const celebrationId = (name: string) => {
+          if (name === 'Matheus Larrie') return '1';
+          if (name === 'Helena Duarte') return 'helena';
+          return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        };
+        const events = (await loadEventsDurable()).events;
+        for (const event of events) {
+          if (event.type !== 'aniversario') continue;
+          if (event.personId) rememberBirth(event.personId, event.date);
+          if (event.personName) rememberBirth(celebrationId(event.personName), event.date);
+        }
+        try {
+          const institution = JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8')) as { people?: Record<string, { birthDate?: string }> };
+          const roster = liveRoster(loadAuth());
+          for (const [id, person] of Object.entries(institution.people ?? {})) {
+            const birthDate = String(person.birthDate ?? '');
+            rememberBirth(id, birthDate);
+            const name = roster.find((item) => item.id === id)?.name ?? '';
+            if (name) rememberBirth(celebrationId(name), birthDate);
+          }
+        } catch {
+          /* a instituição ainda não tem aniversários */
+        }
+        await handleBirthdayCard(req, res, url, user, dir, (personId) => births.get(personId) ?? null);
         return;
       }
 

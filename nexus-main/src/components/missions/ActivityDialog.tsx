@@ -146,9 +146,9 @@ export const ActivityDialog: FC<{
             </div>
 
             <span className={legend}>Prazo</span>
-            <label className="activity-field relative flex h-11 cursor-pointer items-center">
-              <input id="atividade-prazo" type="date" value={dueDate} aria-label="Prazo" onChange={(event) => setDueDate(event.target.value)} onClick={(event) => { try { event.currentTarget.showPicker(); } catch { /* o navegador abre o calendário nativo */ } }} className="absolute inset-0 h-full w-full cursor-pointer border-0 bg-transparent pr-11 pl-3.5 text-sm outline-none [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0" />
-              <Calendar className="pointer-events-none absolute right-3.5 h-[18px] w-[18px] text-[#6644e0]" />
+            <label className="relative flex h-11 cursor-pointer items-center rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 focus-within:border-[#9b82ff] focus-within:bg-white">
+              <input id="atividade-prazo" type="date" value={dueDate} aria-label="Prazo" onChange={(event) => setDueDate(event.target.value)} onClick={(event) => { try { event.currentTarget.showPicker(); } catch { /* o navegador abre o calendário nativo */ } }} className="h-full w-full cursor-pointer border-0 bg-transparent pr-8 text-sm text-[#1f1b2e] outline-none [&::-webkit-calendar-picker-indicator]:pointer-events-none [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:h-0 [&::-webkit-calendar-picker-indicator]:w-0 [&::-webkit-calendar-picker-indicator]:opacity-0" />
+              <Calendar className="pointer-events-none absolute top-1/2 right-3.5 h-[18px] w-[18px] -translate-y-1/2 text-[#6644e0]" />
             </label>
 
             <div className={cn('activity-mission', missionMode && 'open')} aria-hidden={!missionMode}>

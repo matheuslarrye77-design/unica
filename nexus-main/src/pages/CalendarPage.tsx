@@ -1,10 +1,9 @@
-import { Button } from '@/components/ui/button';
 import { Header } from '@/components/Header';
 import { calendarEvents, type CalendarEvent } from '@/data/mockData';
 import { teamRoster } from '@/data/team';
 import { cn } from '@/lib/utils';
 import { directoryPeople, isLeader, useInstitution, wallpaperUrl, type CalendarTheme } from '@/lib/institution';
-import { Calendar, Cake, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { Calendar, Cake, ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { PageHero } from '@/components/social/LilacWash';
 import { BirthdayTicket } from '@/components/celebrations/BirthdayTicket';
 import { EventDialog } from '@/components/calendar/EventDialog';
@@ -91,8 +90,27 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
   const leader = isLeader(me);
   function canEditSaved(id: string) {
     const item = savedEvents.find((event) => event.id === id);
-    if (!item) return leader;
+    if (!item || item.type === 'aniversario') return false;
     return leader || item.ownerId === me.id;
+  }
+  function openEditorFor(id: string) {
+    const item = savedEvents.find((event) => event.id === id) ?? null;
+    if (!item || item.type === 'aniversario') return;
+    setEditingEvent(item);
+    setPinnedDay(null);
+    setHoverDay(null);
+    setActive(null);
+    setEditorOpen(true);
+  }
+  function removeSaved(id: string) {
+    if (!canEditSaved(id) || !window.confirm('Excluir este evento?')) return;
+    void deleteEvent(id).then(() => {
+      localStorage.setItem('unica-events-deleted', JSON.stringify([...new Set([...readDeletedEvents(), id])]));
+      notifyEvents();
+      setPinnedDay(null);
+      setHoverDay(null);
+      setActive(null);
+    }).catch(() => toast.error('Não foi possível excluir.'));
   }
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<AgendaEvent | null>(null);
@@ -424,7 +442,7 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
         setHoverDay(null);
         return;
       }
-      const width = 272;
+      const width = 300;
       let left = box.right + 10;
       if (left + width > window.innerWidth - 12) left = box.left - width - 10;
       setPinnedDay(day);
@@ -475,9 +493,9 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
                   onMouseEnter={(event) => {
                     if (pinnedDay != null || cell.outside || dayEvents.length === 0) { if (pinnedDay == null) setHoverDay(null); return; }
                     const rect = event.currentTarget.getBoundingClientRect();
-                    const width = 272;
-                    let left = rect.right + 10;
-                    if (left + width > window.innerWidth - 12) left = rect.left - width - 10;
+      const width = 300;
+      let left = rect.right + 10;
+      if (left + width > window.innerWidth - 12) left = rect.left - width - 10;
                     setHoverDay({ day: cell.day, top: Math.min(Math.max(12, rect.top), window.innerHeight - 220), left });
                   }}
                   onClick={(click) => { if (!cell.outside) pinDay(cell.day, click.currentTarget.getBoundingClientRect()); }}
@@ -518,40 +536,48 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
                   <span className="block text-[12.5px] text-[#8a97ad]">{event.type === 'birthday' ? 'Aniversário' : event.place}</span>
                 </span>
                 {event.time ? <time className="text-[13px] font-bold">{event.time}</time> : null}
+                {event.type !== 'birthday' && canEditSaved(event.id) ? (
+                  <span className="flex shrink-0 gap-1.5">
+                    <button type="button" aria-label="Editar evento" onClick={() => openEditorFor(event.id)} className="grid h-8 w-8 place-items-center rounded-[11px] bg-white text-[#4a4560] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]"><Pencil className="h-3.5 w-3.5" /></button>
+                    <button type="button" aria-label="Excluir evento" onClick={() => removeSaved(event.id)} className="grid h-8 w-8 place-items-center rounded-[11px] bg-white text-[#4a4560] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#fff5f6] hover:text-[#D6334B]"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </span>
+                ) : null}
               </div>
             ))}
           </div>
         ) : null}
         {hoverDay && pinnedDay === hoverDay.day && eventsOn(hoverDay.day).length > 0 ? (
-          <div className="cal-pop fixed z-20 max-h-[70vh] w-[272px] overflow-y-auto rounded-[26px] bg-white p-[18px] shadow-[14px_14px_30px_#d6deeb,-8px_-8px_22px_#fff]" style={{ top: hoverDay.top, left: hoverDay.left }} onMouseDown={(event) => event.stopPropagation()}>
+          <div className="cal-pop fixed z-40 max-h-[70vh] w-[300px] overflow-y-auto rounded-[26px] bg-white p-[18px] shadow-[14px_14px_30px_#d6deeb,-8px_-8px_22px_#fff]" style={{ top: hoverDay.top, left: hoverDay.left }} onMouseDown={(event) => event.stopPropagation()}>
             <p className="font-[family-name:var(--ds-font)] text-[19px] font-bold tracking-tight text-gray-800">{hoverDay.day} de {currentDate.toLocaleDateString('pt-BR', { month: 'long' })}</p>
             <p className="mb-3 text-xs text-[#8a97ad]">{weekNames[new Date(year, month, hoverDay.day).getDay()]} · {eventsOn(hoverDay.day).length} {eventsOn(hoverDay.day).length > 1 ? 'eventos' : 'evento'}</p>
             {eventsOn(hoverDay.day).map((event) => {
               const open = openDetail === event.id;
               return (
                 <div key={event.id} className="mb-2 rounded-[20px] px-3 py-2.5 shadow-[inset_3px_3px_8px_#d6deeb,inset_-3px_-3px_8px_#fff] last:mb-0">
-                  <button type="button" aria-expanded={open} className="flex w-full items-start gap-3 text-left" onClick={() => setOpenDetail((current) => current === event.id ? null : event.id)}>
-                    <span className={cn('mt-1 w-1 self-stretch rounded', event.type === 'birthday' ? 'bg-[#f59aa8]' : 'bg-[#4cd1d4]')} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-gray-800">{event.type === 'birthday' ? `Aniversário de ${event.personName}` : event.title}</span>
-                      {open ? (
-                        <span className="mt-1 block space-y-0.5 text-xs leading-5 text-[#8a97ad]">
-                          {event.category ? <span className="block">{event.category}</span> : null}
-                          {event.time ? <span className="block">{event.time}</span> : null}
-                          {event.place ? <span className="block">{event.place}</span> : null}
-                          {event.owner ? <span className="block">Responsável: {event.owner}</span> : null}
-                          {event.participants?.length ? <span className="block">Participantes: {event.participants.join(', ')}</span> : null}
-                          {event.description ? <span className="block">{event.description}</span> : null}
-                        </span>
-                      ) : <span className="block truncate text-xs text-[#8a97ad]">{event.type === 'birthday' ? 'Aniversário' : [event.time, event.place].filter(Boolean).join(' · ')}</span>}
-                    </span>
-                  </button>
-                  {open && canEditSaved(event.id) ? (
-                    <span className="mt-2 flex gap-2 pl-4">
-                      <button type="button" className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#4f33b8] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff]" onClick={() => { setEditingEvent(savedEvents.find((item) => item.id === event.id) ?? null); setPinnedDay(null); setHoverDay(null); setEditorOpen(true); }}>Editar</button>
-                      <button type="button" className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#e5484d] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff]" onClick={() => { if (!window.confirm('Excluir este evento?')) return; void deleteEvent(event.id).then(() => { localStorage.setItem('unica-events-deleted', JSON.stringify([...new Set([...readDeletedEvents(), event.id])])); notifyEvents(); setPinnedDay(null); setHoverDay(null); }).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button>
-                    </span>
-                  ) : null}
+                  <div className="flex items-start gap-2">
+                    <button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-start gap-3 text-left" onClick={() => setOpenDetail((current) => current === event.id ? null : event.id)}>
+                      <span className={cn('mt-1 w-1 self-stretch rounded', event.type === 'birthday' ? 'bg-[#f59aa8]' : 'bg-[#4cd1d4]')} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-gray-800">{event.type === 'birthday' ? `Aniversário de ${event.personName}` : event.title}</span>
+                        {open ? (
+                          <span className="mt-1 block space-y-0.5 text-xs leading-5 text-[#8a97ad]">
+                            {event.category ? <span className="block">{event.category}</span> : null}
+                            {event.time ? <span className="block">{event.time}</span> : null}
+                            {event.place ? <span className="block">{event.place}</span> : null}
+                            {event.owner ? <span className="block">Responsável: {event.owner}</span> : null}
+                            {event.participants?.length ? <span className="block">Participantes: {event.participants.join(', ')}</span> : null}
+                            {event.description ? <span className="block">{event.description}</span> : null}
+                          </span>
+                        ) : <span className="block truncate text-xs text-[#8a97ad]">{event.type === 'birthday' ? 'Aniversário' : [event.time, event.place].filter(Boolean).join(' · ')}</span>}
+                      </span>
+                    </button>
+                    {event.type !== 'birthday' && canEditSaved(event.id) ? (
+                      <span className="flex shrink-0 gap-1.5 pt-0.5">
+                        <button type="button" aria-label="Editar evento" onClick={() => openEditorFor(event.id)} className="grid h-8 w-8 place-items-center rounded-[11px] bg-white text-[#4a4560] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]"><Pencil className="h-3.5 w-3.5" /></button>
+                        <button type="button" aria-label="Excluir evento" onClick={() => removeSaved(event.id)} className="grid h-8 w-8 place-items-center rounded-[11px] bg-white text-[#4a4560] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#fff5f6] hover:text-[#D6334B]"><Trash2 className="h-3.5 w-3.5" /></button>
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
               );
             })}
@@ -765,10 +791,10 @@ export const CalendarPage: FC<{ embedded?: boolean; compact?: boolean; page?: bo
             {active.event.participants?.length ? <div><dt className="inline">Participantes: </dt><dd className="inline text-foreground">{active.event.participants.join(', ')}</dd></div> : null}
           </dl>
           {active.event.description ? <p className="mt-3 leading-5">{active.event.description}</p> : null}
-          {canEditSaved(active.event.id) ? (
+          {active.event.type !== 'birthday' && canEditSaved(active.event.id) ? (
             <div className="mt-3 flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => { setEditingEvent(savedEvents.find((event) => event.id === active.event.id) ?? null); setActive(null); setEditorOpen(true); }}>Editar</Button>
-              <Button size="sm" variant="outline" onClick={() => { if (!window.confirm('Excluir este evento?')) return; void deleteEvent(active.event.id).then(() => { localStorage.setItem('unica-events-deleted', JSON.stringify([...new Set([...readDeletedEvents(), active.event.id])])); notifyEvents(); setActive(null); }); }}>Excluir</Button>
+              <button type="button" aria-label="Editar evento" onClick={() => openEditorFor(active.event.id)} className="grid h-9 w-9 place-items-center rounded-[11px] bg-white text-[#4a4560] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]"><Pencil className="h-4 w-4" /></button>
+              <button type="button" aria-label="Excluir evento" onClick={() => removeSaved(active.event.id)} className="grid h-9 w-9 place-items-center rounded-[11px] bg-white text-[#4a4560] shadow-[3px_3px_7px_#d6deeb,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#fff5f6] hover:text-[#D6334B]"><Trash2 className="h-4 w-4" /></button>
             </div>
           ) : null}
         </div>
