@@ -192,12 +192,23 @@ function numberFrom(raw) {
   return Number.isFinite(value) ? value : null;
 }
 
+function durationMinutes(text) {
+  const source = String(text ?? '');
+  const combo = source.match(/(\d+)\s*min(?:utos?)?\s*(\d+)\s*s(?:eg(?:undos?)?)?/i);
+  if (combo) return Math.round((Number(combo[1]) + Number(combo[2]) / 60) * 100) / 100;
+  const minutes = source.match(/([\d.,]+)\s*min/i);
+  if (minutes) return numberFrom(minutes[1]);
+  const seconds = source.match(/([\d.,]+)\s*(?:s|seg(?:undos?)?)\b/i);
+  if (!seconds) return null;
+  const value = numberFrom(seconds[1]);
+  return value == null ? null : Math.round((value / 60) * 100) / 100;
+}
+
 function readToken(part) {
   const text = String(part ?? '').trim();
   if (!text) return null;
   const percent = text.match(/([\d.,]+)\s*%/);
-  const minutes = text.match(/([\d.,]+)\s*min/i);
-  const seconds = text.match(/([\d.,]+)\s*seg/i);
+  const minutes = durationMinutes(text);
   const tickets = text.match(/(\d[\d.]*)\s+tickets?/i);
   const leading = text.match(/^([\d.,]+)/);
   if (tickets) {
@@ -209,11 +220,7 @@ function readToken(part) {
     return count === percentValue ? { percent: percentValue } : { count, percent: percentValue };
   }
   if (percent) return { percent: numberFrom(percent[1]) };
-  if (seconds) {
-    const value = numberFrom(seconds[1]);
-    return { minutes: value == null ? null : Math.round((value / 60) * 100) / 100 };
-  }
-  if (minutes) return { minutes: numberFrom(minutes[1]), ...(leading ? { count: numberFrom(leading[1]) } : {}) };
+  if (minutes != null) return { minutes, ...(leading ? { count: numberFrom(leading[1]) } : {}) };
   if (leading) {
     const count = numberFrom(leading[1]);
     if (count >= 1900 && count <= 2100) return null;
@@ -240,11 +247,21 @@ export function metricOf(line) {
 
 function channelOf(line) {
   const text = fold(line).replace(/:$/, '');
-  if (text === 'chat') return 'Chat';
-  if (text === 'e mail' || text === 'email') return 'E-mail';
-  if (text === 'ligacao') return 'Ligação';
+  if (text === 'chat' || text === 'equipe de chat') return 'Chat';
+  if (text === 'e mail' || text === 'email' || text === 'equipe de e mail') return 'E-mail';
+  if (text === 'ligacao' || text === 'equipe de ligacao') return 'Ligação';
   if (text === 'atendimento') return 'Atendimento';
   return '';
+}
+
+function sectionHeading(label) {
+  const text = fold(numberedLabel(label));
+  return Boolean(channelOf(numberedLabel(label)))
+    || /^(chat e e mail|dados dos colaboradores|metas do mes|metas de |podio de desempenho|como ler)/.test(text);
+}
+
+function numberedLabel(value) {
+  return String(value ?? '').replace(/^\d+[.)]\s*/, '').trim();
 }
 
 function blankGoal() {
@@ -569,7 +586,7 @@ function personValues(line) {
   const cleaned = cleanLine(line);
   const named = cleaned.match(/^([^:]{2,80}):\s*(.+)$/);
   const dashed = named ? null : cleaned.match(/^(.{2,60}?)\s+[—–-]\s+(\d[\d.,]*.+)$/);
-  const label = cleanName(named?.[1] ?? dashed?.[1] ?? '');
+  const label = cleanName(numberedLabel(named?.[1] ?? dashed?.[1] ?? ''));
   const phrase = named?.[2] ?? dashed?.[2] ?? '';
   if (!label || !phrase || metricOf(label) || /metas?\b|resultados?\b|indicador|validade|nov\/|ficam assim/i.test(label)) return null;
   if (fold(label).length < 2 || fold(label).split(' ').filter(Boolean).length > 6) return null;
@@ -802,11 +819,11 @@ function uniqueFirstName(label, people) {
 }
 
 function personHeading(line, people = []) {
-  const cleaned = cleanLine(line);
+  const cleaned = numberedLabel(cleanLine(line));
   if (!cleaned) return '';
   const named = cleaned.match(/^([^:]{2,80}):\s*(.*)$/);
   const label = cleanName(named ? named[1] : cleaned);
-  if (!label || metricOf(label) || /metas?\b|resultados?\b|indicador|validade|nov\//i.test(label)) return '';
+  if (!label || metricOf(label) || sectionHeading(label) || /metas?\b|resultados?\b|indicador|validade|nov\//i.test(label)) return '';
   if (named && String(named[2] ?? '').trim()) return '';
   if (/\d/.test(label)) return '';
   const words = fold(label).split(' ').filter(Boolean);
@@ -833,11 +850,12 @@ export function parseReport(text, people) {
 
   for (const line of lines) {
     const header = channelOf(line.replace(/^[#*\-•]\s*/, ''));
-    if (header && line.length < 24) {
+    if (header && fold(line).length < 32) {
       channel = header;
       goals[channel] = goals[channel] ?? blankGoal();
       continue;
     }
+    if (/quanto\s+(maior|menor)/.test(fold(line)) || sectionHeading(numberedLabel(cleanLine(line)))) continue;
     const greeting = personFromGreeting(line);
     if (greeting) {
       currentName = cleanName(greeting);
@@ -1100,8 +1118,8 @@ function clauseValue(indicator, raw) {
   const tickets = source.match(/(\d[\d.]*)\s+tickets?/i);
   if (indicator === 'resolvidosCount' && tickets) return countFrom(tickets[1]);
   const percent = source.match(/([\d.,]+)\s*%/);
-  const minutes = source.match(/([\d.,]+)\s*(?:min|minuto)/i);
-  const seconds = source.match(/([\d.,]+)\s*(?:seg|segundo)/i);
+  const minutes = durationMinutes(source);
+  const seconds = source.match(/([\d.,]+)\s*(?:s|seg(?:undos?)?)\b/i);
   const afterOp = source.match(/(?:>=|<=|≥|≤|pelo menos|no m[ií]nimo|no m[aá]ximo|at[eé]|maior ou igual(?: a)?|menor ou igual(?: a)?|acima de|abaixo de|m[ií]nim[oa](?:\s+de)?|m[aá]xim[oa](?:\s+de)?)\s*([.,]*\d[\d.,]*)/i);
   const count = afterOp?.[1] ?? (source.match(/(\d[\d.]*)/) ?? [])[1];
   if (indicator === 'satisfacao' || indicator === 'resolvidos') return percent ? numberFrom(percent[1]) : (afterOp ? numberFrom(afterOp[1]) : null);
@@ -1110,18 +1128,14 @@ function clauseValue(indicator, raw) {
     const tail = pivot >= 0 ? source.slice(pivot) : source;
     const afterLimit = tail.match(/(?:at[eé]|no m[aá]ximo|no maximo|m[aá]xim[oa](?:\s+de)?)\s*([\d.,]+)/i);
     if (afterLimit) return numberFrom(afterLimit[1]);
-    const tailMinutes = tail.match(/([\d.,]+)\s*(?:min|minuto)/i);
-    if (tailMinutes) return numberFrom(tailMinutes[1]);
-    const tailSeconds = tail.match(/([\d.,]+)\s*(?:seg|segundo)/i);
-    if (tailSeconds) {
-      const value = numberFrom(tailSeconds[1]);
-      return value == null ? null : Math.round((value / 60) * 100) / 100;
-    }
+    const tailMinutes = durationMinutes(tail);
+    if (tailMinutes != null) return tailMinutes;
+    if (minutes != null) return minutes;
     if (seconds) {
       const value = numberFrom(seconds[1]);
       return value == null ? null : Math.round((value / 60) * 100) / 100;
     }
-    return minutes ? numberFrom(minutes[1]) : (count ? numberFrom(count) : null);
+    return count ? numberFrom(count) : null;
   }
   return count ? countFrom(count) : null;
 }

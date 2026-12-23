@@ -115,6 +115,7 @@ export function goalsTurnPrompt(text, history = []) {
   return [
     'Interprete um recado de gestão de atendimento, em português, sobre metas e resultados.',
     'Não invente número, indicador, comparador, período ou pessoa.',
+    'O texto pode vir em seções, com colaboradores numerados e um indicador por linha. "quanto MAIOR" e "quanto MENOR" só explicam o sentido. Tempos como 2min30s, 18min ou 25s devem ser lidos. Segundos viram minutos.',
     'Metas da gestão são parâmetros gerais. Números ligados a um colaborador são resultados individuais, nunca meta da gestão.',
     'Satisfação é indicador próprio. Não use percentual de tickets resolvidos no lugar de satisfação.',
     'Indicadores: resolvidosCount (quantidade de tickets), resolvidos (percentual de tickets), transferidos, primeira (minutos), resolucao (TMA em minutos), satisfacao (percentual).',

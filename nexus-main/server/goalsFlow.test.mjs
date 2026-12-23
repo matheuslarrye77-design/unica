@@ -6,7 +6,7 @@ import { emptyStore, monthBucketOf, parseReport, publicStore, reportBankSnapshot
 import { handleGoals } from './goalsApi.mjs';
 import { createGoalsStore } from './goalsStore.mjs';
 import { applyGoalsReview, ingestReport } from './ledger.mjs';
-import { GOALS_ASSISTANT_TEMPLATE } from '../src/data/goalsAssistantTemplate.ts';
+import { GOALS_ASSISTANT_TEMPLATE, buildGoalsAssistantTemplate } from '../src/data/goalsAssistantTemplate.ts';
 import { teamRoster } from '../src/data/team.ts';
 
 const now = new Date(2026, 10, 2, 12, 0, 0);
@@ -138,7 +138,7 @@ test('a interface do banco mostra mês/ano, gestão e resultados separados', () 
   assert.match(ui, /pendingRules\.comparisons/);
   assert.match(ui, /\/api\/goals\/center/);
   assert.match(ui, /aria-label="Copiar modelo do assistente de metas"/);
-  assert.match(ui, /GOALS_ASSISTANT_TEMPLATE/);
+  assert.match(ui, /buildGoalsAssistantTemplate/);
   assert.match(ui, /<Copy className="h-4 w-4" \/>/);
   assert.match(ui, /data\.conference/);
   assert.match(ui, /conference\.people/);
@@ -1320,25 +1320,30 @@ test('observação no chat vira regra, pede esclarecimento se for ambígua e zer
 });
 
 test('modelo copiável do assistente é aceito depois de trocar mês, números e nomes', async () => {
-  assert.match(GOALS_ASSISTANT_TEMPLATE, /\[mês\] de \[ano\]/);
-  assert.match(GOALS_ASSISTANT_TEMPLATE, /primeira resposta no máximo \[número\] minutos/);
-  assert.match(GOALS_ASSISTANT_TEMPLATE, /TMA no máximo \[número\] minutos/);
-  assert.match(GOALS_ASSISTANT_TEMPLATE, /tempo de espera no máximo \[número\] minutos/);
-  assert.match(GOALS_ASSISTANT_TEMPLATE, /\[número\] segundos de espera/);
-  assert.match(GOALS_ASSISTANT_TEMPLATE, /\[número\] minutos de duração/);
-  assert.equal(GOALS_ASSISTANT_TEMPLATE.includes(' s '), false);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /\[MÊS\] DE \[ANO\]/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /Primeira resposta: no máximo \[número\] minutos/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /Tempo médio de resolução: no máximo \[número\] minutos/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /Tempo de espera: no máximo \[número\] minutos/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /Tempo de espera: \[número\] segundos/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /Duração da ligação: \[número\] minutos/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /EQUIPE DE CHAT/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /EQUIPE DE LIGAÇÃO/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /EQUIPE DE E-MAIL/);
+  assert.match(GOALS_ASSISTANT_TEMPLATE, /Não alterar o pódio/);
+  assert.equal(GOALS_ASSISTANT_TEMPLATE.includes('Alexandra Mitchell'), false);
+  assert.equal(GOALS_ASSISTANT_TEMPLATE.includes('Bruno Almeida'), false);
   assert.equal(/\bno máximo \[número\] segundos\b/.test(GOALS_ASSISTANT_TEMPLATE), false);
   const filled = GOALS_ASSISTANT_TEMPLATE
-    .replace('[mês]', 'outubro')
-    .replace('[ano]', '2027')
+    .replace('[MÊS]', 'OUTUBRO')
+    .replace('[ANO]', '2027')
     .replaceAll('[número]', '8')
-    .replace('primeira resposta no máximo 8 minutos', 'primeira resposta no máximo 5 minutos')
-    .replace('TMA no máximo 8 minutos', 'TMA no máximo 9 minutos')
-    .replace('tempo de espera no máximo 8 minutos', 'tempo de espera no máximo 1 minuto')
-    .replaceAll('8 segundos de espera', '30 segundos de espera')
-    .replaceAll('8 minutos de duração', '6 minutos de duração')
-    .replaceAll('8 faltas sem atestado', '0 faltas sem atestado')
-    .replace('faltas sem atestado no máximo 8', 'faltas sem atestado no máximo 1');
+    .replaceAll('Primeira resposta: no máximo 8 minutos', 'Primeira resposta: no máximo 5 minutos')
+    .replaceAll('Tempo médio de resolução: no máximo 8 minutos', 'Tempo médio de resolução: no máximo 9 minutos')
+    .replace('Tempo de espera: no máximo 8 minutos', 'Tempo de espera: no máximo 1 minuto')
+    .replaceAll('Tempo de espera: 8 segundos', 'Tempo de espera: 30 segundos')
+    .replaceAll('Duração da ligação: 8 minutos', 'Duração da ligação: 6 minutos')
+    .replaceAll('Faltas sem atestado: 8', 'Faltas sem atestado: 0')
+    .replaceAll('Faltas sem atestado: no máximo 8', 'Faltas sem atestado: no máximo 1');
   const result = await postCenter({ text: filled, mode: 'overall' });
   assert.equal(result.body.kind, 'conference', result.body.reply);
   assert.equal(result.body.conference.period.label, 'Outubro/2027');
@@ -1350,6 +1355,70 @@ test('modelo copiável do assistente é aceito depois de trocar mês, números e
   assert.equal(rafa.results.find((item) => item.indicator === 'primeira').value, 8);
   assert.equal(fernanda.results.find((item) => item.indicator === 'espera').value, 0.5);
   assert.equal(fernanda.results.find((item) => item.indicator === 'duracao').value, 6);
+});
+
+test('modelo do assistente acompanha a equipe ativa e o formato organizado', async () => {
+  const live = buildGoalsAssistantTemplate([
+    { name: 'Nova Pessoa', funcao: 'Chat' },
+    { name: 'Outra Ligação', funcao: 'Ligação' },
+    { name: 'Líder Fora', funcao: 'Líder' },
+  ]);
+  assert.match(live, /1\. Nova Pessoa/);
+  assert.match(live, /2\. Outra Ligação/);
+  assert.equal(live.includes('Líder Fora'), false);
+  assert.equal(live.includes('Camila Souza'), false);
+  const filled = `PÓDIO DE DESEMPENHO – OUTUBRO DE 2027
+
+1. METAS DO MÊS
+
+CHAT E E-MAIL
+* Tickets resolvidos: pelo menos 10
+* Tickets transferidos: no máximo 40
+* Primeira resposta: no máximo 5 minutos
+* Tempo médio de resolução: no máximo 9 minutos
+* Faltas sem atestado: no máximo 1
+
+LIGAÇÃO
+* Ligações atendidas: pelo menos 50
+* Ligações perdidas sem resgate: no máximo 20
+* Tempo de espera: no máximo 1 minuto
+* Duração da ligação: no máximo 10 minutos
+* Faltas sem atestado: no máximo 1
+
+2. DADOS DOS COLABORADORES
+
+EQUIPE DE CHAT
+
+1. Camila Souza
+
+* Tickets resolvidos: 185
+* Tickets transferidos: 12
+* Primeira resposta: 2min30s
+* Tempo médio de resolução: 18min
+* Faltas sem atestado: 0
+
+EQUIPE DE LIGAÇÃO
+
+2. Fernanda Dias
+
+* Ligações atendidas: 80
+* Ligações perdidas sem resgate: 2
+* Tempo de espera: 25s
+* Duração da ligação: 5min20s
+* Faltas sem atestado: 0
+
+Não alterar o pódio.`;
+  const result = await postCenter({ text: filled, mode: 'overall' });
+  assert.equal(result.body.kind, 'conference', result.body.reply);
+  assert.equal(result.body.conference.period.label, 'Outubro/2027');
+  const camila = result.body.conference.people.find((row) => row.userId === 'tm-3');
+  const fernanda = result.body.conference.people.find((row) => row.userId === 'tm-17');
+  assert.equal(camila.results.find((item) => item.indicator === 'resolvidosCount').value, 185);
+  assert.equal(camila.results.find((item) => item.indicator === 'primeira').value, 2.5);
+  assert.equal(camila.results.find((item) => item.indicator === 'resolucao').value, 18);
+  assert.equal(fernanda.results.find((item) => item.indicator === 'espera').value, 0.42);
+  assert.equal(fernanda.results.find((item) => item.indicator === 'duracao').value, 5.33);
+  assert.equal(result.body.conference.people.some((row) => row.userId === 'tm-1'), false);
 });
 
 test('podio manual grava o top 3 e acompanha o nome atual da equipe', async () => {

@@ -1,7 +1,8 @@
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { authHeaders, getDemoId } from '@/lib/session';
 import { cn } from '@/lib/utils';
-import { GOALS_ASSISTANT_TEMPLATE } from '@/data/goalsAssistantTemplate';
+import { buildGoalsAssistantTemplate } from '@/data/goalsAssistantTemplate';
+import { currentTeam, refreshTeam } from '@/lib/useTeamDirectory';
 import { ManualPodiumDialog } from '@/components/recognition/ManualPodiumDialog';
 import { ArrowLeftRight, BarChart3, Bot, Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, FileText, MessageCircle, Pencil, Phone, Plus, Send, Settings2, Smile, Sparkles, Star, Ticket, Timer, Trash2, Trophy, User, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
@@ -1243,14 +1244,16 @@ export const GoalsAssistant: FC<{ startWide?: boolean; onClose?: () => void }> =
   }
 
   async function copyTemplate() {
-    setDraft(GOALS_ASSISTANT_TEMPLATE);
+    await refreshTeam();
+    const template = buildGoalsAssistantTemplate(currentTeam());
+    setDraft(template);
     let copied = false;
     try {
-      await navigator.clipboard.writeText(GOALS_ASSISTANT_TEMPLATE);
+      await navigator.clipboard.writeText(template);
       copied = true;
     } catch {
       const field = document.createElement('textarea');
-      field.value = GOALS_ASSISTANT_TEMPLATE;
+      field.value = template;
       field.setAttribute('readonly', '');
       field.style.position = 'fixed';
       field.style.left = '-9999px';
@@ -1264,8 +1267,8 @@ export const GoalsAssistant: FC<{ startWide?: boolean; onClose?: () => void }> =
       field.remove();
     }
     toast.success(copied
-      ? 'Modelo copiado. Substitua o mês, o ano, os números e os nomes dos colaboradores.'
-      : 'Modelo colocado no chat. Substitua o mês, o ano, os números e os nomes dos colaboradores.');
+      ? 'Modelo copiado. Substitua o mês, o ano e os números. Os nomes já vêm da equipe ativa.'
+      : 'Modelo colocado no chat. Substitua o mês, o ano e os números. Os nomes já vêm da equipe ativa.');
   }
 
   return (
