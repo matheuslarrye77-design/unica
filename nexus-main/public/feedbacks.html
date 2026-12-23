@@ -27,15 +27,12 @@ button{-webkit-tap-highlight-color:transparent}
 .empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
 .msg{align-self:flex-start;box-sizing:border-box;width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%);margin-right:auto;background:#fff;border-radius:22px 22px 22px 6px;padding:16px 20px 2px;box-shadow:var(--sh),0 0 0 1px rgba(31,27,46,.03)}
 .msg:has(.srow),.msg.me:has(.srow),.rbub:has(.srow){width:100%;min-width:0;max-width:100%}
-.msg.me{align-self:flex-end;box-sizing:border-box;flex-shrink:0;width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%);min-height:217px;margin-left:auto;margin-right:0;background:linear-gradient(180deg,#faf8ff,#f4f0ff);border-radius:22px 22px 6px 22px;box-shadow:var(--sh),0 0 0 1px rgba(124,92,245,.14)}
+.msg.me{align-self:flex-end;box-sizing:border-box;flex-shrink:0;width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%);min-height:217px;margin-left:auto;margin-right:0;background:#f3f4f6;border-radius:22px 22px 6px 22px;box-shadow:var(--sh),0 0 0 1px rgba(31,27,46,.06)}
 .msg.me:has(.srow){width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%)}
 .msg.me .av.ghost{visibility:hidden;background:transparent;box-shadow:none}
 .msg.me .mc{flex:1;min-width:0;max-width:429px}
 .msg.me .flow,.msg.me .media{max-width:100%}
-.msg.me .flow .photo{display:flex;align-items:center;justify-content:center;width:100%;max-width:100%;height:267px;max-height:267px;overflow:hidden;border-radius:12px;background:rgba(255,255,255,.55)}
-.msg.me .flow .photo img{width:100%;height:100%;max-height:267px;object-fit:contain}
-.msg.me .flow:has(.photo ~ .photo) .photo,.msg.me .flow:has(.photo ~ .vid) .photo,.msg.me .flow:has(.vid ~ .photo) .photo,.msg.me .flow:has(.vid ~ .vid) .photo{height:140px;max-height:140px}
-.msg.me .flow:has(.photo ~ .photo) .photo img,.msg.me .flow:has(.photo ~ .vid) .photo img,.msg.me .flow:has(.vid ~ .photo) .photo img{max-height:140px}
+.msg.me .flow .photo,.rbub .flow .photo{display:block;width:100%;max-width:100%}
 .msg.me .vid,.msg.me .vid video{width:100%;max-width:100%;max-height:267px;object-fit:contain}
 .msg.me .flow:has(.photo ~ .vid) .vid,.msg.me .flow:has(.vid ~ .vid) .vid,.msg.me .flow:has(.photo ~ .vid) .vid video,.msg.me .flow:has(.vid ~ .vid) .vid video,.msg.me .flow:has(.vid ~ .photo) .vid,.msg.me .flow:has(.vid ~ .photo) .vid video{max-height:140px}
 .msg.me .gifimg{max-width:100%;max-height:180px;object-fit:contain}
@@ -56,9 +53,9 @@ button{-webkit-tap-highlight-color:transparent}
 .imgs{display:grid;gap:6px;grid-template-columns:1fr 1fr;border-radius:16px;overflow:hidden}
 .imgs.n1{grid-template-columns:1fr}
 .imgs button{border:0;padding:0;overflow:hidden;cursor:zoom-in;background:var(--field);position:relative;display:block}
-.imgs img{display:block;width:100%;height:100%;max-height:340px;object-fit:cover;transition:transform .4s}
+.imgs img{display:block;width:100%;height:100%;max-height:340px;object-fit:cover;transition:none;transform:none}
 .imgs.n1 img{max-height:420px}
-.imgs button:hover img{transform:scale(1.04)}
+.imgs button:hover img{transform:none}
 .vid{display:block;width:100%;max-width:100%;align-self:stretch;border-radius:16px;overflow:hidden;background:#000;box-shadow:var(--sh2)}
 .vid video{display:block;width:100%;max-width:100%;height:auto;max-height:420px;object-fit:contain}
 .ap{display:flex;align-items:center;gap:12px;background:var(--field);border-radius:999px;padding:7px 14px 7px 7px;width:100%}
@@ -137,8 +134,10 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .srow{display:flex;width:100%;flex-wrap:wrap;align-items:flex-end;gap:8px}
 .stile{display:grid;width:96px;height:96px;place-items:center;overflow:hidden;border-radius:12px;background:#f5f1ff}
 .stile img{width:96px;height:96px;object-fit:contain}
-.flow .photo{display:block;width:100%;max-width:100%;padding:0;border:0;background:transparent;cursor:zoom-in}
-.flow .photo img{display:block;width:100%;max-width:100%;height:auto;max-height:none;object-fit:contain;border-radius:12px}
+.flow .photo,.imgs .photo{position:relative;display:block;width:100%;max-width:100%;height:auto;max-height:280px;aspect-ratio:16/9;padding:0;border:0;overflow:hidden;background:#f3f0fa;cursor:zoom-in;border-radius:12px}
+.flow .photo img,.imgs .photo img{display:block;width:100%;height:100%;max-width:100%;max-height:280px;object-fit:cover;object-position:center;border-radius:12px;transition:none;transform:none}
+.feedshot-more{position:absolute;z-index:2;left:50%;bottom:12px;max-width:calc(100% - 20px);transform:translateX(-50%);overflow:hidden;border-radius:999px;background:rgba(20,16,32,.62);color:#fff;font-size:12px;font-weight:600;line-height:1;padding:7px 12px;pointer-events:none;white-space:nowrap;text-overflow:ellipsis}
+.feedshot-more.hide{display:none}
 .flow .doc{display:inline-flex;align-items:center;gap:8px;border-radius:12px;border:1px solid #e8e4f4;padding:8px 12px;color:#1f1b2e;font-size:14px;font-weight:600;text-decoration:none}
 .editnote{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px;color:#4f33b8;font-size:13px;font-weight:700}
 .editnote button{border:0;background:transparent;color:#6b6682;font-weight:700;cursor:pointer}
@@ -315,7 +314,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .vw{position:fixed;inset:0;background:rgba(20,16,36,.9);z-index:90;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:.2s}
 .vw.open{opacity:1;visibility:visible}
 #vb{display:flex;align-items:center;justify-content:center;max-width:min(92vw,1100px);max-height:86vh}
-.vw img{display:block;max-width:min(92vw,1100px);max-height:86vh;width:auto;height:auto;object-fit:contain;border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.vw img{display:block;width:min(92vw,1100px);height:86vh;max-width:min(92vw,1100px);max-height:86vh;object-fit:contain;border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.5);transition:none;animation:none;transform:none}
 .vx,.va{position:absolute;border:0;border-radius:50%;background:rgba(255,255,255,.95);color:#4a4560;cursor:pointer;display:grid;place-items:center;box-shadow:0 8px 20px rgba(0,0,0,.3);transition:.15s}
 .vx{top:18px;right:18px;width:44px;height:44px;font-size:24px;line-height:1}
 .vx:hover{color:var(--red);transform:scale(1.06)}
@@ -329,7 +328,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .rp{display:flex;gap:11px;padding:8px 0}
 .rp .av{width:34px;height:34px;font-size:11.5px}
 .rcol{min-width:0;max-width:100%}
-.rbub{display:inline-block;max-width:100%;background:#f4f2f9;border-radius:18px 18px 18px 6px;padding:9px 15px}
+.rbub{display:block;width:min(100%,420px);max-width:100%;background:#f4f2f9;border-radius:18px 18px 18px 6px;padding:9px 15px}
 .rbub.mine{background:var(--p100)}
 .me .rbub{background:#fff}.me .rbub.mine{background:var(--p100)}
 .rh{display:flex;align-items:baseline;gap:8px}
@@ -448,14 +447,14 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
 .toast button{background:none;border:0;color:var(--p200);font-weight:700;cursor:pointer;font-size:14px;margin-left:14px}
 @media(max-width:620px){.toprow{flex-wrap:wrap}.tools{margin-left:0;width:100%}}
 .fabs{position:fixed;right:20px;bottom:88px;display:flex;flex-direction:column;gap:12px;z-index:40}
-.fab{position:relative;width:56px;height:56px;border:0;border-radius:18px;background:#2563EB;color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 10px 15px -3px rgba(37,99,235,.25),0 4px 6px -4px rgba(37,99,235,.25);transition:transform .2s,background .2s,box-shadow .2s}
-.fab:hover{background:#3b82f6;transform:translateY(-2px)}
+.fab{position:relative;width:56px;height:56px;border:0;border-radius:18px;background:var(--unica-brand,#4a00f5);color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 10px 15px -3px rgba(74,0,245,.25),0 4px 6px -4px rgba(74,0,245,.25);transition:transform .2s,background .2s,box-shadow .2s}
+.fab:hover{background:color-mix(in srgb, var(--unica-brand,#4a00f5) 88%, white);transform:translateY(-2px)}
 .fab:active{transform:translateY(0) scale(.97)}
-.fab.on{background:#fff;color:#2563EB;box-shadow:0 0 0 2px #2563EB,0 10px 15px -3px rgba(37,99,235,.25)}
+.fab.on{background:#fff;color:var(--unica-brand,#4a00f5);box-shadow:0 0 0 2px var(--unica-brand,#4a00f5),0 10px 15px -3px rgba(74,0,245,.25)}
 .fab::before{content:attr(data-tip);position:absolute;right:calc(100% + 12px);top:50%;transform:translate(6px,-50%);background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;padding:7px 12px;border-radius:10px;white-space:nowrap;opacity:0;pointer-events:none;transition:.18s}
 .fab:hover::before,.fab:focus-visible::before{opacity:1;transform:translate(0,-50%)}
-.fab .cnt{position:absolute;top:-7px;right:-7px;min-width:22px;height:22px;border-radius:11px;background:#fff;color:#1d4ed8;font-size:11.5px;font-weight:800;display:grid;place-items:center;padding:0 6px;box-shadow:0 0 0 2px #2563EB,0 2px 6px rgba(31,27,46,.2)}
-.fab.on .cnt{background:#2563EB;color:#fff;box-shadow:0 0 0 2px #fff}
+.fab .cnt{position:absolute;top:-7px;right:-7px;min-width:22px;height:22px;border-radius:11px;background:#fff;color:var(--unica-brand,#4a00f5);font-size:11.5px;font-weight:800;display:grid;place-items:center;padding:0 6px;box-shadow:0 0 0 2px var(--unica-brand,#4a00f5),0 2px 6px rgba(31,27,46,.2)}
+.fab.on .cnt{background:var(--unica-brand,#4a00f5);color:#fff;box-shadow:0 0 0 2px #fff}
 .top.empty{display:none}
 .an{display:flex;align-items:center;gap:12px;background:#2563EB;color:#fff;border-radius:18px;padding:14px 12px 14px 22px;box-shadow:0 12px 24px -10px rgba(37,99,235,.35),0 2px 6px rgba(31,27,46,.1);transition:padding .25s ease,border-radius .25s ease}
 .stk{font-size:56px;line-height:1.15;margin-top:6px}
@@ -556,7 +555,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
 <input type="file" id="fDoc" hidden multiple accept=".pdf,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx,application/pdf,text/plain">
 <input type="file" id="fRep" hidden multiple accept="image/*,video/*,audio/*">
 <div class="fabs">
-  <button type="button" class="fab" id="btnBb" data-tip="Anúncio" aria-label="Configurar anúncio"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg></button>
+  <button type="button" class="fab" id="btnBb" data-tip="Anúncio" aria-label="Configurar anúncio"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></button>
   <button type="button" class="fab" id="btnSaved" data-tip="Salvos" aria-label="Ver mensagens salvas" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg><span class="cnt hide" id="cntSaved">0</span></button>
 </div>
 <div class="toast" id="toast"></div>
@@ -592,6 +591,6 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
   </div>
 </div>
 <script src="/emoji-library.js?v=35"></script>
-<script src="/feedbacks.js?v=48"></script>
+<script src="/feedbacks.js?v=49"></script>
 </body>
 </html>

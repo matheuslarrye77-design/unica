@@ -1042,7 +1042,7 @@ export function extraApi(): Connect.NextHandleFunction {
   function cleanRx(value: unknown) {
     const out: Record<string, string[]> = {};
     if (!value || typeof value !== 'object') return out;
-    for (const [emoji, names] of Object.entries(value as Record<string, unknown>).slice(0, 24)) {
+    for (const [emoji, names] of Object.entries(value as Record<string, unknown>).slice(0, 400)) {
       const mark = [...emoji].slice(0, 32).join('');
       if (!mark || !Array.isArray(names)) continue;
       const list = [...new Set(names.filter((name): name is string => typeof name === 'string' && name.trim().length > 0 && name.length <= 80))].slice(0, 80);
@@ -1282,7 +1282,14 @@ export function extraApi(): Connect.NextHandleFunction {
       const old = previous.get(item.id);
       const rx = mergeReactions(item.rx, old?.rx, user.name);
       if (!old) return { ...item, authorId: user.id, a: user.name, rx };
-      if (old.authorId !== user.id) return { ...old, rx, kids: mergeReplyList(item.kids, old.kids, user, removed, leader) };
+      if (old.authorId !== user.id) {
+        const closed = pollIsClosed(old.pollClosesAt);
+        const poll = closed ? old.poll : mergePoll(item.poll, old.poll, user.name, false);
+        return attachPoll(
+          { ...old, rx, kids: mergeReplyList(item.kids, old.kids, user, removed, leader) },
+          { poll, pollMultiple: old.pollMultiple, pollShowVoters: old.pollShowVoters, pollClosesAt: old.pollClosesAt },
+        );
+      }
       const poll = mergePoll(item.poll, old.poll, user.name, true);
       return attachPoll(
         { ...item, authorId: old.authorId, a: old.a, rx, kids: mergeReplyList(item.kids, old.kids, user, removed, leader) },

@@ -45,12 +45,12 @@ export const FeedbacksChatPage: FC = () => {
   return (
     <PageFrame bleed>
       {trimOpen ? <div className="fixed inset-0 z-[45] bg-slate-900/25 backdrop-blur-md" aria-hidden="true" /> : null}
-      <iframe ref={frame} title="Feedbacks" src="/feedbacks.html?v=48" className={`block h-full w-full border-0 bg-white ${trimOpen ? 'relative z-[60]' : ''}`} />
+      <iframe ref={frame} title="Feedbacks" src="/feedbacks.html?v=49" className={`block h-full w-full border-0 bg-white ${trimOpen ? 'relative z-[60]' : ''}`} />
       {view ? (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[rgba(20,16,36,0.9)]" onMouseDown={(event) => { if (event.target === event.currentTarget) nav('close'); }}>
           <button type="button" aria-label="Fechar" onClick={() => nav('close')} className="absolute top-[18px] right-[18px] grid h-11 w-11 place-items-center rounded-full bg-white/95 text-[24px] leading-none text-[#4a4560] shadow-[0_8px_20px_rgba(0,0,0,0.3)]">×</button>
           {view.total > 1 ? <button type="button" aria-label="Anterior" onClick={() => nav('prev')} className="absolute top-1/2 left-[18px] grid h-12 w-12 -translate-y-1/2 place-items-center rounded-full bg-white/95 text-[22px] text-[#6644e0] shadow-[0_8px_20px_rgba(0,0,0,0.3)]">‹</button> : null}
-          <img src={view.src} alt="" className="max-h-[86vh] max-w-[min(92vw,1100px)] rounded-[18px] object-contain shadow-[0_30px_80px_rgba(0,0,0,0.5)]" />
+          <img src={view.src} alt="" className="rounded-[18px] object-contain shadow-[0_30px_80px_rgba(0,0,0,0.5)]" style={{ width: 'min(92vw, 1100px)', height: '86vh', maxWidth: 'min(92vw, 1100px)', maxHeight: '86vh', transition: 'none', animation: 'none', transform: 'none' }} />
           {view.total > 1 ? <button type="button" aria-label="Próxima" onClick={() => nav('next')} className="absolute top-1/2 right-[18px] grid h-12 w-12 -translate-y-1/2 place-items-center rounded-full bg-white/95 text-[22px] text-[#6644e0] shadow-[0_8px_20px_rgba(0,0,0,0.3)]">›</button> : null}
           {view.total > 1 ? <div className="absolute bottom-[22px] left-1/2 -translate-x-1/2 rounded-full bg-white/95 px-4 py-1.5 text-[13px] font-bold">{view.index + 1} / {view.total}</div> : null}
         </div>
