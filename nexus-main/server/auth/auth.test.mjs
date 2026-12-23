@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { hashPassword } from './credentials.mjs';
+import { fallbackLogin } from './fallbackLogin.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './flow.mjs';
+import { signSession } from './signedSession.mjs';
 import { applyAuthResult } from './http.mjs';
 import { createLocalStore, localUserFromRequest } from './localStore.mjs';
 import { resolveRequestUser } from './requestUser.mjs';
@@ -235,6 +237,40 @@ test('mural usa a sessão local só quando o banco não está configurado', asyn
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  }
+});
+
+test('login de reserva entra com a conta da equipe quando o banco falha', async () => {
+  const previous = process.env.SUPABASE_SECRET_KEY;
+  process.env.SUPABASE_SECRET_KEY = 'sb_secret_example';
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unica-fallback-'));
+    const denied = fallbackLogin(dir, { email: 'alexandra.mitchell@company.com', password: 'errada' });
+    assert.equal(denied, null);
+    const login = fallbackLogin(dir, { email: 'alexandra.mitchell@company.com', password: 'Senha123@' });
+    assert.equal(login.status, 200);
+    assert.equal(login.body.user.email, 'alexandra.mitchell@company.com');
+    const store = {
+      async getSession() {
+        throw new Error('unavailable');
+      },
+      async deleteSession() {
+        throw new Error('unavailable');
+      },
+    };
+    const current = await performSession(store, login.cookie);
+    assert.equal(current.status, 200);
+    assert.equal(current.body.user.email, 'alexandra.mitchell@company.com');
+    const tampered = await performSession(store, 'unica_session=v1.abc.def');
+    assert.equal(tampered.status, 503);
+    const loggedOut = await performLogout(store, login.cookie);
+    assert.equal(loggedOut.status, 200);
+    assert.match(loggedOut.cookie, /Max-Age=0/);
+    const token = signSession(login.body.user);
+    assert.match(token, /^v1\./);
+  } finally {
+    if (previous === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = previous;
   }
 });
 

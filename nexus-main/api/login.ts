@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { fallbackLogin } from '../server/auth/fallbackLogin.mjs';
 import { performLogin } from '../server/auth/flow.mjs';
 import { applyAuthResult, readRequestBody } from '../server/auth/http.mjs';
 import { normalizeLoginId, passwordMatches } from '../server/auth/credentials.mjs';
@@ -6,6 +7,10 @@ import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseS
 import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD } from '../server/auth/teamAccounts.mjs';
 import { dataDir } from '../server/dataDir.mjs';
 import { openDocuments } from '../server/durable.mjs';
+
+function unavailableLogin(dir: string, body: { email?: string; password?: string }) {
+  return fallbackLogin(dir, body) ?? { status: 503, body: { error: 'unavailable' } };
+}
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   if (req.method !== 'POST') {
@@ -37,9 +42,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         await store.setPasswordForUser(existing.user.id, INITIAL_TEAM_PASSWORD);
       }
     }
-    applyAuthResult(res, await performLogin(store, body));
+    const result = await performLogin(store, body);
+    applyAuthResult(res, result.status === 503 && result.body.error === 'unavailable' ? unavailableLogin(dir, body) : result);
   } catch {
-    applyAuthResult(res, { status: 503, body: { error: 'unavailable' } });
+    applyAuthResult(res, unavailableLogin(dir, body));
   } finally {
     try {
       await documents.flush();

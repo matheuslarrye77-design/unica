@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { clearSessionCookie, readCookie, secureCookie, SESSION_COOKIE, SESSION_SECONDS, sessionCookie } from './cookies.mjs';
 import { normalizeLoginId, passwordMatches, tokenHash } from './credentials.mjs';
+import { readSignedSession } from './signedSession.mjs';
 
 function unavailable(scope) {
   console.error(`[unica-auth] ${scope} unavailable`);
@@ -41,6 +42,9 @@ export async function performLogin(store, body) {
 export async function performSession(store, cookieHeader) {
   const token = readCookie(cookieHeader, SESSION_COOKIE);
   if (!token) return { status: 401, body: { error: 'unauthorized' } };
+  const signed = readSignedSession(token);
+  if (signed?.status === 'expired') return { status: 401, body: { error: 'expired' } };
+  if (signed?.status === 'ok') return { status: 200, body: { user: signed.user } };
   let found;
   try {
     found = await store.getSession(tokenHash(token));
@@ -68,6 +72,9 @@ export async function performPasswordChange(store, body) {
 
 export async function performLogout(store, cookieHeader) {
   const token = readCookie(cookieHeader, SESSION_COOKIE);
+  if (token && readSignedSession(token)) {
+    return { status: 200, body: { ok: true }, cookie: clearSessionCookie(secureCookie()) };
+  }
   if (token) {
     try {
       await store.deleteSession(tokenHash(token));
