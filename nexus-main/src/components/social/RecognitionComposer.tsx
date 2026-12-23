@@ -19,6 +19,7 @@ export type RecognitionDraft = {
   photos: string[];
   received: boolean;
   blocks?: PostBlock[];
+  id?: string;
 };
 
 export const RecognitionComposer: FC<{
@@ -88,7 +89,7 @@ export const RecognitionComposer: FC<{
       onCreated(draft);
       toast.success(publishToFeed ? 'Reconhecimento publicado no mural.' : 'Reconhecimento publicado.');
     } catch (error) {
-      toast.error(error instanceof Error && (error.message === '403' || /permissão/i.test(error.message)) ? 'Você não tem permissão para reconhecer.' : (error instanceof Error && error.message && !/^\d+$/.test(error.message) ? error.message : 'Não foi possível publicar o reconhecimento.'));
+      toast.error(error instanceof Error && (error.message === '403' || error.message === 'forbidden' || /permissão/i.test(error.message)) ? 'Você não tem permissão para reconhecer.' : error instanceof Error && (error.message === 'body' || error.message === 'caption') ? 'Escreva a legenda do reconhecimento antes de publicar.' : (error instanceof Error && error.message && !/^\d+$/.test(error.message) ? error.message : 'Não foi possível publicar o reconhecimento.'));
     } finally {
       setSending(false);
     }

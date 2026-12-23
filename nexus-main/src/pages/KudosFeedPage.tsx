@@ -98,12 +98,26 @@ export const KudosFeedPage: FC = () => {
   useEffect(() => { localStorage.setItem(DELETED_KEY, JSON.stringify(removed)); }, [removed]);
   function persistBoard(items: Recognition[], deletedIds: string[]) {
     if (!isLeader(actor())) return;
-    void fetch('/api/recognition', {
-      method: 'PUT',
-      credentials: 'include',
-      headers: goalsHeaders(),
-      body: JSON.stringify({ items, deletedIds }),
-    }).catch(() => undefined);
+    const send = (attempt: number) => {
+      void fetch('/api/recognition', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: goalsHeaders(),
+        body: JSON.stringify({ items, deletedIds }),
+      }).then((response) => {
+        if (!response.ok && attempt < 2) send(attempt + 1);
+      }).catch(() => {
+        if (attempt < 2) send(attempt + 1);
+      });
+    };
+    send(0);
+  }
+  function rememberExtra(items: Recognition[]) {
+    try {
+      localStorage.setItem(EXTRA_KEY, JSON.stringify(items));
+    } catch {
+      /* a lista local segue na memória */
+    }
   }
   useEffect(() => {
     let cancelled = false;
@@ -119,11 +133,19 @@ export const KudosFeedPage: FC = () => {
           const localItems = [...readExtra(), ...RECENT].filter((item) => !blocked.has(item.id));
           if (data.initialized) {
             const remoteIds = new Set(remoteItems.map((item) => item.id));
-            const extras = readExtra().filter((item) => !remoteIds.has(item.id) && !blocked.has(item.id));
-            const next = [...extras, ...remoteItems];
-            setExtra(next);
+            setExtra((current) => {
+              const seen = new Set<string>();
+              const extras = [...current, ...readExtra()].filter((item) => {
+                if (!item?.id || remoteIds.has(item.id) || blocked.has(item.id) || seen.has(item.id)) return false;
+                seen.add(item.id);
+                return true;
+              });
+              const next = [...extras, ...remoteItems];
+              rememberExtra(next);
+              if (extras.length || deleted.length !== remoteDeleted.length) persistBoard(next, deleted);
+              return next;
+            });
             setRemoved(deleted);
-            if (extras.length || deleted.length !== remoteDeleted.length) persistBoard(next, deleted);
             return;
           }
           setExtra(localItems.filter((item) => !RECENT.some((seed) => seed.id === item.id)));
@@ -429,7 +451,7 @@ export const KudosFeedPage: FC = () => {
         onOpenChange={setComposer}
         source="recognition-new"
           onCreated={(created) => {
-          const id = `novo-${Date.now()}`;
+          const id = created.id || `novo-${Date.now()}`;
           const posted: Recognition = {
             id,
             from: created.fromName,
@@ -445,7 +467,8 @@ export const KudosFeedPage: FC = () => {
             blocks: created.blocks,
           };
           setExtra((current) => {
-            const next = [posted, ...current];
+            const next = [posted, ...current.filter((entry) => entry.id !== posted.id)];
+            rememberExtra(next);
             persistBoard([...next, ...RECENT.filter((seed) => !removed.includes(seed.id) && !next.some((entry) => entry.id === seed.id))], removed);
             return next;
           });

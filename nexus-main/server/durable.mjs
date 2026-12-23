@@ -302,6 +302,23 @@ export function mergeEvents(supabasePayload, blobPayload) {
   return { ...blob, ...remote, events, deletedIds, initialized: true };
 }
 
+export function mergeRecognition(supabasePayload, blobPayload) {
+  const remote = supabasePayload && typeof supabasePayload === 'object' ? supabasePayload : null;
+  const blob = blobPayload && typeof blobPayload === 'object' ? blobPayload : null;
+  if (!blob && !remote) return null;
+  if (!remote) return blob;
+  if (!blob) return remote;
+  const deletedIds = [...new Set([...idList(blob.deletedIds), ...idList(remote.deletedIds)])];
+  const items = mergeById(remote.items, blob.items, new Set(deletedIds));
+  return {
+    ...blob,
+    ...remote,
+    items,
+    deletedIds,
+    initialized: Boolean(remote.initialized || blob.initialized || items.length || deletedIds.length),
+  };
+}
+
 export function mergeActivities(supabasePayload, blobPayload) {
   const remote = supabasePayload && typeof supabasePayload === 'object' ? supabasePayload : null;
   const blob = blobPayload && typeof blobPayload === 'object' ? blobPayload : null;
@@ -369,6 +386,12 @@ export async function readDocument(id) {
   }
   if (id === 'institution') {
     const merged = mergeInstitution(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
+    if (merged) return { ok: true, payload: merged };
+    if (backup.ok) return backup;
+    return blob;
+  }
+  if (id === 'recognition') {
+    const merged = mergeRecognition(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
     if (merged) return { ok: true, payload: merged };
     if (backup.ok) return backup;
     return blob;

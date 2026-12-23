@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   Award,
   CalendarDays,
@@ -130,6 +130,15 @@ export const Sidebar: FC<{ open: boolean; onClose: () => void }> = ({ open, onCl
   const location = useLocation();
   const navigate = useNavigate();
   const institution = useInstitution();
+  const [reportBank, setReportBank] = useState(() => document.documentElement.classList.contains('unica-report-bank'));
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => setReportBank(root.classList.contains('unica-report-bank'));
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+    sync();
+    return () => observer.disconnect();
+  }, []);
   const groups = GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => item.href !== '/' || institution.muralAvailable),
@@ -168,8 +177,11 @@ export const Sidebar: FC<{ open: boolean; onClose: () => void }> = ({ open, onCl
 
   return (
     <>
-      <aside className="fixed top-3 bottom-3 left-3 z-40 hidden w-[76px] flex-col overflow-visible rounded-[28px] bg-[var(--unica-rail)] text-white shadow-[0_12px_30px_rgba(70,0,243,0.28)] lg:flex">
-        {nav(true, true)}
+      <aside className={cn(
+        'unica-app-rail fixed top-3 bottom-3 left-3 z-40 hidden w-[76px] flex-col overflow-visible rounded-[28px] lg:flex',
+        reportBank ? 'bg-white text-[#3C3952] shadow-none' : 'bg-[var(--unica-rail)] text-white shadow-[0_12px_30px_rgba(70,0,243,0.28)]',
+      )}>
+        {nav(true, !reportBank)}
       </aside>
       {open ? (
         <div className="fixed inset-0 z-50 lg:hidden">

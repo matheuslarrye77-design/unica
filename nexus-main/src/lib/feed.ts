@@ -20,7 +20,11 @@ function demoHeaders(): Record<string, string> {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { ...init, credentials: 'include', headers: { ...authHeaders(), ...demoHeaders(), ...init?.headers } });
-  if (!response.ok) throw new Error(String(response.status));
+  if (!response.ok) {
+    const data = await response.json().catch(() => null) as { error?: unknown } | null;
+    const code = typeof data?.error === 'string' && data.error.trim() ? data.error.trim() : String(response.status);
+    throw new Error(code);
+  }
   return response.json() as Promise<T>;
 }
 

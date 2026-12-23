@@ -248,6 +248,11 @@ span.unica-emoji {
   html.unica-report-bank body {
     background-color: #fff;
   }
+  html.unica-report-bank .unica-app-rail {
+    background-color: #fff;
+    color: #3C3952;
+    box-shadow: none;
+  }
 
   body {
     min-height: 100%;

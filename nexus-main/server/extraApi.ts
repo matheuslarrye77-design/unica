@@ -1552,7 +1552,7 @@ export function extraApi(): Connect.NextHandleFunction {
     if (!value || typeof value !== 'object') return null;
     const row = value as Record<string, unknown>;
     const id = clip(row.id, 80).trim();
-    const quote = clip(row.quote, 2000).trim();
+    const quote = clip(row.quote, 2000).trim() || clip(row.caption, 2000).trim();
     const from = clip(row.from, 80).trim();
     const to = clip(row.to, 80).trim();
     if (!id || !quote || !from || !to) return null;
@@ -1566,7 +1566,7 @@ export function extraApi(): Connect.NextHandleFunction {
       when: clip(row.when, 40).trim() || 'agora',
       likes: Math.max(0, Math.min(9999, Number(row.likes) || 0)),
       received: row.received === true,
-      caption: clip(row.caption, 400).trim() || undefined,
+      caption: clip(row.caption, 2000).trim() || undefined,
       comment: clip(row.comment, 2000).trim() || undefined,
       photos: photos.length ? photos : undefined,
       blocks: Array.isArray(row.blocks) ? row.blocks.slice(0, 24) : undefined,
@@ -1599,10 +1599,15 @@ export function extraApi(): Connect.NextHandleFunction {
           ...(Array.isArray(payload.deletedIds) ? payload.deletedIds.filter((id): id is string => typeof id === 'string' && id.length > 0) : []),
         ])];
         const blocked = new Set(deletedIds);
-        const items = (Array.isArray(payload.items) ? payload.items : []).flatMap((item) => {
+        const byId = new Map<string, RecognitionItem>();
+        for (const item of local.items) {
+          if (!blocked.has(item.id)) byId.set(item.id, item);
+        }
+        for (const item of Array.isArray(payload.items) ? payload.items : []) {
           const clean = cleanRecognitionItem(item);
-          return clean && !blocked.has(clean.id) ? [clean] : [];
-        });
+          if (clean && !blocked.has(clean.id)) byId.set(clean.id, clean);
+        }
+        const items = [...byId.values()];
         const next = {
           items,
           deletedIds,
@@ -1632,6 +1637,32 @@ export function extraApi(): Connect.NextHandleFunction {
     } catch {
       console.error('[unica] recognition write', 'failed');
     }
+  }
+
+  async function rememberRecognitionPost(post: { id?: string; kind?: string; body?: string; caption?: string; comment?: string; recognizedName?: string; recognizedBy?: string; author?: string; receivedRecognition?: boolean; images?: string[]; blocks?: unknown[] }) {
+    if (post.kind !== 'recognition' || !post.id) return;
+    const quote = String(post.body || post.caption || '').trim();
+    const from = String(post.recognizedBy || post.author || '').trim();
+    const to = String(post.recognizedName || '').trim();
+    const item = cleanRecognitionItem({
+      id: post.id,
+      from,
+      to,
+      area: 'Gestão',
+      quote,
+      when: 'agora',
+      likes: 0,
+      received: post.receivedRecognition === true,
+      caption: post.caption,
+      comment: post.comment,
+      photos: post.images,
+      blocks: post.blocks,
+    });
+    if (!item) return;
+    const current = await loadRecognitionBoard();
+    if (current.deletedIds.includes(item.id)) return;
+    const items = [item, ...current.items.filter((entry) => entry.id !== item.id)].slice(0, 400);
+    await saveRecognitionBoard({ items, deletedIds: current.deletedIds, initialized: true });
   }
 
   function cleanRecognitionLikes(value: unknown) {
@@ -2077,6 +2108,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const bannerTitle = String(body.bannerTitle ?? '').trim().slice(0, 180);
         const announcement = body.kind === 'announcement' || Boolean(journalHref);
         if (!text.trim() && images.length === 0 && attachments.length === 0 && !poll && !announcement) return send(res, 400, { error: 'body' });
+        if (body.kind === 'recognition' && !text.trim() && !String(body.caption ?? '').trim()) return send(res, 400, { error: 'caption' });
         const mood = cleanMood(body.mood);
         const audience = cleanAudience(body.audience);
         const moodAudience = mood ? cleanMoodAudience(body.moodAudience) : undefined;
@@ -2163,6 +2195,13 @@ export function extraApi(): Connect.NextHandleFunction {
             applySharedMood(user.id, mood, moodAudience ?? 'team', savedPost.id);
           } catch {
             /* a publicação já foi gravada; o humor fica como estava */
+          }
+        }
+        if (savedPost.kind === 'recognition') {
+          try {
+            await rememberRecognitionPost(savedPost);
+          } catch {
+            console.error('[unica] recognition board', 'failed');
           }
         }
         send(res, result.duplicate ? 200 : 201, { post: publicPost(savedPost, user, result.store.saved?.[user.id] ?? []) });

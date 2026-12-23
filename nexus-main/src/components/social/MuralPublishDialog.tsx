@@ -539,10 +539,14 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       toast.error('As opções da enquete não podem se repetir.');
       return;
     }
-    publishing.current = true;
-    const built = blocks();
     const flowMessage = flow.filter((piece): piece is Extract<FlowPiece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('\n').trim();
     const message = pollOpen && pollQuestion.trim() ? pollQuestion.trim() : flowMessage;
+    if (props.source !== 'journal' && !flowMessage && !message) {
+      toast.error('Escreva a legenda do reconhecimento antes de publicar.');
+      return;
+    }
+    publishing.current = true;
+    const built = blocks();
     const flowImages = flow.flatMap((piece) => (piece.type === 'image' ? [piece.url] : []));
     setSending(true);
     try {
@@ -580,7 +584,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       }
       const ordered = journalBlocks();
       const flowFiles = flow.flatMap((piece) => (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document' ? [{ type: piece.type, name: piece.name || 'Arquivo', url: piece.url, start: piece.start, duration: piece.duration }] : []));
-      await createFeedPost({
+      const published = await createFeedPost({
         body: flowMessage || message,
         kind: 'recognition',
         recognizedName,
@@ -599,6 +603,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       toast.success('Reconhecimento publicado no mural.');
       if (props.source === 'recognition-new') {
         props.onCreated({
+          id: published.post.id,
           name: recognizedName,
           fromName,
           message: flowMessage || message,
@@ -614,8 +619,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       }
       onOpenChange(false);
     } catch (error) {
-      const denied = error instanceof Error && (error.message === '403' || /permissão/i.test(error.message));
-      toast.error(denied ? 'Você não tem permissão para publicar no mural.' : 'Não foi possível publicar no mural.');
+      const denied = error instanceof Error && (error.message === '403' || error.message === 'forbidden' || /permissão/i.test(error.message));
+      const missingCaption = error instanceof Error && (error.message === 'body' || error.message === 'caption');
+      toast.error(denied ? 'Você não tem permissão para publicar no mural.' : missingCaption ? 'Escreva a legenda do reconhecimento antes de publicar.' : 'Não foi possível publicar no mural.');
     } finally {
       publishing.current = false;
       setSending(false);

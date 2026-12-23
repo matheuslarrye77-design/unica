@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mergeActivities, mergeEvents, mergeFeed, mergeLibrary, mergeRoster, preferDurablePayload } from './durable.mjs';
+import { mergeActivities, mergeEvents, mergeFeed, mergeLibrary, mergeRecognition, mergeRoster, preferDurablePayload } from './durable.mjs';
 
 const seed = { id: 'post-ana', body: 'ana', likes: 56, comments: [], reactions: [], createdAt: '2026-10-09T00:30:16.917Z' };
 const userPost = { id: 'post-user', body: 'meu post', likes: 0, comments: [], reactions: [], createdAt: '2026-10-18T01:00:00.000Z', updatedAt: '2026-10-18T01:00:00.000Z' };
@@ -87,6 +87,23 @@ test('deleted activities stay deleted and new ones remain', () => {
     { activities: [{ id: 'act-estudo', title: 'Estudar' }], deletedIds: [], initialized: true },
   );
   assert.deepEqual(kept.activities.map((item) => item.id), ['act-nova']);
+});
+
+test('a new recognition stays when the other copy is older', () => {
+  const kept = mergeRecognition(
+    { items: [{ id: 'post-novo', quote: 'Parabéns' }], deletedIds: [], initialized: true },
+    { items: [{ id: 'r1', quote: 'Antigo' }], deletedIds: [], initialized: true },
+  );
+  assert.deepEqual(kept.items.map((item) => item.id).sort(), ['post-novo', 'r1']);
+});
+
+test('a deleted recognition stays deleted after the merge', () => {
+  const kept = mergeRecognition(
+    { items: [{ id: 'r1', quote: 'Antigo' }], deletedIds: ['post-novo'], initialized: true },
+    { items: [{ id: 'post-novo', quote: 'Parabéns' }, { id: 'r1', quote: 'Antigo' }], deletedIds: [], initialized: true },
+  );
+  assert.deepEqual(kept.items.map((item) => item.id), ['r1']);
+  assert.deepEqual(kept.deletedIds, ['post-novo']);
 });
 
 test('hidden test users stay hidden when one copy of the roster forgets them', () => {
