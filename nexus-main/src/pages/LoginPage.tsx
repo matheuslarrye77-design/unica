@@ -20,7 +20,7 @@ function Logo() {
   return (
     <div className="login-logo">
       <img src="/marca-unica.png" alt="" />
-      <span>Única<b>Conecta</b></span>
+      <span>Única <b>Conecta</b></span>
     </div>
   );
 }

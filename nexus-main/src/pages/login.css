@@ -269,8 +269,8 @@
   font-weight: 700;
   color: #fff;
   cursor: pointer;
-  background: #4a00f5;
-  box-shadow: 0 14px 26px -10px rgba(74, 0, 245, 0.55);
+  background: linear-gradient(90deg, #7b6cf7, #4a46e0);
+  box-shadow: 0 14px 26px -10px rgba(79, 70, 229, 0.7);
   transition: transform 180ms var(--ease), filter 180ms var(--ease);
 }
 
@@ -435,7 +435,7 @@
 }
 
 .login-glass .login-logo b {
-  color: #4a00f5;
+  color: var(--v3);
 }
 
 .login-glass h2 {
