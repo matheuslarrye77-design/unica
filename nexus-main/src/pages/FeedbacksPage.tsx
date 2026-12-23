@@ -2,11 +2,12 @@ import { FeedbackDialog } from '@/components/FeedbackDialog';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { shownBesideMedia } from '@/components/social/composerBreak';
 import { PageHero } from '@/components/social/LilacWash';
+import { FeedPhoto } from '@/components/social/PhotoGallery';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { type JournalCommentBlock } from '@/data/journal';
-import { deleteFeedback, isLeader, loadFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionBlock, type SuggestionStatus } from '@/lib/institution';
+import { deleteFeedback, isLeader, loadFeedback, peekFeedback, rememberFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionBlock, type SuggestionStatus } from '@/lib/institution';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { usePageSearch } from '@/lib/pageSearch';
 import { actor, useDemoProfile } from '@/lib/session';
@@ -64,13 +65,34 @@ function replyLabel(count: number) {
   return count === 1 ? '1 resposta' : `${count} respostas`;
 }
 
+function recent(iso: string) {
+  const time = Date.parse(iso);
+  return Number.isFinite(time) && Date.now() - time < 20000;
+}
+
+function mergeSuggestions(remote: FeedbackItem[], local: FeedbackItem[]) {
+  const remoteIds = new Set(remote.map((item) => item.id));
+  const extras = local.filter((item) => !remoteIds.has(item.id) && recent(item.createdAt));
+  const merged = remote.map((item) => {
+    const mine = local.find((entry) => entry.id === item.id);
+    if (!mine) return item;
+    const seen = new Set((item.replies ?? []).map((reply) => reply.id));
+    const extraReplies = (mine.replies ?? []).filter((reply) => !seen.has(reply.id) && recent(reply.createdAt));
+    if (!extraReplies.length && (mine.replies?.length ?? 0) <= (item.replies?.length ?? 0)) return item;
+    if (!extraReplies.length) return item;
+    return { ...item, replies: [...(item.replies ?? []), ...extraReplies] };
+  });
+  return rememberFeedback([...extras, ...merged]);
+}
+
 export const FeedbacksPage: FC = () => {
   const demo = useDemoProfile();
   const user = actor();
   const gestao = LOGIN_REQUIRED ? isLeader(user) : demo === 'helena';
   const canChangeStatus = gestao;
-  const [items, setItems] = useState<FeedbackItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cached = peekFeedback();
+  const [items, setItems] = useState<FeedbackItem[]>(cached ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [failed, setFailed] = useState(false);
   const { query, setQuery } = usePageSearch();
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -92,14 +114,14 @@ export const FeedbacksPage: FC = () => {
     let active = true;
     const load = (first: boolean) => {
       const ticket = ++listTicket.current;
-      if (first) {
+      if (first && !peekFeedback()) {
         setLoading(true);
         setFailed(false);
       }
       loadFeedback()
         .then((data) => {
           if (!active || ticket !== listTicket.current) return;
-          setItems(data.feedback);
+          setItems((current) => mergeSuggestions(data.feedback, current));
           setFailed(false);
         })
         .catch(() => {
@@ -113,10 +135,20 @@ export const FeedbacksPage: FC = () => {
     const refresh = () => load(false);
     const timer = window.setInterval(refresh, 2500);
     window.addEventListener('focus', refresh);
+    const created = (event: Event) => {
+      const item = (event as CustomEvent<FeedbackItem>).detail;
+      if (!item?.id) return;
+      holdList();
+      setItems((current) => rememberFeedback([item, ...current.filter((entry) => entry.id !== item.id)]));
+      setFailed(false);
+      setLoading(false);
+    };
+    window.addEventListener('unica-suggestion', created);
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('unica-suggestion', created);
     };
   }, [demo, gestao]);
 
@@ -159,7 +191,7 @@ export const FeedbacksPage: FC = () => {
     try {
       const saved = await updateFeedbackStatus(item.id, status);
       holdList();
-      setItems((current) => current.map((entry) => (entry.id === item.id ? saved.feedback : entry)));
+      setItems((current) => rememberFeedback(current.map((entry) => (entry.id === item.id ? saved.feedback : entry))));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Não foi possível atualizar o status.');
     } finally {
@@ -253,8 +285,7 @@ export const FeedbacksPage: FC = () => {
                   <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#ece6ff] text-xs font-bold text-[#4f33b8]">{initials(name)}</span>
                   <div className="min-w-0 flex-1">
                     <h3 className="text-[15px] font-semibold break-words text-[#1f1b2e]">{item.title || item.message}</h3>
-                    <p className="mt-1 text-[13px] leading-[1.45] break-words whitespace-pre-wrap text-[#5f5a78]">{item.message}</p>
-                    {item.images?.length ? <div className="mt-2 grid gap-2">{item.images.filter((file) => file.kind === 'image').map((file) => <img key={file.url} src={file.url} alt={file.name || 'Imagem'} className="block h-auto w-full rounded-xl" />)}</div> : null}
+                    <SuggestionBody item={item} />
                     <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2">
                       <span className="text-[12.5px] text-[#8a85a0]"><b className="mr-2 font-semibold text-[#4a4560]">{name}</b>{whenLabel(item.createdAt)}</span>
                       <span className="rounded-full bg-[#f6f5fa] px-2.5 py-1 text-[12px] font-semibold text-[#4a4560]">{TYPE_LABEL[item.type] || 'Feedback'}</span>
@@ -281,7 +312,7 @@ export const FeedbacksPage: FC = () => {
                           )}
                         </div>
                         <button type="button" className="rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#6644e0] hover:bg-[#f6f3ff]" onClick={() => openReply(item.id)}>Responder</button>
-                        {gestao || item.authorId === user.id ? <button type="button" className="rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#e5484d] hover:bg-[#fff1f2]" onClick={() => { if (!window.confirm('Excluir esta sugestão?')) return; void deleteFeedback(item.id).then(() => setItems((current) => current.filter((entry) => entry.id !== item.id))).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button> : null}
+                        {gestao || item.authorId === user.id ? <button type="button" className="rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#e5484d] hover:bg-[#fff1f2]" onClick={() => { if (!window.confirm('Excluir esta sugestão?')) return; void deleteFeedback(item.id).then(() => setItems((current) => rememberFeedback(current.filter((entry) => entry.id !== item.id)))).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button> : null}
                         <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#8a85a0]">
                           <MessageSquare className="h-3.5 w-3.5" /> {replyLabel(count)}
                         </span>
@@ -307,7 +338,7 @@ export const FeedbacksPage: FC = () => {
                       );
                     })}
                     <div id={`resposta-${item.id}`}>
-                      <ReplyComposer item={item} onSent={(saved) => { holdList(); setItems((current) => current.map((entry) => (entry.id === item.id ? saved : entry))); }} />
+                      <ReplyComposer item={item} onSent={(saved) => { holdList(); setItems((current) => rememberFeedback(current.map((entry) => (entry.id === item.id ? saved : entry)))); }} />
                     </div>
                   </div>
                 ) : null}
@@ -335,13 +366,19 @@ export const FeedbacksPage: FC = () => {
       </Dialog>
       <FeedbackDialog
         open={composer}
+        onCreated={(item) => {
+          holdList();
+          setItems((current) => rememberFeedback([item, ...current.filter((entry) => entry.id !== item.id)]));
+          setFailed(false);
+          setLoading(false);
+        }}
         onOpenChange={(open) => {
           setComposer(open);
           if (!open) {
             const ticket = ++listTicket.current;
             void loadFeedback().then((data) => {
               if (ticket !== listTicket.current) return;
-              setItems(data.feedback);
+              setItems((current) => mergeSuggestions(data.feedback, current));
               setFailed(false);
             }).catch(() => undefined);
           }
@@ -350,6 +387,16 @@ export const FeedbacksPage: FC = () => {
     </PageFrame>
   );
 };
+
+function SuggestionBody({ item }: { item: FeedbackItem }) {
+  if (item.blocks?.length) return <ReplyBlocks blocks={item.blocks} />;
+  return (
+    <>
+      {item.message ? <p className="mt-1 text-[13px] leading-[1.45] break-words whitespace-pre-wrap text-[#5f5a78]">{item.message}</p> : null}
+      {item.images?.length ? <div className="mt-2 grid gap-2">{item.images.filter((file) => file.kind === 'image').map((file) => <FeedPhoto key={file.url} src={file.url} alt={file.name || 'Imagem'} className="rounded-xl" />)}</div> : null}
+    </>
+  );
+}
 
 function ReplyBlocks({ blocks }: { blocks: SuggestionBlock[] }) {
   const rows: ReactNode[] = [];
@@ -381,11 +428,11 @@ function ReplyBlocks({ blocks }: { blocks: SuggestionBlock[] }) {
         if (blanks) rows.push(<div key={`quebra-${index}`} style={{ height: blanks * 22 }} />);
         return;
       }
-      rows.push(<p key={`texto-${index}`} className="whitespace-pre-wrap break-words">{shown}</p>);
+      rows.push(<p key={`texto-${index}`} className="mt-1 text-[13px] leading-[1.45] whitespace-pre-wrap break-words text-[#5f5a78]">{shown}</p>);
       return;
     }
     if (block.type === 'image') {
-      rows.push(<img key={`${block.url}-${index}`} src={block.url} alt={block.name || 'Foto'} className="block h-auto w-full rounded-xl" />);
+      rows.push(<FeedPhoto key={`${block.url}-${index}`} src={block.url} alt={block.name || 'Foto'} className="rounded-xl" />);
       return;
     }
     if (block.type === 'video') {
@@ -418,7 +465,7 @@ function ReplyBody({ reply }: { reply: FeedbackItem['replies'][number] }) {
           {stickers.map((file, index) => <img key={`${file.url}-${index}`} src={file.url} alt={file.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />)}
         </div>
       ) : null}
-      {photos.map((file, index) => <img key={`${file.url}-${index}`} src={file.url} alt={file.name || 'Foto'} className="mt-2 block h-auto w-full rounded-xl" />)}
+      {photos.map((file, index) => <div key={`${file.url}-${index}`} className="mt-2"><FeedPhoto src={file.url} alt={file.name || 'Foto'} className="rounded-xl" /></div>)}
       {videos.map((file, index) => <video key={`${file.url}-${index}`} src={file.url} controls playsInline preload="metadata" className="mt-2 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />)}
       {audios.map((file, index) => <div key={`${file.url}-${index}`} className="mt-2"><WaveAudio url={file.url} /></div>)}
       {docs.map((file, index) => <a key={`${file.url}-${index}`} href={file.url} download={file.name} className="mt-2 inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</a>)}

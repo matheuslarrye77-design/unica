@@ -80,6 +80,7 @@ type Feedback = {
   status: 'novo' | 'analise' | 'resolvido' | 'respondido';
   replies?: FeedbackReply[];
   images?: FeedbackAttachment[];
+  blocks?: FeedbackBlock[];
 };
 
 type Store = {
@@ -206,6 +207,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       title: item.title ?? '',
       message: item.message,
       images: cleanAttachments(item.images).filter((file) => file.kind === 'image'),
+      blocks: item.blocks?.length ? cleanReplyBlocks(item.blocks) : undefined,
       anonymous: item.anonymous,
       authorId: item.anonymous ? null : item.authorId,
       authorName: item.anonymous ? null : item.authorName,
@@ -318,10 +320,14 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       },
     ];
     const deleted = new Set(store.deletedFeedbackIds ?? []);
-    store.feedback = store.feedback.filter((item) => !deleted.has(item.id));
+    const kept = store.feedback.filter((item) => !deleted.has(item.id));
+    const trimmed = kept.length !== store.feedback.length;
+    store.feedback = kept;
     if (store.suggestionsSeeded || store.feedback.length > 0) {
-      store.suggestionsSeeded = true;
-      save(store);
+      if (!store.suggestionsSeeded || trimmed) {
+        store.suggestionsSeeded = true;
+        save(store);
+      }
       return;
     }
     for (const seed of seeds) {
@@ -434,11 +440,14 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         const { user } = await feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<Feedback>;
-        const images = cleanAttachments(body.images).filter((file) => file.kind === 'image');
-        const message = String(body.message ?? '').trim();
+        const blocks = cleanReplyBlocks(body.blocks);
+        const fromBlocks = blocks.flatMap((block) => ('url' in block && block.type === 'image' ? [{ kind: 'image', url: block.url, name: block.name ?? '' }] : []));
+        const images = (fromBlocks.length ? cleanAttachments(fromBlocks) : cleanAttachments(body.images)).filter((file) => file.kind === 'image');
+        const joined = blocks.flatMap((block) => (block.type === 'text' && 'text' in block ? [block.text] : [])).join('\n').trim();
+        const message = String(body.message ?? joined).trim() || joined;
         const title = String(body.title ?? '').trim();
         if (!title || title.length > 140) return send(res, 400, { error: 'title' });
-        if (!message || message.length > 10000) return send(res, 400, { error: 'message' });
+        if ((!message && !images.length) || message.length > 10000) return send(res, 400, { error: 'message' });
         if (body.destination !== 'lideranca' && body.destination !== 'plataforma') return send(res, 400, { error: 'destination' });
         if (body.type !== 'feedback' && body.type !== 'sugestao') return send(res, 400, { error: 'type' });
         const anonymous = Boolean(body.anonymous);
@@ -456,6 +465,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
           status: 'novo',
           replies: [],
           images,
+          blocks: blocks.length ? blocks : undefined,
         };
         store.feedback.unshift(item);
         save(store);

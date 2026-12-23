@@ -1,10 +1,12 @@
+import { FeedPhoto } from '@/components/social/PhotoGallery';
+import { fitComposerField } from '@/components/social/composerBreak';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { clipboardText, pasteFieldText } from '@/lib/fieldPaste';
 import { uploadMedia } from '@/lib/feed';
-import { submitFeedback, type FeedbackItem, type SuggestionAttachment } from '@/lib/institution';
-import { ImagePlus, MessageSquare, X } from 'lucide-react';
-import { useRef, useState, type FC } from 'react';
+import { submitFeedback, type FeedbackItem, type SuggestionAttachment, type SuggestionBlock } from '@/lib/institution';
+import { Eye, ImagePlus, MessageSquare, Send, X } from 'lucide-react';
+import { useRef, useState, type ClipboardEvent, type FC } from 'react';
 import { toast } from 'sonner';
 
 const MESSAGE_LIMIT = 10000;
@@ -21,45 +23,145 @@ const types: { id: FeedbackItem['type']; label: string }[] = [
 
 const field = 'w-full rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 text-sm outline-none transition focus:border-[#9b82ff] focus:bg-white';
 
-export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) => void }> = ({ open, onOpenChange }) => {
+type Piece =
+  | { id: string; type: 'text'; text: string }
+  | { id: string; type: 'image'; url: string; name?: string };
+
+function textPiece(text = ''): Extract<Piece, { type: 'text' }> {
+  return { id: `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`, type: 'text', text };
+}
+
+function blocksOf(pieces: Piece[]): SuggestionBlock[] {
+  const blocks: SuggestionBlock[] = [];
+  pieces.forEach((piece) => {
+    if (piece.type === 'text') {
+      if (piece.text) blocks.push({ type: 'text', text: piece.text });
+      return;
+    }
+    if (!piece.url || piece.url.startsWith('blob:')) return;
+    blocks.push({ type: 'image', url: piece.url, ...(piece.name ? { name: piece.name } : {}) });
+  });
+  return blocks;
+}
+
+function imagesOf(pieces: Piece[]): SuggestionAttachment[] {
+  return pieces.flatMap((piece) => (piece.type === 'image' && piece.url && !piece.url.startsWith('blob:') ? [{ kind: 'image' as const, url: piece.url, name: piece.name }] : []));
+}
+
+function messageOf(pieces: Piece[]) {
+  return pieces.flatMap((piece) => (piece.type === 'text' ? [piece.text] : [])).join('\n').trim();
+}
+
+export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) => void; onCreated?: (item: FeedbackItem) => void }> = ({ open, onOpenChange, onCreated }) => {
   const [destination, setDestination] = useState<FeedbackItem['destination']>('lideranca');
   const [type, setType] = useState<FeedbackItem['type']>('feedback');
   const [title, setTitle] = useState('');
-  const [message, setMessage] = useState('');
+  const [pieces, setPieces] = useState<Piece[]>([textPiece()]);
   const [anonymous, setAnonymous] = useState(false);
-  const [images, setImages] = useState<SuggestionAttachment[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
   const [preview, setPreview] = useState(false);
   const [sending, setSending] = useState(false);
+  const [grown, setGrown] = useState<'title' | 'desc' | null>(null);
   const imageRef = useRef<HTMLInputElement>(null);
-  const ready = Boolean(title.trim() && message.trim());
+  const caret = useRef({ id: '', start: 0, end: 0 });
+  const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const message = messageOf(pieces);
+  const images = imagesOf(pieces);
+  const ready = Boolean(title.trim() && (message || images.length) && progress === null);
+
+  function remember(id: string, node: HTMLTextAreaElement) {
+    caret.current = { id, start: node.selectionStart ?? 0, end: node.selectionEnd ?? 0 };
+  }
+
+  function rememberActive() {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLTextAreaElement)) return;
+    const id = Object.keys(fields.current).find((key) => fields.current[key] === active);
+    if (id) remember(id, active);
+  }
+
+  function reset() {
+    setTitle('');
+    setPieces([textPiece()]);
+    setAnonymous(false);
+    setDestination('lideranca');
+    setType('feedback');
+    setPreview(false);
+    setGrown(null);
+  }
 
   function close(next: boolean) {
     if (!next) {
       setSending(false);
       setPreview(false);
+      setGrown(null);
     }
     onOpenChange(next);
   }
 
   async function send() {
+    if (!ready || sending) return;
     setSending(true);
     try {
-      await submitFeedback({ destination, type, title: title.trim(), message: message.trim(), anonymous, images });
+      const saved = await submitFeedback({ destination, type, title: title.trim(), message: message || 'Imagem', anonymous, images, blocks: blocksOf(pieces) });
       toast.success('Sugestão enviada.');
-      setTitle('');
-      setMessage('');
-      setImages([]);
-      setAnonymous(false);
-      setDestination('lideranca');
-      setType('feedback');
-      setPreview(false);
+      reset();
+      onCreated?.(saved.feedback);
+      window.dispatchEvent(new CustomEvent('unica-suggestion', { detail: saved.feedback }));
       onOpenChange(false);
     } catch {
       toast.error('Não foi possível enviar a sugestão.');
     } finally {
       setSending(false);
     }
+  }
+
+  function insertImage(url: string, name?: string) {
+    setPieces((current) => {
+      if (current.filter((piece) => piece.type === 'image').length >= 8) {
+        toast.error('Dá para enviar até 8 imagens.');
+        return current;
+      }
+      const saved = caret.current;
+      let index = current.findIndex((piece) => piece.type === 'text' && piece.id === saved.id);
+      if (index < 0) {
+        for (let cursor = current.length - 1; cursor >= 0; cursor -= 1) {
+          if (current[cursor]?.type === 'text') {
+            index = cursor;
+            break;
+          }
+        }
+      }
+      const row = current[index];
+      const image: Piece = { id: `imagem-${Date.now()}-${Math.random().toString(16).slice(2)}`, type: 'image', url, name };
+      if (!row || row.type !== 'text') return [...current, image, textPiece()];
+      const start = saved.id === row.id ? saved.start : row.text.length;
+      const end = saved.id === row.id ? saved.end : row.text.length;
+      const before = row.text.slice(0, start);
+      const after = row.text.slice(end);
+      const next = textPiece(after);
+      caret.current = { id: next.id, start: 0, end: 0 };
+      const copy = [...current];
+      copy.splice(index, 1, { ...row, text: before }, image, next);
+      return copy;
+    });
+  }
+
+  function dropImage(id: string) {
+    setPieces((current) => {
+      const next = current.filter((piece) => piece.id !== id);
+      const merged: Piece[] = [];
+      next.forEach((piece) => {
+        const last = merged[merged.length - 1];
+        if (piece.type === 'text' && last?.type === 'text') {
+          last.text += piece.text;
+          return;
+        }
+        merged.push(piece);
+      });
+      if (!merged.some((piece) => piece.type === 'text')) merged.push(textPiece());
+      return merged;
+    });
   }
 
   async function addImages(list: File[]) {
@@ -72,7 +174,7 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
       try {
         setProgress(0);
         const uploaded = await uploadMedia(file, setProgress);
-        if (uploaded.url) setImages((current) => [...current, { kind: 'image', url: uploaded.url, name: uploaded.name || file.name }]);
+        if (uploaded.url) insertImage(uploaded.url, uploaded.name || file.name);
       } catch {
         toast.error('Não foi possível enviar a imagem.');
       } finally {
@@ -81,12 +183,32 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
     }
   }
 
+  function pasteMessage(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (clipboardText(event.clipboardData)) {
+      pasteFieldText(event);
+      return;
+    }
+    const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
+    const fromItems = files.length ? files : [...event.clipboardData.items].flatMap((item) => {
+      if (!item.type.startsWith('image/')) return [];
+      const file = item.getAsFile();
+      return file ? [file] : [];
+    });
+    if (!fromItems.length) return;
+    event.preventDefault();
+    const id = Object.keys(fields.current).find((key) => fields.current[key] === event.currentTarget);
+    if (id) remember(id, event.currentTarget);
+    void addImages(fromItems);
+  }
+
+  const written = pieces.filter((piece): piece is Extract<Piece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('').length;
+
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent
         showCloseButton={false}
         overlayClassName="bg-[rgba(31,27,46,0.38)] backdrop-blur-none"
-        className="!flex max-h-[min(92vh,760px)] w-[min(520px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !overflow-hidden !rounded-[22px] !border-0 !bg-white !p-0 shadow-[0_30px_80px_-20px_rgba(79,51,184,0.45)]"
+        className={`!flex max-h-[min(92vh,860px)] w-[min(520px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !overflow-hidden !rounded-[22px] !border-0 !bg-white !p-0 shadow-[0_30px_80px_-20px_rgba(79,51,184,0.45)] ${grown ? 'min-h-[min(78vh,640px)]' : ''}`}
       >
         <div className="flex items-center justify-between px-[26px] pt-[22px] pb-4">
           <DialogTitle className="flex items-center gap-2.5 text-lg font-bold text-[#1f1b2e]">
@@ -104,8 +226,11 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#4f33b8] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">{types.find((item) => item.id === type)?.label}</span>
               </div>
               <h3 className="mb-1.5 text-base font-semibold break-words text-[#1f1b2e]">{title.trim()}</h3>
-              <p className="text-[13.5px] leading-normal break-words whitespace-pre-wrap text-[#4a4560]">{message.trim()}</p>
-              {images.length ? <div className="mt-3 grid gap-2">{images.map((item) => <img key={item.url} src={item.url} alt={item.name || 'Imagem'} className="block h-auto w-full rounded-xl" />)}</div> : null}
+              <div className="flex flex-col gap-2">
+                {pieces.map((piece) => piece.type === 'text'
+                  ? (piece.text.trim() ? <p key={piece.id} className="text-[13.5px] leading-normal break-words whitespace-pre-wrap text-[#4a4560]">{piece.text}</p> : null)
+                  : <FeedPhoto key={piece.id} src={piece.url} alt={piece.name || 'Imagem'} className="rounded-xl" />)}
+              </div>
               <small className="mt-3 block text-xs text-[#8a85a0]">{anonymous ? 'Será enviado anonimamente' : 'Será enviado com o seu nome'}</small>
             </div>
           ) : (
@@ -134,41 +259,48 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
               </fieldset>
               <div>
                 <label htmlFor="feedback-titulo" className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Título</label>
-                <input id="feedback-titulo" value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} placeholder="Título da sugestão" className={`h-[42px] ${field}`} />
+                <textarea id="feedback-titulo" value={title} maxLength={100} rows={1} onChange={(event) => setTitle(event.target.value.replace(/\n/g, ' ').slice(0, 100))} onFocus={() => setGrown('title')} onBlur={() => setGrown(null)} placeholder="Título da sugestão" className={`suggestion-title ${field} ${grown === 'title' ? 'is-open' : ''}`} />
               </div>
               <div>
                 <label htmlFor="feedback-mensagem" className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Mensagem</label>
-                <textarea id="feedback-mensagem" value={message} maxLength={MESSAGE_LIMIT} rows={3} onChange={(event) => { setMessage(event.target.value.slice(0, MESSAGE_LIMIT)); const node = event.target; node.style.height = 'auto'; node.style.height = `${node.scrollHeight}px`; }} onPaste={(event) => {
-                  if (clipboardText(event.clipboardData)) {
-                    pasteFieldText(event);
-                    return;
-                  }
-                  const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
-                  const fromItems = files.length ? files : [...event.clipboardData.items].flatMap((item) => {
-                    if (!item.type.startsWith('image/')) return [];
-                    const file = item.getAsFile();
-                    return file ? [file] : [];
-                  });
-                  if (!fromItems.length) return;
-                  event.preventDefault();
-                  void addImages(fromItems);
-                }} placeholder="Escreva sua mensagem" className={`min-h-[88px] resize-none overflow-hidden py-[11px] leading-normal ${field}`} />
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {images.map((item) => (
-                    <span key={item.url} className="relative">
-                      <img src={item.url} alt={item.name || 'Imagem'} className="h-16 w-16 rounded-xl object-cover" />
-                      <button type="button" aria-label="Remover imagem" onClick={() => setImages((current) => current.filter((image) => image.url !== item.url))} className="absolute -top-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-white text-[#1f1b2e] shadow"><X className="h-3 w-3" /></button>
+                <div className={`suggestion-desc flex flex-col gap-2 rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 py-[11px] ${grown === 'desc' ? 'is-open' : ''}`} onFocus={() => setGrown('desc')}>
+                  {pieces.map((piece, index) => piece.type === 'text' ? (
+                    <textarea
+                      key={piece.id}
+                      id={index === 0 ? 'feedback-mensagem' : piece.id}
+                      ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, Boolean(pieces[index + 1] && pieces[index + 1]?.type !== 'text'), 4000); }}
+                      value={piece.text}
+                      maxLength={MESSAGE_LIMIT}
+                      rows={index === 0 && pieces.length === 1 ? 3 : 1}
+                      placeholder={index === 0 && !message && !images.length ? 'Escreva sua mensagem' : ''}
+                      onChange={(event) => {
+                        const value = event.target.value.slice(0, MESSAGE_LIMIT);
+                        remember(piece.id, event.target);
+                        setPieces((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
+                        fitComposerField(event.target, Boolean(pieces[index + 1] && pieces[index + 1]?.type !== 'text'), 4000);
+                      }}
+                      onFocus={(event) => { setGrown('desc'); remember(piece.id, event.currentTarget); }}
+                      onSelect={(event) => remember(piece.id, event.currentTarget)}
+                      onClick={(event) => remember(piece.id, event.currentTarget)}
+                      onKeyUp={(event) => remember(piece.id, event.currentTarget)}
+                      onBlur={(event) => { if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node)) setGrown(null); }}
+                      onPaste={pasteMessage}
+                      className="min-h-[28px] w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-sm leading-normal text-[#1f1b2e] outline-none placeholder:text-[#b4b0c6]"
+                    />
+                  ) : (
+                    <span key={piece.id} className="relative block">
+                      <FeedPhoto src={piece.url} alt={piece.name || 'Imagem'} className="rounded-xl" />
+                      <button type="button" aria-label="Remover imagem" onClick={() => dropImage(piece.id)} className="absolute top-2 right-2 z-10 grid h-6 w-6 place-items-center rounded-full bg-white text-[#1f1b2e] shadow"><X className="h-3.5 w-3.5" /></button>
                     </span>
                   ))}
                 </div>
-                <input ref={imageRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files); }} />
                 {progress !== null ? (
                   <div className="mt-2">
                     <p className="mb-1 text-xs text-[#8a85a0]">{progress <= 0 ? 'Preparando...' : `Enviando ${Math.round(progress * 100)}%`}</p>
                     <div className="h-1 overflow-hidden rounded-full bg-[#ece6ff]"><div className="h-full bg-[#6644e0]" style={{ width: `${Math.round(progress * 100)}%` }} /></div>
                   </div>
                 ) : null}
-                <p className="mt-1 text-right text-[11.5px] text-[#8a85a0]">{message.length}/{MESSAGE_LIMIT}</p>
+                <p className="mt-1 text-right text-[11.5px] text-[#8a85a0]">{written}/{MESSAGE_LIMIT}</p>
               </div>
               <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[#4a4560] select-none">
                 <input type="checkbox" className="peer sr-only" checked={anonymous} onChange={(event) => setAnonymous(event.target.checked)} />
@@ -179,19 +311,22 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
           )}
         </div>
 
+        <input ref={imageRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files); }} />
         <div className="flex items-center justify-between gap-2 border-t border-[#e8e4f4] px-[26px] py-3.5">
-          {preview ? <span /> : (
-            <button type="button" aria-label="Adicionar imagem" onClick={() => imageRef.current?.click()} className="grid h-[42px] min-w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:text-[#6644e0]">
+          <div className="flex items-center gap-2">
+            <button type="button" aria-label="Adicionar imagem" onMouseDown={rememberActive} onClick={() => imageRef.current?.click()} className="grid h-[42px] min-w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:text-[#4f33b8]">
               <ImagePlus className="h-[19px] w-[19px]" strokeWidth={2} />
             </button>
-          )}
+            <button type="button" aria-label={preview ? 'Editar sugestão' : 'Visualizar sugestão'} aria-pressed={preview} onClick={() => setPreview((openPreview) => !openPreview)} className={`grid h-[42px] min-w-[42px] shrink-0 place-items-center rounded-full bg-white shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] ${preview ? 'text-[#4f33b8]' : 'text-[#6644e0] hover:text-[#4f33b8]'}`}>
+              <Eye className="h-[19px] w-[19px]" strokeWidth={2} />
+            </button>
+          </div>
           <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={() => (preview ? setPreview(false) : close(false))}>{preview ? 'Editar' : 'Cancelar'}</Button>
-          {preview ? (
-            <Button type="button" disabled={sending} onClick={() => void send()}>{sending ? 'Enviando...' : 'Enviar'}</Button>
-          ) : (
-            <Button type="button" disabled={!ready} onClick={() => setPreview(true)}>Visualizar</Button>
-          )}
+            <Button type="button" variant="ghost" onClick={() => close(false)}>Cancelar</Button>
+            <Button type="button" disabled={!ready || sending} onClick={() => void send()} className="gap-2">
+              <Send className="h-4 w-4" />
+              {sending ? 'Enviando...' : 'Enviar'}
+            </Button>
           </div>
         </div>
       </DialogContent>

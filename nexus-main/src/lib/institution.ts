@@ -44,6 +44,7 @@ export type FeedbackItem = {
   title: string;
   message: string;
   images?: SuggestionAttachment[];
+  blocks?: SuggestionBlock[];
   anonymous: boolean;
   authorId?: string | null;
   authorName: string | null;
@@ -214,12 +215,40 @@ export async function assertPermission(action: 'recognition' | 'documents') {
   await request(`/api/permissions/${action}`, { method: 'POST' });
 }
 
-export async function submitFeedback(input: { destination: FeedbackItem['destination']; type: FeedbackItem['type']; title: string; message: string; anonymous: boolean; images?: SuggestionAttachment[] }) {
-  return request<{ feedback: FeedbackItem }>('/api/feedback', { method: 'POST', body: JSON.stringify(input) });
+const FEEDBACK_CACHE = 'unica-suggestions';
+let feedbackCache: FeedbackItem[] | null = null;
+
+function readFeedbackCache() {
+  if (feedbackCache) return feedbackCache;
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(FEEDBACK_CACHE) ?? 'null') as FeedbackItem[] | null;
+    if (Array.isArray(parsed)) feedbackCache = parsed;
+  } catch {
+    feedbackCache = null;
+  }
+  return feedbackCache;
+}
+
+export function peekFeedback() {
+  return readFeedbackCache();
+}
+
+export function rememberFeedback(items: FeedbackItem[]) {
+  feedbackCache = items;
+  try { sessionStorage.setItem(FEEDBACK_CACHE, JSON.stringify(items)); } catch { /* a lista continua na memória */ }
+  return items;
+}
+
+export async function submitFeedback(input: { destination: FeedbackItem['destination']; type: FeedbackItem['type']; title: string; message: string; anonymous: boolean; images?: SuggestionAttachment[]; blocks?: SuggestionBlock[] }) {
+  const saved = await request<{ feedback: FeedbackItem }>('/api/feedback', { method: 'POST', body: JSON.stringify(input) });
+  if (feedbackCache) rememberFeedback([saved.feedback, ...feedbackCache.filter((item) => item.id !== saved.feedback.id)]);
+  return saved;
 }
 
 export async function loadFeedback() {
-  return request<{ feedback: FeedbackItem[] }>('/api/feedback');
+  const data = await request<{ feedback: FeedbackItem[] }>('/api/feedback');
+  rememberFeedback(data.feedback);
+  return data;
 }
 
 export async function updateFeedbackStatus(id: string, status: FeedbackItem['status']) {
@@ -231,7 +260,9 @@ export async function deleteFeedback(id: string) {
 }
 
 export async function replyToFeedback(id: string, text: string, attachments: SuggestionAttachment[] = [], blocks: SuggestionBlock[] = []) {
-  return request<{ feedback: FeedbackItem }>(`/api/feedback/${id}/replies`, { method: 'POST', body: JSON.stringify({ text, attachments, blocks }) });
+  const saved = await request<{ feedback: FeedbackItem }>(`/api/feedback/${id}/replies`, { method: 'POST', body: JSON.stringify({ text, attachments, blocks }) });
+  if (feedbackCache) rememberFeedback(feedbackCache.map((item) => (item.id === id ? saved.feedback : item)));
+  return saved;
 }
 
 export async function refreshMoods() {

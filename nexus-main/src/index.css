@@ -420,6 +420,18 @@ textarea.activity-desc:focus,
 textarea.activity-desc.is-open,
 textarea.document-desc:focus,
 textarea.document-desc.is-open { height: 150px; }
+textarea.suggestion-title,
+textarea.suggestion-desc {
+  resize: none;
+  line-height: 1.45;
+  transition: min-height .32s cubic-bezier(.3, 1, .4, 1), height .32s cubic-bezier(.3, 1, .4, 1), background .15s, border-color .15s;
+}
+textarea.suggestion-title { min-height: 42px; height: 42px; padding: 10px 12px; }
+textarea.suggestion-title:focus,
+textarea.suggestion-title.is-open { min-height: 88px; height: 88px; }
+.suggestion-desc { min-height: 88px; }
+.suggestion-desc:focus-within,
+.suggestion-desc.is-open { min-height: 168px; }
 textarea.activity-title::-webkit-scrollbar,
 textarea.activity-desc::-webkit-scrollbar,
 textarea.document-title::-webkit-scrollbar,
