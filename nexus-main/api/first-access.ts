@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { applyAuthResult } from '../server/auth/http.mjs';
-import { setLocalPassword } from '../server/auth/localStore.mjs';
+import { persistAccountPassword } from '../server/auth/persistPassword.mjs';
 import { resolveRequestUser } from '../server/auth/requestUser.mjs';
-import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseStore.mjs';
+import { supabaseConfigError } from '../server/auth/supabaseStore.mjs';
 import { dataDir } from '../server/dataDir.mjs';
 import { openDocuments, readDocument, writeDurableDocument } from '../server/durable.mjs';
 import { respondFirstAccess } from '../server/firstAccess.mjs';
@@ -44,18 +44,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const documents = await openDocuments(dir);
   try {
     const user = await resolveRequestUser(req, path.join(dir, 'auth.json'), []);
-    const store = supabaseAuthStore();
     await respondFirstAccess(req, res, {
       dir,
       user,
-      setPassword: async (account, password) => {
-        try {
-          if (await store.setPasswordForUser(account.id, password)) return true;
-        } catch {
-          /* o banco de contas pode estar indisponível */
-        }
-        return setLocalPassword(path.join(dir, 'auth.json'), account.email ?? '', password);
-      },
+      setPassword: async (account, password) => persistAccountPassword(account, password, dir),
       persist: persistInstitution,
       readDone: readFirstAccessPeople,
       writeDone: saveFirstAccessPerson,

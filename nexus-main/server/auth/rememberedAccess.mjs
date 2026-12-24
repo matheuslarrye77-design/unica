@@ -59,14 +59,16 @@ function cookie(name, token, { secure = false, maxAge = REMEMBER_SECONDS } = {})
   return parts.join('; ');
 }
 
-export function accessCookie(userId, birthDate, env = process.env) {
+export function accessCookie(userId, birthDate, env = process.env, email = '') {
   const id = String(userId ?? '').trim();
   const date = String(birthDate ?? '').trim();
+  const login = String(email ?? '').trim().toLowerCase();
   if (!id || !date) return '';
   const token = signPayload({
     v: 1,
     exp: Date.now() + REMEMBER_SECONDS * 1000,
     userId: id,
+    email: login,
     birthDate: date,
   }, env);
   return token ? cookie(ACCESS_COOKIE, token, { secure: secureCookie() }) : '';
@@ -87,18 +89,40 @@ export function passwordCookie(email, password, env = process.env) {
   return token ? cookie(PASSWORD_COOKIE, token, { secure: secureCookie() }) : '';
 }
 
-export function readAccessCookie(cookieHeader, userId, env = process.env) {
+export function readAccessCookie(cookieHeader, userId, env = process.env, email = '') {
   const parsed = readPayload(readCookie(cookieHeader, ACCESS_COOKIE), env);
   const id = String(userId ?? '').trim();
-  if (!parsed || !id || parsed.userId !== id) return null;
+  const login = String(email ?? '').trim().toLowerCase();
+  if (!parsed) return null;
+  const sameUser = Boolean(id && parsed.userId === id);
+  const sameEmail = Boolean(login && String(parsed.email ?? '').trim().toLowerCase() === login);
+  if (!sameUser && !sameEmail) return null;
   const birthDate = String(parsed.birthDate ?? '').trim();
   if (!birthDate) return null;
   return { birthDate, onboarded: true };
 }
 
+export function readPasswordCookie(cookieHeader, env = process.env) {
+  return readPayload(readCookie(cookieHeader, PASSWORD_COOKIE), env);
+}
+
 export function passwordCookieMatches(cookieHeader, email, password, env = process.env) {
-  const parsed = readPayload(readCookie(cookieHeader, PASSWORD_COOKIE), env);
+  const parsed = readPasswordCookie(cookieHeader, env);
   const login = String(email ?? '').trim().toLowerCase();
   if (!parsed || !login || parsed.email !== login) return false;
   return passwordMatches(password, parsed.salt, parsed.hash);
+}
+
+export function keepPersonalPasswordCookie(cookieHeader, email, password, teamPasswords = []) {
+  const parsed = readPasswordCookie(cookieHeader);
+  const login = String(email ?? '').trim().toLowerCase();
+  if (!parsed || !login || parsed.email !== login) return false;
+  if (passwordCookieMatches(cookieHeader, login, password)) return false;
+  return teamPasswords.includes(String(password ?? ''));
+}
+
+export function refreshAccessCookie(cookieHeader, user, env = process.env) {
+  const remembered = readAccessCookie(cookieHeader, user?.id, env, user?.email);
+  if (!remembered) return '';
+  return accessCookie(user?.id, remembered.birthDate, env, user?.email);
 }

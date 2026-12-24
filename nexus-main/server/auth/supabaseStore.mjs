@@ -119,6 +119,16 @@ export function supabaseAuthStore(env = process.env) {
       }).eq('id', id).select('id').maybeSingle());
       return Boolean(saved.data);
     },
+    async setPasswordForEmail(email, nextPassword) {
+      const loginId = normalizeLoginId(email);
+      if (!loginId || !nextPassword) return false;
+      const salt = randomBytes(16).toString('hex');
+      const saved = await run(db.from('unica_users').update({
+        password_hash: hashPassword(nextPassword, salt),
+        password_salt: salt,
+      }).eq('email', loginId).select('id').maybeSingle());
+      return Boolean(saved.data);
+    },
     async createUser(account, password) {
       const id = String(account?.id ?? '').trim();
       const email = String(account?.email ?? '').trim().toLowerCase();

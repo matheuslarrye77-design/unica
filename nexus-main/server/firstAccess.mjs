@@ -100,11 +100,11 @@ function readBody(req) {
 export async function respondFirstAccess(req, res, { dir, user, setPassword, persist, readDone, writeDone }) {
   if (!user) return send(res, 401, { error: 'unauthorized' });
   const done = typeof readDone === 'function' ? await readDone(dir) : {};
-  const remembered = readAccessCookie(req.headers?.cookie, user.id);
+  const remembered = readAccessCookie(req.headers?.cookie, user.id, process.env, user.email);
   if (remembered) done[user.id] = remembered;
   if (req.method === 'GET') {
     const current = readFirstAccess(dir, user.id, done);
-    const cookies = !current.needed && current.birthDate ? [accessCookie(user.id, current.birthDate)].filter(Boolean) : undefined;
+    const cookies = !current.needed && current.birthDate ? [accessCookie(user.id, current.birthDate, process.env, user.email)].filter(Boolean) : undefined;
     return send(res, 200, current, cookies);
   }
   if (req.method !== 'POST') return send(res, 405, { error: 'method' });
@@ -137,7 +137,7 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
       if (!stored) return send(res, 503, { error: 'unavailable' });
     }
     return send(res, 200, { ok: true, needed: false, birthDate }, [
-      accessCookie(user.id, birthDate),
+      accessCookie(user.id, birthDate, process.env, user.email),
       passwordCookie(user.email ?? '', password),
     ].filter(Boolean));
   } catch {

@@ -4,8 +4,21 @@ function storageKey(userId: string) {
   return userId ? `${KEY}:${userId}` : '';
 }
 
-export function rememberFirstAccess(userId: string, birthDate: string) {
-  const key = storageKey(userId);
+function emailKey(email: string) {
+  const login = email.trim().toLowerCase();
+  return login ? `${KEY}:email:${login}` : '';
+}
+
+function readKey(key: string) {
+  if (!key) return '';
+  try {
+    return localStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeKey(key: string, birthDate: string) {
   if (!key) return;
   try {
     localStorage.setItem(key, birthDate || 'done');
@@ -14,12 +27,11 @@ export function rememberFirstAccess(userId: string, birthDate: string) {
   }
 }
 
-export function readRememberedFirstAccess(userId: string) {
-  const key = storageKey(userId);
-  if (!key) return '';
-  try {
-    return localStorage.getItem(key) ?? '';
-  } catch {
-    return '';
-  }
+export function rememberFirstAccess(userId: string, birthDate: string, email = '') {
+  writeKey(storageKey(userId), birthDate);
+  writeKey(emailKey(email), birthDate);
+}
+
+export function readRememberedFirstAccess(userId: string, email = '') {
+  return readKey(storageKey(userId)) || readKey(emailKey(email));
 }

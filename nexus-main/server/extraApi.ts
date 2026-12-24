@@ -14,6 +14,7 @@ import { hashPassword, normalizeLoginId } from './auth/credentials.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './auth/flow.mjs';
 import { applyAuthResult } from './auth/http.mjs';
 import { createLocalStore, hasLocalPassword, localPasswordMatches, setLocalPassword } from './auth/localStore.mjs';
+import { persistAccountPassword } from './auth/persistPassword.mjs';
 import { supabaseAuthStore, supabaseConfigError } from './auth/supabaseStore.mjs';
 import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD, withTeamAccounts } from './auth/teamAccounts.mjs';
 import { respondFirstAccess } from './firstAccess.mjs';
@@ -2190,16 +2191,7 @@ export function extraApi(): Connect.NextHandleFunction {
         await respondFirstAccess(req, res, {
           dir,
           user,
-          setPassword: async (account, password) => {
-            if (!supabaseConfigError()) {
-              try {
-                if (await supabaseAuthStore().setPasswordForUser(account.id, password)) return true;
-              } catch {
-                /* o banco de contas pode estar indisponível */
-              }
-            }
-            return setLocalPassword(authFile, account.email ?? '', password);
-          },
+          setPassword: async (account, password) => persistAccountPassword(account, password, dir),
           persist: async () => {
             if (!process.env.VERCEL) return true;
             try {

@@ -590,7 +590,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       if (req.method === 'GET' && url === '/api/people') {
         const done = await readFirstAccessPeople(dir);
         const user = await userFrom(req);
-        const remembered = user ? readAccessCookie(req.headers.cookie, user.id) : null;
+        const remembered = user ? readAccessCookie(req.headers.cookie, user.id, process.env, String((user as { email?: string }).email ?? '')) : null;
         if (user && remembered) done[user.id] = remembered;
         send(res, 200, { people: mergeFirstAccessPeople(load().people, done) });
         return;

@@ -99,12 +99,7 @@ function fallbackPasswordMatches(dir, email, password, cookieHeader) {
   return password === INITIAL_TEAM_PASSWORD || password === PREVIOUS_TEAM_PASSWORD;
 }
 
-export function rememberedPasswordLogin(dir, body, cookieHeader) {
-  const loginId = normalizeLoginId(body?.email);
-  const password = String(body?.password ?? '');
-  if (!loginId || !password) return null;
-  const user = findFallbackAccount(dir, loginId);
-  if (!user || !passwordCookieMatches(cookieHeader, user.email, password)) return null;
+function signedLogin(user) {
   const token = signSession(user);
   if (!token) return null;
   return {
@@ -114,17 +109,31 @@ export function rememberedPasswordLogin(dir, body, cookieHeader) {
   };
 }
 
+export function rememberedPasswordLogin(dir, body, cookieHeader) {
+  const loginId = normalizeLoginId(body?.email);
+  const password = String(body?.password ?? '');
+  if (!loginId || !password) return null;
+  const user = findFallbackAccount(dir, loginId);
+  if (!user || !passwordCookieMatches(cookieHeader, user.email, password)) return null;
+  return signedLogin(user);
+}
+
+export function localPersonalLogin(dir, body) {
+  const loginId = normalizeLoginId(body?.email);
+  const password = String(body?.password ?? '');
+  if (!loginId || !password) return null;
+  const user = findFallbackAccount(dir, loginId);
+  if (!user) return null;
+  const local = authFiles(dir).some((file) => localPasswordMatches(file, user.email, password));
+  if (!local) return null;
+  return signedLogin(user);
+}
+
 export function fallbackLogin(dir, body, cookieHeader) {
   const loginId = normalizeLoginId(body?.email);
   const password = String(body?.password ?? '');
   if (!loginId || !password) return { status: 400, body: { error: 'fields' } };
   const user = findFallbackAccount(dir, loginId);
   if (!user || !fallbackPasswordMatches(dir, user.email, password, cookieHeader)) return null;
-  const token = signSession(user);
-  if (!token) return null;
-  return {
-    status: 200,
-    body: { user },
-    cookie: sessionCookie(token, { secure: secureCookie() }),
-  };
+  return signedLogin(user);
 }

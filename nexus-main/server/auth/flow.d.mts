@@ -25,5 +25,5 @@ export type AuthResult = {
 export function configError(): AuthResult;
 export function performLogin(store: AuthStore, body: { email?: string; password?: string }): Promise<AuthResult>;
 export function performSession(store: AuthStore, cookieHeader: string | undefined): Promise<AuthResult>;
-export function performPasswordChange(store: AuthStore, body: { current?: string; next?: string }): Promise<AuthResult>;
+export function performPasswordChange(store: AuthStore, body: { current?: string; next?: string; email?: string }): Promise<AuthResult>;
 export function performLogout(store: AuthStore, cookieHeader: string | undefined): Promise<AuthResult>;

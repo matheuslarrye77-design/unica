@@ -436,7 +436,7 @@ export const FirstAccessPage: FC = () => {
         setBusy(false);
         return;
       }
-      rememberFirstAccess(actor().id, `${year}-${pad(month)}-${pad(day)}`);
+      rememberFirstAccess(actor().id, `${year}-${pad(month)}-${pad(day)}`, actor().email);
       const button = finishRef.current;
       const welcome = welcomeRef.current;
       if (button && welcome) {
@@ -463,7 +463,7 @@ export const FirstAccessPage: FC = () => {
       setEntering(false);
       return;
     }
-    rememberFirstAccess(actor().id, birthDate);
+    rememberFirstAccess(actor().id, birthDate, actor().email);
     markFirstAccessDone(actor().id, birthDate);
   }
 

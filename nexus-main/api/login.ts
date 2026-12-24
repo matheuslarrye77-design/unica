@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { fallbackLogin, rememberedPasswordLogin } from '../server/auth/fallbackLogin.mjs';
-import { passwordCookie } from '../server/auth/rememberedAccess.mjs';
+import { fallbackLogin, localPersonalLogin, rememberedPasswordLogin } from '../server/auth/fallbackLogin.mjs';
+import { persistAccountPassword } from '../server/auth/persistPassword.mjs';
+import { keepPersonalPasswordCookie, passwordCookie, refreshAccessCookie } from '../server/auth/rememberedAccess.mjs';
 import { performLogin, type AuthResult } from '../server/auth/flow.mjs';
 import { applyAuthResult, readRequestBody } from '../server/auth/http.mjs';
 import { normalizeLoginId, passwordMatches } from '../server/auth/credentials.mjs';
@@ -9,16 +10,34 @@ import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD } from '
 import { dataDir } from '../server/dataDir.mjs';
 import { openDocuments } from '../server/durable.mjs';
 
+const TEAM_PASSWORDS = [INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD];
+
 function unavailableLogin(dir: string, body: { email?: string; password?: string }, cookieHeader?: string) {
   return fallbackLogin(dir, body, cookieHeader) ?? { status: 503, body: { error: 'unavailable' } };
 }
 
-function rememberLogin(result: AuthResult, password: string): AuthResult {
+function rememberLogin(result: AuthResult, password: string, cookieHeader?: string): AuthResult {
   if (result.status !== 200 || !password) return result;
   const email = String(result.body.user?.email ?? '');
-  const remembered = passwordCookie(email, password);
-  if (!remembered) return result;
-  return { ...result, cookies: [result.cookie, remembered].filter((item): item is string => Boolean(item)) };
+  const cookies = [result.cookie].filter((item): item is string => Boolean(item));
+  if (!keepPersonalPasswordCookie(cookieHeader, email, password, TEAM_PASSWORDS)) {
+    const remembered = passwordCookie(email, password);
+    if (remembered) cookies.push(remembered);
+  }
+  const access = refreshAccessCookie(cookieHeader, result.body.user);
+  if (access) cookies.push(access);
+  return cookies.length ? { ...result, cookies } : result;
+}
+
+function recoverPersonalPassword(
+  dir: string,
+  body: { email?: string; password?: string },
+  cookieHeader: string | undefined,
+  result: AuthResult,
+) {
+  if (result.status === 503 && result.body.error === 'unavailable') return unavailableLogin(dir, body, cookieHeader);
+  if (result.status === 401) return rememberedPasswordLogin(dir, body, cookieHeader) ?? localPersonalLogin(dir, body) ?? result;
+  return result;
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
@@ -40,6 +59,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
   const dir = dataDir();
   const documents = await openDocuments(dir);
+  const cookieHeader = req.headers.cookie;
+  const password = String(body.password ?? '');
   try {
     const store = supabaseAuthStore();
     const loginId = normalizeLoginId(body.email ?? '');
@@ -52,15 +73,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
     }
     const result = await performLogin(store, body);
-    const cookieHeader = req.headers.cookie;
-    const recovered = result.status === 503 && result.body.error === 'unavailable'
-      ? unavailableLogin(dir, body, cookieHeader)
-      : result.status === 401
-        ? rememberedPasswordLogin(dir, body, cookieHeader) ?? result
-        : result;
-    applyAuthResult(res, rememberLogin(recovered, String(body.password ?? '')));
+    const recovered = recoverPersonalPassword(dir, body, cookieHeader, result);
+    if (recovered.status === 200 && password && !TEAM_PASSWORDS.includes(password)) {
+      try {
+        await persistAccountPassword(recovered.body.user, password, dir);
+      } catch {
+        console.error('[unica] password write', 'failed');
+      }
+    }
+    applyAuthResult(res, rememberLogin(recovered, password, cookieHeader));
   } catch {
-    applyAuthResult(res, rememberLogin(unavailableLogin(dir, body, req.headers.cookie), String(body.password ?? '')));
+    applyAuthResult(res, rememberLogin(unavailableLogin(dir, body, cookieHeader), password, cookieHeader));
   } finally {
     try {
       await documents.flush();

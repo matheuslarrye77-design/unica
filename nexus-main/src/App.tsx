@@ -61,26 +61,26 @@ const FirstAccessGate: FC<{ children: ReactNode }> = ({ children }) => {
     let alive = true;
     void fetch('/api/first-access', { credentials: 'include' })
       .then(async (response) => {
-        if (!response.ok) return readRememberedFirstAccess(user.id) ? 'done' as const : 'needed' as const;
+        if (!response.ok) return readRememberedFirstAccess(user.id, user.email) ? 'done' as const : 'needed' as const;
         const data = await response.json() as { needed?: boolean; birthDate?: string };
         if (!data.needed) {
           markFirstAccessDone(user.id, data.birthDate ?? '');
-          rememberFirstAccess(user.id, data.birthDate ?? '');
+          rememberFirstAccess(user.id, data.birthDate ?? '', user.email);
           return 'done' as const;
         }
-        return readRememberedFirstAccess(user.id) ? 'done' as const : 'needed' as const;
+        return readRememberedFirstAccess(user.id, user.email) ? 'done' as const : 'needed' as const;
       })
-      .catch(() => (readRememberedFirstAccess(user.id) ? 'done' as const : 'needed' as const))
+      .catch(() => (readRememberedFirstAccess(user.id, user.email) ? 'done' as const : 'needed' as const))
       .then((state) => {
         if (alive) setRemote(state);
       });
     return () => {
       alive = false;
     };
-  }, [user.id]);
+  }, [user.id, user.email]);
   if (!LOGIN_REQUIRED) return children;
   const person = institution.people[user.id];
-  const remembered = readRememberedFirstAccess(user.id);
+  const remembered = readRememberedFirstAccess(user.id, user.email);
   if (remembered || person?.onboarded || person?.birthDate || remote === 'done') {
     if (remembered && !person?.onboarded && !person?.birthDate) markFirstAccessDone(user.id, remembered === 'done' ? '' : remembered);
     return children;

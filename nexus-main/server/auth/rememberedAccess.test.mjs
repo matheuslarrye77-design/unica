@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accessCookie, passwordCookie, passwordCookieMatches, readAccessCookie } from './rememberedAccess.mjs';
+import { accessCookie, keepPersonalPasswordCookie, passwordCookie, passwordCookieMatches, readAccessCookie } from './rememberedAccess.mjs';
 import { fallbackLogin, rememberedPasswordLogin } from './fallbackLogin.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,8 +18,13 @@ test('o primeiro acesso e a senha ficam no cookie assinado', () => {
     const password = passwordCookie('matheus.larrie@unica.local', 'Senha123@');
     assert.equal(readAccessCookie(cookieHeader(access), '1')?.birthDate, '2000-06-15');
     assert.equal(readAccessCookie(cookieHeader(access), '2'), null);
+    const named = accessCookie('uuid-9', '2000-06-15', process.env, 'matheus.larrie@unica.local');
+    assert.equal(readAccessCookie(cookieHeader(named), '1', process.env, 'matheus.larrie@unica.local')?.birthDate, '2000-06-15');
     assert.equal(passwordCookieMatches(cookieHeader(password), 'matheus.larrie@unica.local', 'Senha123@'), true);
     assert.equal(passwordCookieMatches(cookieHeader(password), 'matheus.larrie@unica.local', 'outra'), false);
+    const personal = passwordCookie('matheus.larrie@unica.local', 'MinhaSenha1');
+    assert.equal(keepPersonalPasswordCookie(cookieHeader(personal), 'matheus.larrie@unica.local', 'Senha123@', ['Senha123@', '12345']), true);
+    assert.equal(keepPersonalPasswordCookie(cookieHeader(personal), 'matheus.larrie@unica.local', 'MinhaSenha1', ['Senha123@', '12345']), false);
   } finally {
     if (previous === undefined) delete process.env.SUPABASE_SECRET_KEY;
     else process.env.SUPABASE_SECRET_KEY = previous;
