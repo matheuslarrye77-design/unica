@@ -158,7 +158,7 @@ function recountPoll(poll, votes, voteSets) {
     for (const [userId, picked] of Object.entries(voteSets && typeof voteSets === 'object' ? voteSets : {})) {
       if (Array.isArray(picked) && picked.includes(option.id)) counted.add(userId);
     }
-    return { ...option, votes: counted.size || Number(option.votes) || 0 };
+    return { ...option, votes: Math.max(counted.size, Number(option.votes) || 0) };
   });
 }
 

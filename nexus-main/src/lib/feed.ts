@@ -233,7 +233,7 @@ export function readCachedFeed(): FeedPayload | null {
   try {
     const parsed = JSON.parse(sessionStorage.getItem(key) ?? 'null') as FeedPayload | null;
     if (!parsed || !Array.isArray(parsed.posts) || !Array.isArray(parsed.reposts)) return null;
-    return parsed;
+    return applySavedVotes(parsed);
   } catch {
     return null;
   }
@@ -249,13 +249,75 @@ function writeCachedFeed(feed: FeedPayload) {
   }
 }
 
+type SavedVote = {
+  votedId?: string | null;
+  votedIds?: string[];
+  poll?: SocialPost['poll'];
+};
+
+function voteCacheKey() {
+  const owner = LOGIN_REQUIRED ? (getSessionUser()?.id ?? '') : getDemoId();
+  return owner ? `unica-feed-votes:${owner}` : '';
+}
+
+function voteIds(post: Pick<SocialPost, 'votedId' | 'votedIds'>) {
+  return [...(post.votedIds?.length ? post.votedIds : post.votedId ? [post.votedId] : [])].sort().join('|');
+}
+
+function readSavedVotes() {
+  const key = voteCacheKey();
+  if (!key) return {} as Record<string, SavedVote>;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, SavedVote>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function rememberVote(post: SocialPost) {
+  const key = voteCacheKey();
+  if (!key || !post.poll) return;
+  const saved = readSavedVotes();
+  saved[post.id] = {
+    votedId: post.votedId ?? null,
+    votedIds: post.votedIds ?? (post.votedId ? [post.votedId] : []),
+    poll: post.poll,
+  };
+  try {
+    localStorage.setItem(key, JSON.stringify(saved));
+  } catch {
+    /* o voto continua na tela mesmo se o navegador recusar o armazenamento */
+  }
+}
+
+function applySavedVotes(feed: FeedPayload): FeedPayload {
+  const saved = readSavedVotes();
+  return {
+    ...feed,
+    posts: feed.posts.map((post) => {
+      const vote = saved[post.id];
+      if (!vote || !post.poll) return post;
+      if (voteIds(post) === voteIds(vote)) return post;
+      const votedIds = vote.votedIds?.length ? vote.votedIds : vote.votedId ? [vote.votedId] : [];
+      return {
+        ...post,
+        votedId: vote.votedId ?? votedIds[0] ?? null,
+        votedIds,
+        poll: vote.poll?.length ? vote.poll : post.poll,
+      };
+    }),
+  };
+}
+
 let feedInflight: Promise<FeedPayload> | null = null;
 
 export function loadFeed() {
   if (!feedInflight) {
     feedInflight = request<FeedPayload>('/api/feed').then((feed) => {
-      writeCachedFeed(feed);
-      return feed;
+      const next = applySavedVotes(feed);
+      writeCachedFeed(next);
+      return next;
     }).finally(() => {
       feedInflight = null;
     });
@@ -276,7 +338,10 @@ export function likeFeedPost(id: string, kind: 'like' | 'love') {
 }
 
 export function voteFeedPost(id: string, optionId: string) {
-  return request<{ post: SocialPost }>(`/api/feed/${id}/vote`, { method: 'POST', body: JSON.stringify({ optionId }) });
+  return request<{ post: SocialPost }>(`/api/feed/${id}/vote`, { method: 'POST', body: JSON.stringify({ optionId }) }).then((result) => {
+    rememberVote(result.post);
+    return result;
+  });
 }
 
 export function saveFeedPost(id: string) {
