@@ -87,7 +87,7 @@ async function accountRest(path, { method = 'GET', body } = {}, env = process.en
         Prefer: 'return=representation',
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(20000),
     });
   } catch (error) {
     console.error('[unica-auth] database', error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'network');
