@@ -1,5 +1,6 @@
 import { loadInstitution, markFirstAccessDone } from '@/lib/institution';
 import { rememberFirstAccess } from '@/lib/firstAccessMemory';
+import { rememberPasswordToken } from '@/lib/passwordMemory';
 import { actor } from '@/lib/session';
 import { useEffect, useRef, useState, type FC } from 'react';
 import './firstAccess.css';
@@ -436,7 +437,9 @@ export const FirstAccessPage: FC = () => {
         setBusy(false);
         return;
       }
+      const saved = await response.json().catch(() => ({})) as { remember?: string };
       rememberFirstAccess(actor().id, `${year}-${pad(month)}-${pad(day)}`, actor().email);
+      if (saved.remember) rememberPasswordToken(actor().email, saved.remember);
       const button = finishRef.current;
       const welcome = welcomeRef.current;
       if (button && welcome) {

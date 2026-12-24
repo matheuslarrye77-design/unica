@@ -9,7 +9,7 @@ export function passwordRules(password: string): { up: boolean; len: boolean; nu
 export function passwordOk(password: string): boolean;
 export function validBirthDate(value: string, now?: Date): string;
 export function personNeedsFirstAccess(person: { onboarded?: boolean; birthDate?: string } | undefined): boolean;
-export function readFirstAccess(dir: string, userId: string, done?: Record<string, { birthDate?: string; onboarded?: boolean }>): { needed: boolean; birthDate: string };
+export function readFirstAccess(dir: string, userId: string, done?: Record<string, { birthDate?: string; onboarded?: boolean }>, email?: string): { needed: boolean; birthDate: string };
 export function saveFirstAccess(dir: string, userId: string, birthDate: string): Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }>;
 export function respondFirstAccess(
   req: IncomingMessage,
@@ -20,6 +20,6 @@ export function respondFirstAccess(
     setPassword: (user: FirstAccessUser, password: string) => Promise<boolean>;
     persist?: (dir: string) => Promise<boolean>;
     readDone?: (dir: string) => Promise<Record<string, { birthDate?: string; onboarded?: boolean }>>;
-    writeDone?: (dir: string, userId: string, birthDate: string) => Promise<boolean>;
+    writeDone?: (dir: string, userId: string, birthDate: string, email?: string) => Promise<boolean>;
   },
 ): Promise<void>;

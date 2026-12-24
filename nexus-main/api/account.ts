@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { persistAccountPassword } from '../server/auth/persistPassword.mjs';
-import { passwordCookie } from '../server/auth/rememberedAccess.mjs';
+import { passwordCookie, passwordToken } from '../server/auth/rememberedAccess.mjs';
 import { performPasswordChange } from '../server/auth/flow.mjs';
 import { applyAuthResult, readRequestBody } from '../server/auth/http.mjs';
 import { resolveRequestUser } from '../server/auth/requestUser.mjs';
@@ -34,5 +34,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
   await persistAccountPassword(user, String(body.next), dir);
   const remembered = passwordCookie(user.email ?? '', String(body.next));
-  applyAuthResult(res, remembered ? { ...result, cookies: [remembered] } : result);
+  const remember = passwordToken(user.email ?? '', String(body.next));
+  applyAuthResult(res, {
+    ...result,
+    body: remember ? { ...result.body, remember } : result.body,
+    cookies: remembered ? [remembered] : undefined,
+  });
 }

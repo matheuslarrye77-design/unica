@@ -1,6 +1,7 @@
 import { currentUser } from '@/data/mockData';
 import { profilePhoto, subscribeProfilePhoto } from '@/lib/appearance';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
+import { readPasswordToken, rememberPasswordToken } from '@/lib/passwordMemory';
 import { useSyncExternalStore } from 'react';
 
 let rosterAvatar = (_authorId: string | undefined, _author: string) => '';
@@ -131,14 +132,18 @@ export async function login(email: string, password: string) {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, remember: readPasswordToken(email) }),
   });
-  const data = await response.json().catch(() => ({})) as { error?: string; user?: SessionUser };
+  const data = await response.json().catch(() => ({})) as { error?: string; user?: SessionUser; remember?: string };
   if (!response.ok || !data.user) {
     throw new Error(data.error === 'config' || data.error === 'unavailable' ? 'unavailable' : 'invalid');
   }
   localStorage.setItem(USER, JSON.stringify(data.user));
   localStorage.removeItem(TOKEN);
+  if (data.remember) {
+    rememberPasswordToken(email, data.remember);
+    rememberPasswordToken(data.user.email, data.remember);
+  }
   return data.user;
 }
 

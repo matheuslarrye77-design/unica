@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessCookie, passwordCookie, readAccessCookie } from './auth/rememberedAccess.mjs';
+import { accessCookie, passwordCookie, passwordToken, readAccessCookie } from './auth/rememberedAccess.mjs';
 
 export function passwordRules(password) {
   const value = String(password ?? '');
@@ -50,10 +50,11 @@ function loadInstitution(dir) {
   }
 }
 
-export function readFirstAccess(dir, userId, done) {
+export function readFirstAccess(dir, userId, done, email = '') {
   const store = loadInstitution(dir);
-  const person = store.people?.[userId];
-  const record = done?.[userId];
+  const login = String(email ?? '').trim().toLowerCase();
+  const person = store.people?.[userId] || (login ? store.people?.[login] : null);
+  const record = done?.[userId] || (login ? done?.[login] : null);
   const birthDate = record?.birthDate || person?.birthDate || '';
   const completed = Boolean(record?.onboarded || person?.onboarded || birthDate);
   return {
@@ -103,13 +104,13 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
   const remembered = readAccessCookie(req.headers?.cookie, user.id, process.env, user.email);
   if (remembered) done[user.id] = remembered;
   if (req.method === 'GET') {
-    const current = readFirstAccess(dir, user.id, done);
+    const current = readFirstAccess(dir, user.id, done, user.email);
     const cookies = !current.needed && current.birthDate ? [accessCookie(user.id, current.birthDate, process.env, user.email)].filter(Boolean) : undefined;
     return send(res, 200, current, cookies);
   }
   if (req.method !== 'POST') return send(res, 405, { error: 'method' });
 
-  const current = readFirstAccess(dir, user.id, done);
+  const current = readFirstAccess(dir, user.id, done, user.email);
   if (!current.needed) return send(res, 200, { ok: true, needed: false, birthDate: current.birthDate });
 
   let body = {};
@@ -129,14 +130,14 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
     if (!saved) return send(res, 500, { error: 'password' });
     saveFirstAccess(dir, user.id, birthDate);
     if (typeof writeDone === 'function') {
-      const remembered = await writeDone(dir, user.id, birthDate);
+      const remembered = await writeDone(dir, user.id, birthDate, user.email);
       if (!remembered) return send(res, 503, { error: 'unavailable' });
     }
     if (typeof persist === 'function') {
       const stored = await persist(dir);
       if (!stored) return send(res, 503, { error: 'unavailable' });
     }
-    return send(res, 200, { ok: true, needed: false, birthDate }, [
+    return send(res, 200, { ok: true, needed: false, birthDate, remember: passwordToken(user.email ?? '', password) }, [
       accessCookie(user.id, birthDate, process.env, user.email),
       passwordCookie(user.email ?? '', password),
     ].filter(Boolean));

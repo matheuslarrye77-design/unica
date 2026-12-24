@@ -3,6 +3,7 @@ export const PASSWORD_COOKIE: string;
 export const REMEMBER_SECONDS: number;
 export function accessCookie(userId: string, birthDate: string, env?: NodeJS.ProcessEnv, email?: string): string;
 export function passwordCookie(email: string, password: string, env?: NodeJS.ProcessEnv): string;
+export function passwordToken(email: string, password: string, env?: NodeJS.ProcessEnv): string;
 export function readAccessCookie(
   cookieHeader: string | undefined,
   userId: string,
@@ -18,6 +19,21 @@ export function passwordCookieMatches(
   email: string,
   password: string,
   env?: NodeJS.ProcessEnv,
+): boolean;
+export function readPasswordToken(
+  token: string | undefined,
+  env?: NodeJS.ProcessEnv,
+): { email?: string; salt?: string; hash?: string; personal?: boolean } | null;
+export function passwordTokenMatches(
+  token: string | undefined,
+  email: string,
+  password: string,
+  env?: NodeJS.ProcessEnv,
+): boolean;
+export function holdsPersonalPassword(
+  record: { email?: string; salt?: string; hash?: string; personal?: boolean } | null | undefined,
+  email: string,
+  teamPasswords?: string[],
 ): boolean;
 export function keepPersonalPasswordCookie(
   cookieHeader: string | undefined,

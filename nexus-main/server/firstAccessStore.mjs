@@ -54,11 +54,13 @@ export async function readFirstAccessPeople(dir) {
   return people;
 }
 
-export async function saveFirstAccessPerson(dir, userId, birthDate) {
+export async function saveFirstAccessPerson(dir, userId, birthDate, email = '') {
   const id = String(userId ?? '').trim();
+  const login = String(email ?? '').trim().toLowerCase();
   const date = String(birthDate ?? '').trim();
   if (!id || !date) return false;
   const people = { ...(await readFirstAccessPeople(dir)), [id]: { birthDate: date, onboarded: true } };
+  if (login) people[login] = { birthDate: date, onboarded: true };
   writeLocal(dir, people);
   if (!process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN && !process.env.SUPABASE_URL) return true;
   try {

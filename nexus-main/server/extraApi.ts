@@ -19,6 +19,7 @@ import { supabaseAuthStore, supabaseConfigError } from './auth/supabaseStore.mjs
 import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD, withTeamAccounts } from './auth/teamAccounts.mjs';
 import { respondFirstAccess } from './firstAccess.mjs';
 import { readFirstAccessPeople, saveFirstAccessPerson } from './firstAccessStore.mjs';
+import { hasPasswordRecord } from './passwordVault.mjs';
 import { isLeader } from './auth/permissions.mjs';
 import { handleBirthdayCard } from './birthdayCard.mjs';
 import { handleCelebrations } from './celebrations/api.mjs';
@@ -2203,7 +2204,14 @@ export function extraApi(): Connect.NextHandleFunction {
               return fs.existsSync(path.join(dir, 'institution.json')) || fs.existsSync(path.join(dir, 'first-access.json'));
             }
           },
-          readDone: readFirstAccessPeople,
+          readDone: async (folder) => {
+            const done = await readFirstAccessPeople(folder);
+            const email = String(user?.email ?? '').trim().toLowerCase();
+            if (!email || !user?.id) return done;
+            if (!(await hasPasswordRecord(folder, email))) return done;
+            const current = done[user.id] || done[email] || { birthDate: '', onboarded: true };
+            return { ...done, [user.id]: { ...current, onboarded: true }, [email]: { ...(done[email] || current), onboarded: true } };
+          },
           writeDone: saveFirstAccessPerson,
         });
         return;

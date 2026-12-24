@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accessCookie, keepPersonalPasswordCookie, passwordCookie, passwordCookieMatches, readAccessCookie } from './rememberedAccess.mjs';
+import { accessCookie, keepPersonalPasswordCookie, passwordCookie, passwordCookieMatches, passwordToken, passwordTokenMatches, readAccessCookie } from './rememberedAccess.mjs';
 import { fallbackLogin, rememberedPasswordLogin } from './fallbackLogin.mjs';
+import { passwordRecordMatches, savePasswordRecord } from '../passwordVault.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,8 +43,24 @@ test('a senha guardada no cookie entra de novo quando o banco esquece', () => {
     const login = fallbackLogin(dir, { email: 'matheus.larrie@unica.local', password: 'MinhaSenha1' }, cookieHeader(password));
     assert.equal(login.status, 200);
     assert.equal(login.body.user.email, 'matheus.larrie@unica.local');
+    const blocked = fallbackLogin(dir, { email: 'matheus.larrie@unica.local', password: 'Senha123@' }, cookieHeader(password));
+    assert.equal(blocked, null);
+    const token = passwordToken('matheus.larrie@unica.local', 'MinhaSenha1');
+    assert.equal(passwordTokenMatches(token, 'matheus.larrie@unica.local', 'MinhaSenha1'), true);
+    const tokenLogin = rememberedPasswordLogin(dir, { email: 'matheus.larrie@unica.local', password: 'MinhaSenha1', remember: token }, '');
+    assert.equal(tokenLogin.status, 200);
   } finally {
     if (previous === undefined) delete process.env.SUPABASE_SECRET_KEY;
     else process.env.SUPABASE_SECRET_KEY = previous;
   }
+});
+
+test('a senha pessoal fica no registro do e-mail depois de sumir o arquivo local', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unica-vault-'));
+  assert.equal(await savePasswordRecord(dir, 'matheus.larrie@unica.local', 'MinhaSenha1'), true);
+  const saved = fs.readFileSync(path.join(dir, 'account-passwords.json'), 'utf8');
+  fs.rmSync(path.join(dir, 'account-passwords.json'));
+  fs.writeFileSync(path.join(dir, 'account-passwords.json'), saved);
+  assert.equal(await passwordRecordMatches(dir, 'matheus', 'MinhaSenha1'), true);
+  assert.equal(await passwordRecordMatches(dir, 'matheus.larrie@unica.local', 'Senha123@'), false);
 });

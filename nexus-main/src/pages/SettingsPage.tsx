@@ -6,6 +6,7 @@ import { uploadMedia } from '@/lib/feed';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { refreshTeam } from '@/lib/useTeamDirectory';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
+import { rememberPasswordToken } from '@/lib/passwordMemory';
 import { savePersonPrefs, saveRamal, useInstitution } from '@/lib/institution';
 import { askComputerNotices } from '@/components/NotificationHost';
 import { AtSign, Camera, Mail, MessageSquare, Plus, Reply, Settings, Smile } from 'lucide-react';
@@ -135,7 +136,7 @@ export const SettingsPage: FC = () => {
         },
         body: JSON.stringify({ current, next, email: user.email }),
       });
-      const body = await response.json().catch(() => ({})) as { error?: string };
+      const body = await response.json().catch(() => ({})) as { error?: string; remember?: string };
       if (!response.ok) {
         if (body.error === 'invalid') {
           setPwBad('current');
@@ -151,6 +152,7 @@ export const SettingsPage: FC = () => {
       setCurrent('');
       setNext('');
       setConfirm('');
+      if (body.remember) rememberPasswordToken(user.email, body.remember);
       toast.success('Senha redefinida.');
     } catch {
       toast.error('Não foi possível redefinir a senha.');

@@ -3,12 +3,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { applyAuthResult } from '../server/auth/http.mjs';
 import { persistAccountPassword } from '../server/auth/persistPassword.mjs';
+import { holdsPersonalPassword, readPasswordCookie } from '../server/auth/rememberedAccess.mjs';
 import { resolveRequestUser } from '../server/auth/requestUser.mjs';
 import { supabaseConfigError } from '../server/auth/supabaseStore.mjs';
+import { INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD } from '../server/auth/teamAccounts.mjs';
 import { dataDir } from '../server/dataDir.mjs';
 import { openDocuments, readDocument, writeDurableDocument } from '../server/durable.mjs';
 import { respondFirstAccess } from '../server/firstAccess.mjs';
 import { mergeFirstAccessPeople, readFirstAccessPeople, saveFirstAccessPerson } from '../server/firstAccessStore.mjs';
+import { hasPasswordRecord } from '../server/passwordVault.mjs';
 
 async function persistInstitution(dir: string) {
   const file = path.join(dir, 'institution.json');
@@ -49,7 +52,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       user,
       setPassword: async (account, password) => persistAccountPassword(account, password, dir),
       persist: persistInstitution,
-      readDone: readFirstAccessPeople,
+      readDone: async (folder) => {
+        const done = await readFirstAccessPeople(folder);
+        const email = String(user?.email ?? '').trim().toLowerCase();
+        const personal = Boolean(email) && (
+          holdsPersonalPassword(readPasswordCookie(req.headers.cookie), email, [INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD])
+          || await hasPasswordRecord(folder, email)
+        );
+        if (!personal || !user?.id) return done;
+        const current = done[user.id] || done[email] || { birthDate: '', onboarded: true };
+        return { ...done, [user.id]: { ...current, onboarded: true }, [email]: { ...(done[email] || current), onboarded: true } };
+      },
       writeDone: saveFirstAccessPerson,
     });
   } finally {

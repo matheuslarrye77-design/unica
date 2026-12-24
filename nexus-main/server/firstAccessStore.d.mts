@@ -3,4 +3,4 @@ export function mergeFirstAccessPeople(
   done: Record<string, { birthDate?: string; onboarded?: boolean }>,
 ): Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }>;
 export function readFirstAccessPeople(dir: string): Promise<Record<string, { birthDate?: string; onboarded?: boolean }>>;
-export function saveFirstAccessPerson(dir: string, userId: string, birthDate: string): Promise<boolean>;
+export function saveFirstAccessPerson(dir: string, userId: string, birthDate: string, email?: string): Promise<boolean>;

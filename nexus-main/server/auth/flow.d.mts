@@ -17,7 +17,7 @@ export type AuthStore = {
 
 export type AuthResult = {
   status: number;
-  body: { error?: string; user?: PublicUser; ok?: boolean };
+  body: { error?: string; user?: PublicUser; ok?: boolean; remember?: string };
   cookie?: string;
   cookies?: string[];
 };

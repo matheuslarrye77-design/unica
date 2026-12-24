@@ -5,11 +5,12 @@ import { normalizeLoginId, passwordMatches } from './credentials.mjs';
 import { builtinAccounts } from './builtinAccounts.mjs';
 import { ghostAccounts } from './ghostAccounts.mjs';
 import { localPasswordMatches } from './localStore.mjs';
-import { passwordCookieMatches } from './rememberedAccess.mjs';
+import { holdsPersonalPassword, passwordCookieMatches, passwordTokenMatches, readPasswordCookie, readPasswordToken } from './rememberedAccess.mjs';
 import { signSession } from './signedSession.mjs';
 
 const INITIAL_TEAM_PASSWORD = 'Senha123@';
 const PREVIOUS_TEAM_PASSWORD = '12345';
+const TEAM_PASSWORDS = [INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD];
 
 const TEAM_FALLBACK = [
   ['tm-1', 'Alexandra Mitchell', 'Líder'],
@@ -93,9 +94,32 @@ function sharedPasswordMatches(file, password) {
   }
 }
 
-function fallbackPasswordMatches(dir, email, password, cookieHeader) {
+function localPersonalStored(dir, email) {
+  return authFiles(dir).some((file) => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const record = parsed?.passwords?.[email];
+      if (!record?.salt || !record?.hash) return false;
+      return !TEAM_PASSWORDS.some((item) => passwordMatches(item, record.salt, record.hash));
+    } catch {
+      return false;
+    }
+  });
+}
+
+export function rememberedPersonalPassword(dir, email, cookieHeader, remember) {
+  const login = String(email ?? '').trim().toLowerCase();
+  if (!login) return false;
+  if (holdsPersonalPassword(readPasswordCookie(cookieHeader), login, TEAM_PASSWORDS)) return true;
+  if (holdsPersonalPassword(readPasswordToken(remember), login, TEAM_PASSWORDS)) return true;
+  return localPersonalStored(dir, login);
+}
+
+function fallbackPasswordMatches(dir, email, password, cookieHeader, remember) {
   if (passwordCookieMatches(cookieHeader, email, password)) return true;
+  if (passwordTokenMatches(remember, email, password)) return true;
   if (authFiles(dir).some((file) => localPasswordMatches(file, email, password) || sharedPasswordMatches(file, password))) return true;
+  if (rememberedPersonalPassword(dir, email, cookieHeader, remember)) return false;
   return password === INITIAL_TEAM_PASSWORD || password === PREVIOUS_TEAM_PASSWORD;
 }
 
@@ -109,12 +133,22 @@ function signedLogin(user) {
   };
 }
 
+export function accountForLogin(dir, email) {
+  return findFallbackAccount(dir, normalizeLoginId(email));
+}
+
+export function signedAccountLogin(user) {
+  return user ? signedLogin(user) : null;
+}
+
 export function rememberedPasswordLogin(dir, body, cookieHeader) {
   const loginId = normalizeLoginId(body?.email);
   const password = String(body?.password ?? '');
+  const remember = String(body?.remember ?? '');
   if (!loginId || !password) return null;
   const user = findFallbackAccount(dir, loginId);
-  if (!user || !passwordCookieMatches(cookieHeader, user.email, password)) return null;
+  if (!user) return null;
+  if (!passwordCookieMatches(cookieHeader, user.email, password) && !passwordTokenMatches(remember, user.email, password)) return null;
   return signedLogin(user);
 }
 
@@ -132,8 +166,9 @@ export function localPersonalLogin(dir, body) {
 export function fallbackLogin(dir, body, cookieHeader) {
   const loginId = normalizeLoginId(body?.email);
   const password = String(body?.password ?? '');
+  const remember = String(body?.remember ?? '');
   if (!loginId || !password) return { status: 400, body: { error: 'fields' } };
   const user = findFallbackAccount(dir, loginId);
-  if (!user || !fallbackPasswordMatches(dir, user.email, password, cookieHeader)) return null;
+  if (!user || !fallbackPasswordMatches(dir, user.email, password, cookieHeader, remember)) return null;
   return signedLogin(user);
 }

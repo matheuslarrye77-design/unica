@@ -74,19 +74,28 @@ export function accessCookie(userId, birthDate, env = process.env, email = '') {
   return token ? cookie(ACCESS_COOKIE, token, { secure: secureCookie() }) : '';
 }
 
-export function passwordCookie(email, password, env = process.env) {
+function passwordPayload(email, password, env = process.env) {
   const login = String(email ?? '').trim().toLowerCase();
   const value = String(password ?? '');
   if (!login || !value) return '';
   const salt = randomBytes(16).toString('hex');
-  const token = signPayload({
+  return signPayload({
     v: 1,
     exp: Date.now() + REMEMBER_SECONDS * 1000,
     email: login,
     salt,
     hash: hashPassword(value, salt),
+    personal: true,
   }, env);
+}
+
+export function passwordCookie(email, password, env = process.env) {
+  const token = passwordPayload(email, password, env);
   return token ? cookie(PASSWORD_COOKIE, token, { secure: secureCookie() }) : '';
+}
+
+export function passwordToken(email, password, env = process.env) {
+  return passwordPayload(email, password, env);
 }
 
 export function readAccessCookie(cookieHeader, userId, env = process.env, email = '') {
@@ -106,17 +115,39 @@ export function readPasswordCookie(cookieHeader, env = process.env) {
   return readPayload(readCookie(cookieHeader, PASSWORD_COOKIE), env);
 }
 
+function sameEmail(left, right) {
+  return String(left ?? '').trim().toLowerCase() === String(right ?? '').trim().toLowerCase();
+}
+
 export function passwordCookieMatches(cookieHeader, email, password, env = process.env) {
   const parsed = readPasswordCookie(cookieHeader, env);
   const login = String(email ?? '').trim().toLowerCase();
-  if (!parsed || !login || parsed.email !== login) return false;
+  if (!parsed || !login || !sameEmail(parsed.email, login)) return false;
   return passwordMatches(password, parsed.salt, parsed.hash);
+}
+
+export function readPasswordToken(token, env = process.env) {
+  return readPayload(token, env);
+}
+
+export function passwordTokenMatches(token, email, password, env = process.env) {
+  const parsed = readPasswordToken(token, env);
+  const login = String(email ?? '').trim().toLowerCase();
+  if (!parsed || !login || !sameEmail(parsed.email, login)) return false;
+  return passwordMatches(password, parsed.salt, parsed.hash);
+}
+
+export function holdsPersonalPassword(record, email, teamPasswords = []) {
+  const login = String(email ?? '').trim().toLowerCase();
+  if (!record || !login || !sameEmail(record.email, login)) return false;
+  if (record.personal) return true;
+  return !teamPasswords.some((item) => passwordMatches(item, record.salt, record.hash));
 }
 
 export function keepPersonalPasswordCookie(cookieHeader, email, password, teamPasswords = []) {
   const parsed = readPasswordCookie(cookieHeader);
   const login = String(email ?? '').trim().toLowerCase();
-  if (!parsed || !login || parsed.email !== login) return false;
+  if (!holdsPersonalPassword(parsed, login, teamPasswords)) return false;
   if (passwordCookieMatches(cookieHeader, login, password)) return false;
   return teamPasswords.includes(String(password ?? ''));
 }
