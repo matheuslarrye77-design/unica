@@ -1,8 +1,13 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { serverSecretKey, supabaseConfigError } from './auth/supabaseStore.mjs';
 import { mergeFeed } from './durable.mjs';
+
+const require = createRequire(import.meta.url);
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 export const FEED_UNAVAILABLE = 'Não foi possível salvar. O mural não foi alterado.';
 export const FEED_LOAD_UNAVAILABLE = 'Não foi possível abrir o mural. As publicações não foram substituídas.';
@@ -96,16 +101,30 @@ function readLocal(dir) {
   }
 }
 
+function readBundledFeed() {
+  const candidates = [
+    path.resolve(process.cwd(), 'data', 'feed.json'),
+    path.resolve(here, '..', 'data', 'feed.json'),
+    path.resolve('/var/task/data/feed.json'),
+  ];
+  for (const file of candidates) {
+    try {
+      return normalizeFeed(JSON.parse(fs.readFileSync(file, 'utf8')));
+    } catch {
+      /* tenta o próximo caminho do pacote */
+    }
+  }
+  try {
+    return normalizeFeed(require('../data/feed.json'));
+  } catch {
+    return emptyFeed();
+  }
+}
+
 function readFallback(dir, bundledFallback) {
   let store = readLocal(dir);
   if (!bundledFallback) return store;
-  try {
-    const bundled = normalizeFeed(JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'data', 'feed.json'), 'utf8')));
-    store = normalizeFeed(mergeFeed(store, bundled));
-  } catch {
-    /* o pacote pode não trazer o mural nesta instância */
-  }
-  return store;
+  return normalizeFeed(mergeFeed(store, readBundledFeed()));
 }
 
 function hasFeed(store) {
