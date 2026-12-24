@@ -1,4 +1,5 @@
 import { loadInstitution, markFirstAccessDone } from '@/lib/institution';
+import { rememberFirstAccess } from '@/lib/firstAccessMemory';
 import { actor } from '@/lib/session';
 import { useEffect, useRef, useState, type FC } from 'react';
 import './firstAccess.css';
@@ -435,6 +436,7 @@ export const FirstAccessPage: FC = () => {
         setBusy(false);
         return;
       }
+      rememberFirstAccess(actor().id, `${year}-${pad(month)}-${pad(day)}`);
       const button = finishRef.current;
       const welcome = welcomeRef.current;
       if (button && welcome) {
@@ -461,6 +463,7 @@ export const FirstAccessPage: FC = () => {
       setEntering(false);
       return;
     }
+    rememberFirstAccess(actor().id, birthDate);
     markFirstAccessDone(actor().id, birthDate);
   }
 

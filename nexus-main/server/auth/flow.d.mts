@@ -19,6 +19,7 @@ export type AuthResult = {
   status: number;
   body: { error?: string; user?: PublicUser; ok?: boolean };
   cookie?: string;
+  cookies?: string[];
 };
 
 export function configError(): AuthResult;

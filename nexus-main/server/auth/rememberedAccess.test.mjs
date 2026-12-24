@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { accessCookie, passwordCookie, passwordCookieMatches, readAccessCookie } from './rememberedAccess.mjs';
+import { fallbackLogin, rememberedPasswordLogin } from './fallbackLogin.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+function cookieHeader(setCookie) {
+  return String(setCookie).split(';')[0];
+}
+
+test('o primeiro acesso e a senha ficam no cookie assinado', () => {
+  const previous = process.env.SUPABASE_SECRET_KEY;
+  process.env.SUPABASE_SECRET_KEY = 'sb_secret_example';
+  try {
+    const access = accessCookie('1', '2000-06-15');
+    const password = passwordCookie('matheus.larrie@unica.local', 'Senha123@');
+    assert.equal(readAccessCookie(cookieHeader(access), '1')?.birthDate, '2000-06-15');
+    assert.equal(readAccessCookie(cookieHeader(access), '2'), null);
+    assert.equal(passwordCookieMatches(cookieHeader(password), 'matheus.larrie@unica.local', 'Senha123@'), true);
+    assert.equal(passwordCookieMatches(cookieHeader(password), 'matheus.larrie@unica.local', 'outra'), false);
+  } finally {
+    if (previous === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = previous;
+  }
+});
+
+test('a senha guardada no cookie entra de novo quando o banco esquece', () => {
+  const previous = process.env.SUPABASE_SECRET_KEY;
+  process.env.SUPABASE_SECRET_KEY = 'sb_secret_example';
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unica-remember-'));
+    const password = passwordCookie('matheus.larrie@unica.local', 'MinhaSenha1');
+    const denied = rememberedPasswordLogin(dir, { email: 'matheus.larrie@unica.local', password: 'MinhaSenha1' }, '');
+    assert.equal(denied, null);
+    const login = fallbackLogin(dir, { email: 'matheus.larrie@unica.local', password: 'MinhaSenha1' }, cookieHeader(password));
+    assert.equal(login.status, 200);
+    assert.equal(login.body.user.email, 'matheus.larrie@unica.local');
+  } finally {
+    if (previous === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = previous;
+  }
+});

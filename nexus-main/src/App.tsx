@@ -32,6 +32,7 @@ import { restoreProfilePhoto } from './lib/appearance';
 import { getSessionUser, restoreSession, actor } from './lib/session';
 import { loadFeed } from './lib/feed';
 import { markFirstAccessDone, useInstitution } from './lib/institution';
+import { readRememberedFirstAccess, rememberFirstAccess } from './lib/firstAccessMemory';
 
 const RequireSession: FC<{ children: ReactNode }> = ({ children }) => {
   const [state, setState] = useState<'loading' | 'in' | 'out'>(LOGIN_REQUIRED ? 'loading' : 'in');
@@ -60,15 +61,16 @@ const FirstAccessGate: FC<{ children: ReactNode }> = ({ children }) => {
     let alive = true;
     void fetch('/api/first-access', { credentials: 'include' })
       .then(async (response) => {
-        if (!response.ok) return 'needed' as const;
+        if (!response.ok) return readRememberedFirstAccess(user.id) ? 'done' as const : 'needed' as const;
         const data = await response.json() as { needed?: boolean; birthDate?: string };
         if (!data.needed) {
           markFirstAccessDone(user.id, data.birthDate ?? '');
+          rememberFirstAccess(user.id, data.birthDate ?? '');
           return 'done' as const;
         }
-        return 'needed' as const;
+        return readRememberedFirstAccess(user.id) ? 'done' as const : 'needed' as const;
       })
-      .catch(() => 'needed' as const)
+      .catch(() => (readRememberedFirstAccess(user.id) ? 'done' as const : 'needed' as const))
       .then((state) => {
         if (alive) setRemote(state);
       });
@@ -78,7 +80,11 @@ const FirstAccessGate: FC<{ children: ReactNode }> = ({ children }) => {
   }, [user.id]);
   if (!LOGIN_REQUIRED) return children;
   const person = institution.people[user.id];
-  if (person?.onboarded || person?.birthDate || remote === 'done') return children;
+  const remembered = readRememberedFirstAccess(user.id);
+  if (remembered || person?.onboarded || person?.birthDate || remote === 'done') {
+    if (remembered && !person?.onboarded && !person?.birthDate) markFirstAccessDone(user.id, remembered === 'done' ? '' : remembered);
+    return children;
+  }
   if (!institution.ready || remote === 'loading') return null;
   return <FirstAccessPage />;
 };

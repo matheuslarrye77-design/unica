@@ -2204,11 +2204,11 @@ export function extraApi(): Connect.NextHandleFunction {
             if (!process.env.VERCEL) return true;
             try {
               const payload = JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8')) as unknown;
-              if (!payload || typeof payload !== 'object') return false;
+              if (!payload || typeof payload !== 'object') return fs.existsSync(path.join(dir, 'first-access.json'));
               await commitDocument('institution', payload);
               return true;
             } catch {
-              return fs.existsSync(path.join(dir, 'institution.json'));
+              return fs.existsSync(path.join(dir, 'institution.json')) || fs.existsSync(path.join(dir, 'first-access.json'));
             }
           },
           readDone: readFirstAccessPeople,

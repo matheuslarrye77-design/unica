@@ -37,7 +37,7 @@ export function dataDir() {
     for (const name of fs.readdirSync(bundled)) {
       const from = path.join(bundled, name);
       const to = path.join(writable, name);
-      if ((seeded.has(name) && name !== 'feed.json') || fs.existsSync(to) || !fs.statSync(from).isFile()) continue;
+      if ((seeded.has(name) && name !== 'feed.json' && name !== 'first-access.json' && name !== 'institution.json') || fs.existsSync(to) || !fs.statSync(from).isFile()) continue;
       fs.copyFileSync(from, to);
     }
   }

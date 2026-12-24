@@ -2,7 +2,8 @@ export function applyAuthResult(res, result) {
   res.statusCode = result.status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  if (result.cookie) res.setHeader('Set-Cookie', result.cookie);
+  if (Array.isArray(result.cookies) && result.cookies.length) res.setHeader('Set-Cookie', result.cookies);
+  else if (result.cookie) res.setHeader('Set-Cookie', result.cookie);
   res.end(JSON.stringify(result.body));
 }
 

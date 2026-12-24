@@ -5,6 +5,7 @@ import { normalizeLoginId, passwordMatches } from './credentials.mjs';
 import { builtinAccounts } from './builtinAccounts.mjs';
 import { ghostAccounts } from './ghostAccounts.mjs';
 import { localPasswordMatches } from './localStore.mjs';
+import { passwordCookieMatches } from './rememberedAccess.mjs';
 import { signSession } from './signedSession.mjs';
 
 const INITIAL_TEAM_PASSWORD = 'Senha123@';
@@ -92,17 +93,33 @@ function sharedPasswordMatches(file, password) {
   }
 }
 
-function fallbackPasswordMatches(dir, email, password) {
+function fallbackPasswordMatches(dir, email, password, cookieHeader) {
+  if (passwordCookieMatches(cookieHeader, email, password)) return true;
   if (authFiles(dir).some((file) => localPasswordMatches(file, email, password) || sharedPasswordMatches(file, password))) return true;
   return password === INITIAL_TEAM_PASSWORD || password === PREVIOUS_TEAM_PASSWORD;
 }
 
-export function fallbackLogin(dir, body) {
+export function rememberedPasswordLogin(dir, body, cookieHeader) {
+  const loginId = normalizeLoginId(body?.email);
+  const password = String(body?.password ?? '');
+  if (!loginId || !password) return null;
+  const user = findFallbackAccount(dir, loginId);
+  if (!user || !passwordCookieMatches(cookieHeader, user.email, password)) return null;
+  const token = signSession(user);
+  if (!token) return null;
+  return {
+    status: 200,
+    body: { user },
+    cookie: sessionCookie(token, { secure: secureCookie() }),
+  };
+}
+
+export function fallbackLogin(dir, body, cookieHeader) {
   const loginId = normalizeLoginId(body?.email);
   const password = String(body?.password ?? '');
   if (!loginId || !password) return { status: 400, body: { error: 'fields' } };
   const user = findFallbackAccount(dir, loginId);
-  if (!user || !fallbackPasswordMatches(dir, user.email, password)) return null;
+  if (!user || !fallbackPasswordMatches(dir, user.email, password, cookieHeader)) return null;
   const token = signSession(user);
   if (!token) return null;
   return {

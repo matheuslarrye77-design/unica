@@ -14,6 +14,7 @@ import { currentUser, employees } from '../src/data/mockData.js';
 import { teamRoster } from '../src/data/team.js';
 import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
 import { mergeFirstAccessPeople, readFirstAccessPeople, saveFirstAccessPerson } from './firstAccessStore.mjs';
+import { readAccessCookie } from './auth/rememberedAccess.mjs';
 import { dropNotifications, notifySuggestion } from './notifications.mjs';
 
 type Person = { id: string; name: string; role: string; department?: string; avatar?: string };
@@ -588,6 +589,9 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       const personMatch = /^\/api\/people\/([^/]+)$/.exec(url);
       if (req.method === 'GET' && url === '/api/people') {
         const done = await readFirstAccessPeople(dir);
+        const user = await userFrom(req);
+        const remembered = user ? readAccessCookie(req.headers.cookie, user.id) : null;
+        if (user && remembered) done[user.id] = remembered;
         send(res, 200, { people: mergeFirstAccessPeople(load().people, done) });
         return;
       }

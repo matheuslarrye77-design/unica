@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { accessCookie, passwordCookie, readAccessCookie } from './auth/rememberedAccess.mjs';
 
 export function passwordRules(password) {
   const value = String(password ?? '');
@@ -70,10 +71,11 @@ export function saveFirstAccess(dir, userId, birthDate) {
   return store.people;
 }
 
-function send(res, status, body) {
+function send(res, status, body, cookies) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  if (Array.isArray(cookies) && cookies.length) res.setHeader('Set-Cookie', cookies);
   res.end(JSON.stringify(body));
 }
 
@@ -98,7 +100,13 @@ function readBody(req) {
 export async function respondFirstAccess(req, res, { dir, user, setPassword, persist, readDone, writeDone }) {
   if (!user) return send(res, 401, { error: 'unauthorized' });
   const done = typeof readDone === 'function' ? await readDone(dir) : {};
-  if (req.method === 'GET') return send(res, 200, readFirstAccess(dir, user.id, done));
+  const remembered = readAccessCookie(req.headers?.cookie, user.id);
+  if (remembered) done[user.id] = remembered;
+  if (req.method === 'GET') {
+    const current = readFirstAccess(dir, user.id, done);
+    const cookies = !current.needed && current.birthDate ? [accessCookie(user.id, current.birthDate)].filter(Boolean) : undefined;
+    return send(res, 200, current, cookies);
+  }
   if (req.method !== 'POST') return send(res, 405, { error: 'method' });
 
   const current = readFirstAccess(dir, user.id, done);
@@ -128,7 +136,10 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
       const stored = await persist(dir);
       if (!stored) return send(res, 503, { error: 'unavailable' });
     }
-    return send(res, 200, { ok: true, needed: false, birthDate });
+    return send(res, 200, { ok: true, needed: false, birthDate }, [
+      accessCookie(user.id, birthDate),
+      passwordCookie(user.email ?? '', password),
+    ].filter(Boolean));
   } catch {
     return send(res, 503, { error: 'unavailable' });
   }

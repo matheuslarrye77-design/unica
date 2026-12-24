@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { fallbackLogin } from '../server/auth/fallbackLogin.mjs';
-import { performLogin } from '../server/auth/flow.mjs';
+import { fallbackLogin, rememberedPasswordLogin } from '../server/auth/fallbackLogin.mjs';
+import { passwordCookie } from '../server/auth/rememberedAccess.mjs';
+import { performLogin, type AuthResult } from '../server/auth/flow.mjs';
 import { applyAuthResult, readRequestBody } from '../server/auth/http.mjs';
 import { normalizeLoginId, passwordMatches } from '../server/auth/credentials.mjs';
 import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseStore.mjs';
@@ -8,8 +9,16 @@ import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD } from '
 import { dataDir } from '../server/dataDir.mjs';
 import { openDocuments } from '../server/durable.mjs';
 
-function unavailableLogin(dir: string, body: { email?: string; password?: string }) {
-  return fallbackLogin(dir, body) ?? { status: 503, body: { error: 'unavailable' } };
+function unavailableLogin(dir: string, body: { email?: string; password?: string }, cookieHeader?: string) {
+  return fallbackLogin(dir, body, cookieHeader) ?? { status: 503, body: { error: 'unavailable' } };
+}
+
+function rememberLogin(result: AuthResult, password: string): AuthResult {
+  if (result.status !== 200 || !password) return result;
+  const email = String(result.body.user?.email ?? '');
+  const remembered = passwordCookie(email, password);
+  if (!remembered) return result;
+  return { ...result, cookies: [result.cookie, remembered].filter((item): item is string => Boolean(item)) };
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
@@ -43,9 +52,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
     }
     const result = await performLogin(store, body);
-    applyAuthResult(res, result.status === 503 && result.body.error === 'unavailable' ? unavailableLogin(dir, body) : result);
+    const cookieHeader = req.headers.cookie;
+    const recovered = result.status === 503 && result.body.error === 'unavailable'
+      ? unavailableLogin(dir, body, cookieHeader)
+      : result.status === 401
+        ? rememberedPasswordLogin(dir, body, cookieHeader) ?? result
+        : result;
+    applyAuthResult(res, rememberLogin(recovered, String(body.password ?? '')));
   } catch {
-    applyAuthResult(res, unavailableLogin(dir, body));
+    applyAuthResult(res, rememberLogin(unavailableLogin(dir, body, req.headers.cookie), String(body.password ?? '')));
   } finally {
     try {
       await documents.flush();
