@@ -75,13 +75,28 @@ function passwordSaved(rows, password) {
   return list.some((row) => passwordMatches(password, row.password_salt, row.password_hash));
 }
 
+async function probeAccountHost(env = process.env) {
+  const base = String(env.SUPABASE_URL || '').replace(/\/$/, '');
+  if (!base) return;
+  const started = Date.now();
+  try {
+    const response = await ipv4Fetch(`${base}/auth/v1/health`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(1500),
+    });
+    console.error('[unica-auth] health', response.status, Date.now() - started);
+  } catch (error) {
+    console.error('[unica-auth] health', error?.code || error?.name || 'network', Date.now() - started);
+  }
+}
+
 async function accountRest(path, { method = 'GET', body } = {}, env = process.env) {
   const base = String(env.SUPABASE_URL || '').replace(/\/$/, '');
   const key = serverSecretKey(env);
   if (!base || !key) throw new Error('unavailable');
   let response;
   try {
-    response = await fetch(`${base}/rest/v1/${path}`, {
+    response = await ipv4Fetch(`${base}/rest/v1/${path}`, {
       method,
       headers: {
         apikey: key,
@@ -90,10 +105,10 @@ async function accountRest(path, { method = 'GET', body } = {}, env = process.en
         Prefer: 'return=representation',
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(4000),
     });
   } catch (error) {
-    console.error('[unica-auth] database', error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'network');
+    console.error('[unica-auth] database', error?.code || error?.name || 'network');
     throw new Error('unavailable');
   }
   if (!response.ok) {
@@ -125,11 +140,8 @@ export function supabaseAuthStore(env = process.env) {
   const db = client(env);
   return {
     async findCredential(loginId) {
-      const { data } = await runAccount(db
-        .from('unica_users')
-        .select('id, name, role, department, avatar, email, password_hash, password_salt')
-        .ilike('email', loginId)
-        .limit(5), 4000, 1);
+      await probeAccountHost();
+      const data = await accountRest(`unica_users?select=id,name,role,department,avatar,email,password_hash,password_salt&${emailFilter(loginId)}&limit=1`);
       const row = Array.isArray(data) ? data[0] : data;
       if (!row) return null;
       return { user: publicUser(row), passwordSalt: row.password_salt, passwordHash: row.password_hash };

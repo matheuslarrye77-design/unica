@@ -6,7 +6,8 @@
   "functions": {
     "api/**/*.ts": {
       "includeFiles": "data/**",
-      "maxDuration": 60
+      "maxDuration": 60,
+      "regions": ["gru1"]
     }
   },
   "rewrites": [
