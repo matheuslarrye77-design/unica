@@ -91,6 +91,7 @@ async function accountRest(path, { method = 'GET', body } = {}, env = process.en
         apikey: key,
         Authorization: `Bearer ${key}`,
         Accept: 'application/json',
+        ...(body ? { 'Content-Type': 'application/json', Prefer: 'return=representation' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(1500),
@@ -172,22 +173,22 @@ export function supabaseAuthStore(env = process.env) {
       if (!id || !nextPassword) return false;
       const salt = randomBytes(16).toString('hex');
       const hash = hashPassword(nextPassword, salt);
-      const saved = await runAccount(db.from('unica_users').update({
-        password_hash: hash,
-        password_salt: salt,
-      }).eq('id', id).select('password_hash, password_salt'), 8000, 1);
-      return passwordSaved(saved.data, nextPassword);
+      const saved = await accountRest(`unica_users?id=eq.${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: { password_hash: hash, password_salt: salt },
+      });
+      return passwordSaved(saved, nextPassword);
     },
     async setPasswordForEmail(email, nextPassword) {
       const loginId = normalizeLoginId(email);
       if (!loginId || !nextPassword) return false;
       const salt = randomBytes(16).toString('hex');
       const hash = hashPassword(nextPassword, salt);
-      const saved = await runAccount(db.from('unica_users').update({
-        password_hash: hash,
-        password_salt: salt,
-      }).ilike('email', loginId).select('password_hash, password_salt'), 8000, 1);
-      return passwordSaved(saved.data, nextPassword);
+      const saved = await accountRest(`unica_users?${emailFilter(loginId)}`, {
+        method: 'PATCH',
+        body: { password_hash: hash, password_salt: salt },
+      });
+      return passwordSaved(saved, nextPassword);
     },
     async ensurePassword(account, nextPassword) {
       const email = normalizeLoginId(account?.email);

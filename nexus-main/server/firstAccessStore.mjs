@@ -64,12 +64,17 @@ export async function saveFirstAccessPerson(dir, userId, birthDate, email = '') 
   const login = String(email ?? '').trim().toLowerCase();
   const date = String(birthDate ?? '').trim();
   if (!id || !date) return false;
-  const people = { ...(await readFirstAccessPeople(dir)), [id]: { birthDate: date, onboarded: true } };
+  const people = { ...readLocal(dir), [id]: { birthDate: date, onboarded: true } };
   if (login) people[login] = { birthDate: date, onboarded: true };
   writeLocal(dir, people);
   if (!process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN && !process.env.SUPABASE_URL) return true;
   try {
-    await writeDurableDocument('first-access', { people });
+    await Promise.race([
+      writeDurableDocument('first-access', { people }),
+      new Promise((resolve) => {
+        setTimeout(() => resolve(false), 1500);
+      }),
+    ]);
   } catch {
     console.error('[unica] document write', 'failed');
   }

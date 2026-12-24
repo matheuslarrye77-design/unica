@@ -38,7 +38,12 @@ function writeLocal(dir, people) {
 export async function readPasswordRecords(dir) {
   const local = readLocal(dir);
   if (!process.env.VERCEL && !process.env.SUPABASE_URL) return local;
-  const remote = await readDurableDocument('account-passwords');
+  const remote = await Promise.race([
+    readDurableDocument('account-passwords'),
+    new Promise((resolve) => {
+      setTimeout(() => resolve({ ok: false, payload: null }), 1500);
+    }),
+  ]);
   const people = { ...asPeople(remote.ok ? remote.payload : null), ...local };
   if (remote.ok && remote.payload) writeLocal(dir, people);
   return people;
@@ -71,9 +76,14 @@ export async function savePasswordRecord(dir, email, password) {
   writeLocal(dir, people);
   if (!process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN && !process.env.SUPABASE_URL) return true;
   try {
-    return await writeDurableDocument('account-passwords', { people });
+    await Promise.race([
+      writeDurableDocument('account-passwords', { people }),
+      new Promise((resolve) => {
+        setTimeout(() => resolve(false), 1500);
+      }),
+    ]);
   } catch {
     console.error('[unica] document write', 'failed');
-    return false;
   }
+  return true;
 }

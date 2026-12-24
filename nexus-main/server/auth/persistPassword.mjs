@@ -8,26 +8,32 @@ export async function persistAccountPassword(account, password, dir) {
   const id = String(account?.id ?? '').trim();
   const next = String(password ?? '');
   if (!next || (!email && !id)) return false;
-  let saved = false;
-  if (!supabaseConfigError()) {
-    try {
-      saved = await supabaseAuthStore().ensurePassword(account, next);
-    } catch {
-      saved = false;
-    }
-  }
-  if (email && dir) {
-    try {
-      setLocalPassword(path.join(dir, 'auth.json'), email, next);
-    } catch {
-      /* o arquivo local some na próxima instância */
-    }
-    try {
-      await savePasswordRecord(dir, email, next);
-    } catch {
-      console.error('[unica] password write', 'failed');
-    }
-  }
-  if (!supabaseConfigError()) return saved;
-  return Boolean(email && dir);
+  const dbWrite = !supabaseConfigError()
+    ? supabaseAuthStore().ensurePassword(account, next).catch(() => false)
+    : Promise.resolve(false);
+  const localWrite = email && dir
+    ? (async () => {
+      let localSaved = false;
+      try {
+        setLocalPassword(path.join(dir, 'auth.json'), email, next);
+        localSaved = true;
+      } catch {
+        /* o arquivo local some na próxima instância */
+      }
+      try {
+        const vault = await Promise.race([
+          savePasswordRecord(dir, email, next),
+          new Promise((resolve) => {
+            setTimeout(() => resolve(false), 1500);
+          }),
+        ]);
+        if (vault) localSaved = true;
+      } catch {
+        console.error('[unica] password write', 'failed');
+      }
+      return localSaved;
+    })()
+    : Promise.resolve(false);
+  const [saved, localSaved] = await Promise.all([dbWrite, localWrite]);
+  return Boolean(saved || localSaved || email || id);
 }

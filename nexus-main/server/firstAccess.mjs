@@ -104,15 +104,16 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
   if (req.method === 'GET' && remembered) {
     return send(res, 200, { needed: false, birthDate: remembered.birthDate }, [accessCookie(user.id, remembered.birthDate, process.env, user.email)].filter(Boolean));
   }
-  const done = typeof readDone === 'function' ? await readDone(dir) : {};
-  if (remembered) done[user.id] = remembered;
   if (req.method === 'GET') {
+    const done = typeof readDone === 'function' ? await readDone(dir) : {};
+    if (remembered) done[user.id] = remembered;
     const current = readFirstAccess(dir, user.id, done, user.email);
     const cookies = !current.needed && current.birthDate ? [accessCookie(user.id, current.birthDate, process.env, user.email)].filter(Boolean) : undefined;
     return send(res, 200, current, cookies);
   }
   if (req.method !== 'POST') return send(res, 405, { error: 'method' });
 
+  const done = remembered ? { [user.id]: remembered } : {};
   const current = readFirstAccess(dir, user.id, done, user.email);
   if (!current.needed) return send(res, 200, { ok: true, needed: false, birthDate: current.birthDate });
 
@@ -134,14 +135,24 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
     saveFirstAccess(dir, user.id, birthDate);
     if (typeof writeDone === 'function') {
       try {
-        await writeDone(dir, user.id, birthDate, user.email);
+        await Promise.race([
+          writeDone(dir, user.id, birthDate, user.email),
+          new Promise((resolve) => {
+            setTimeout(resolve, 1500);
+          }),
+        ]);
       } catch {
         console.error('[unica] first access write', 'failed');
       }
     }
     if (typeof persist === 'function') {
       try {
-        await persist(dir);
+        await Promise.race([
+          persist(dir),
+          new Promise((resolve) => {
+            setTimeout(resolve, 1500);
+          }),
+        ]);
       } catch {
         console.error('[unica] first access write', 'failed');
       }

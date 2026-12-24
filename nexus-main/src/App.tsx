@@ -63,6 +63,9 @@ const FirstAccessGate: FC<{ children: ReactNode }> = ({ children }) => {
   useEffect(() => {
     if (!LOGIN_REQUIRED) return;
     let alive = true;
+    const timer = window.setTimeout(() => {
+      if (alive) setRemote(readRememberedFirstAccess(user.id, user.email) || readPasswordToken(user.email) ? 'done' : 'needed');
+    }, 2500);
     void fetch('/api/first-access', { credentials: 'include' })
       .then(async (response) => {
         if (!response.ok) return readRememberedFirstAccess(user.id, user.email) || readPasswordToken(user.email) ? 'done' as const : 'needed' as const;
@@ -76,10 +79,12 @@ const FirstAccessGate: FC<{ children: ReactNode }> = ({ children }) => {
       })
       .catch(() => (readRememberedFirstAccess(user.id, user.email) || readPasswordToken(user.email) ? 'done' as const : 'needed' as const))
       .then((state) => {
+        window.clearTimeout(timer);
         if (alive) setRemote(state);
       });
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
   }, [user.id, user.email]);
   if (!LOGIN_REQUIRED) return children;
@@ -90,7 +95,11 @@ const FirstAccessGate: FC<{ children: ReactNode }> = ({ children }) => {
     return children;
   }
   if (remote === 'needed') return <FirstAccessPage />;
-  return children;
+  return (
+    <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif', color: '#1a1626', background: '#fff' }}>
+      Abrindo...
+    </div>
+  );
 };
 
 const AppRoutes: FC = () => {

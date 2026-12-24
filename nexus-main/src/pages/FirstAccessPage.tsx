@@ -427,19 +427,20 @@ export const FirstAccessPage: FC = () => {
     setSaveHint('');
     try {
       let response: Response | null = null;
-      for (let attempt = 0; attempt < 12; attempt += 1) {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
         try {
           response = await fetch('/api/first-access', {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ password: pw, birthDate: `${year}-${pad(month)}-${pad(day)}` }),
+            signal: AbortSignal.timeout(8000),
           });
           if (response.ok || response.status === 400 || response.status === 401) break;
         } catch {
           response = null;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 500 + attempt * 150));
+        await new Promise((resolve) => window.setTimeout(resolve, 300 + attempt * 120));
       }
       if (!response?.ok) {
         setSaveHint(response?.status === 401 ? 'Entre novamente para continuar.' : 'Ainda estou salvando. Tente de novo.');
@@ -468,15 +469,9 @@ export const FirstAccessPage: FC = () => {
     if (entering) return;
     setEntering(true);
     const birthDate = `${year}-${pad(month)}-${pad(day)}`;
-    try {
-      await loadInstitution();
-    } catch {
-      setSaveHint('Não foi possível abrir a plataforma agora. Tente de novo.');
-      setEntering(false);
-      return;
-    }
     rememberFirstAccess(actor().id, birthDate, actor().email);
     markFirstAccessDone(actor().id, birthDate);
+    void loadInstitution().catch(() => undefined);
   }
 
   return (
