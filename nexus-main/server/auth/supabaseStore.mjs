@@ -91,7 +91,7 @@ export function supabaseAuthStore(env = process.env) {
         .from('unica_users')
         .select('id, name, role, department, avatar, email, password_hash, password_salt')
         .ilike('email', loginId)
-        .limit(5), 4000, 2);
+        .limit(5), 15000, 2);
       const row = Array.isArray(data) ? data[0] : data;
       if (!row) return null;
       return { user: publicUser(row), passwordSalt: row.password_salt, passwordHash: row.password_hash };

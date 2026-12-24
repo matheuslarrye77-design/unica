@@ -61,10 +61,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const local = Boolean(localPersonalLogin(dir, { email: loginId, password }));
   let credential: { user: NonNullable<AuthResult['body']['user']>; passwordSalt: string; passwordHash: string } | null = null;
   let databaseDown = false;
-  try {
-    credential = await supabaseAuthStore().findCredential(loginId);
-  } catch {
-    databaseDown = true;
+  if (!remembered && !local) {
+    try {
+      credential = await supabaseAuthStore().findCredential(loginId);
+    } catch {
+      databaseDown = true;
+    }
   }
   const stored = Boolean(credential && passwordMatches(password, credential.passwordSalt, credential.passwordHash));
   if (stored || remembered || local) {
