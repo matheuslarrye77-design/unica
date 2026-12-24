@@ -93,7 +93,7 @@ async function accountRest(path, { method = 'GET', body } = {}, env = process.en
         Accept: 'application/json',
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(4000),
     });
   } catch (error) {
     console.error('[unica-auth] database', error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : (error?.code || error?.name || 'network'), Date.now() - started);
@@ -103,7 +103,6 @@ async function accountRest(path, { method = 'GET', body } = {}, env = process.en
     console.error('[unica-auth] database', String(response.status), Date.now() - started);
     throw new Error('unavailable');
   }
-  console.error('[unica-auth] database', response.status, Date.now() - started);
   noteSupabaseSuccess();
   if (response.status === 204) return [];
   const data = await response.json().catch(() => []);
