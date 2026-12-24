@@ -155,7 +155,7 @@ export async function login(email: string, password: string) {
     } catch (error) {
       if (error instanceof Error && error.message === 'invalid') throw error;
     }
-    await wait(Math.min(1600, 350 + attempt * 120));
+    await wait(Math.min(500, 200 + attempt * 60));
   }
   throw new Error('unavailable');
 }

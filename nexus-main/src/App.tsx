@@ -89,8 +89,8 @@ const FirstAccessGate: FC<{ children: ReactNode }> = ({ children }) => {
     if (remembered && !person?.onboarded && !person?.birthDate) markFirstAccessDone(user.id, remembered === 'done' ? '' : remembered);
     return children;
   }
-  if (!institution.ready || remote === 'loading') return null;
-  return <FirstAccessPage />;
+  if (remote === 'needed') return <FirstAccessPage />;
+  return children;
 };
 
 const AppRoutes: FC = () => {

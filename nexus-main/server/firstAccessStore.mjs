@@ -48,7 +48,12 @@ export function mergeFirstAccessPeople(people, done) {
 export async function readFirstAccessPeople(dir) {
   const local = readLocal(dir);
   if (!process.env.VERCEL && !process.env.SUPABASE_URL) return local;
-  const remote = await readDurableDocument('first-access');
+  const remote = await Promise.race([
+    readDurableDocument('first-access'),
+    new Promise((resolve) => {
+      setTimeout(() => resolve({ ok: false, payload: null }), 1200);
+    }),
+  ]);
   const people = { ...asPeople(remote.ok ? remote.payload : null), ...local };
   if (remote.ok && remote.payload) writeLocal(dir, people);
   return people;

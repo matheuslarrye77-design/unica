@@ -34,7 +34,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const query = queryAt === -1 ? '' : raw.slice(queryAt);
   req.url = `${path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? path : `/${path}`}`}${query}`;
   const dir = dataDir();
-  const documents = await openDocuments(dir);
+  const documents = await Promise.race([
+    openDocuments(dir),
+    new Promise<{ flush: () => Promise<void> }>((resolve) => {
+      setTimeout(() => resolve({ async flush() {} }), 1500);
+    }),
+  ]);
   await new Promise<void>((resolve) => {
     let settled = false;
     const done = () => {
