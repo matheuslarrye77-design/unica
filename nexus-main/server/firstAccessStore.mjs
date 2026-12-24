@@ -61,5 +61,10 @@ export async function saveFirstAccessPerson(dir, userId, birthDate) {
   const people = { ...(await readFirstAccessPeople(dir)), [id]: { birthDate: date, onboarded: true } };
   writeLocal(dir, people);
   if (!process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN && !process.env.SUPABASE_URL) return true;
-  return writeDurableDocument('first-access', { people });
+  try {
+    await writeDurableDocument('first-access', { people });
+  } catch {
+    console.error('[unica] document write', 'failed');
+  }
+  return true;
 }

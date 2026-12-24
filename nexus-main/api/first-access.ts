@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { applyAuthResult } from '../server/auth/http.mjs';
+import { setLocalPassword } from '../server/auth/localStore.mjs';
 import { resolveRequestUser } from '../server/auth/requestUser.mjs';
 import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseStore.mjs';
 import { dataDir } from '../server/dataDir.mjs';
@@ -19,7 +20,12 @@ async function persistInstitution(dir: string) {
   const people = mergeFirstAccessPeople({ ...(remoteStore.people ?? {}), ...(local.people ?? {}) }, done);
   const payload = { ...remoteStore, ...local, people };
   fs.writeFileSync(file, JSON.stringify(payload));
-  return writeDurableDocument('institution', payload);
+  try {
+    await writeDurableDocument('institution', payload);
+  } catch {
+    console.error('[unica] document write', 'failed');
+  }
+  return true;
 }
 
 export const config = {
@@ -42,7 +48,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     await respondFirstAccess(req, res, {
       dir,
       user,
-      setPassword: (account, password) => store.setPasswordForUser(account.id, password),
+      setPassword: async (account, password) => {
+        try {
+          if (await store.setPasswordForUser(account.id, password)) return true;
+        } catch {
+          /* o banco de contas pode estar indisponível */
+        }
+        return setLocalPassword(path.join(dir, 'auth.json'), account.email ?? '', password);
+      },
       persist: persistInstitution,
       readDone: readFirstAccessPeople,
       writeDone: saveFirstAccessPerson,

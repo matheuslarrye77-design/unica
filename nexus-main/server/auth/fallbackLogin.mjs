@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sessionCookie, secureCookie } from './cookies.mjs';
-import { normalizeLoginId } from './credentials.mjs';
+import { normalizeLoginId, passwordMatches } from './credentials.mjs';
 import { builtinAccounts } from './builtinAccounts.mjs';
 import { ghostAccounts } from './ghostAccounts.mjs';
 import { localPasswordMatches } from './localStore.mjs';
@@ -83,8 +83,17 @@ function findFallbackAccount(dir, loginId) {
   return null;
 }
 
+function sharedPasswordMatches(file, password) {
+  try {
+    const auth = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Boolean(auth?.salt && auth?.passwordHash && passwordMatches(password, auth.salt, auth.passwordHash));
+  } catch {
+    return false;
+  }
+}
+
 function fallbackPasswordMatches(dir, email, password) {
-  if (authFiles(dir).some((file) => localPasswordMatches(file, email, password))) return true;
+  if (authFiles(dir).some((file) => localPasswordMatches(file, email, password) || sharedPasswordMatches(file, password))) return true;
   return password === INITIAL_TEAM_PASSWORD || password === PREVIOUS_TEAM_PASSWORD;
 }
 

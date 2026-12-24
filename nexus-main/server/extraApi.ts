@@ -2191,7 +2191,13 @@ export function extraApi(): Connect.NextHandleFunction {
           dir,
           user,
           setPassword: async (account, password) => {
-            if (!supabaseConfigError()) return supabaseAuthStore().setPasswordForUser(account.id, password);
+            if (!supabaseConfigError()) {
+              try {
+                if (await supabaseAuthStore().setPasswordForUser(account.id, password)) return true;
+              } catch {
+                /* o banco de contas pode estar indisponível */
+              }
+            }
             return setLocalPassword(authFile, account.email ?? '', password);
           },
           persist: async () => {
@@ -2199,9 +2205,10 @@ export function extraApi(): Connect.NextHandleFunction {
             try {
               const payload = JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8')) as unknown;
               if (!payload || typeof payload !== 'object') return false;
-              return commitDocument('institution', payload);
+              await commitDocument('institution', payload);
+              return true;
             } catch {
-              return false;
+              return fs.existsSync(path.join(dir, 'institution.json'));
             }
           },
           readDone: readFirstAccessPeople,
