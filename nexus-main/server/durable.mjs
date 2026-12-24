@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { serverSecretKey, supabaseConfigError } from './auth/supabaseStore.mjs';
+import { ipv4Fetch } from './net.mjs';
 import { blobAvailable, blobTimeoutMs, noteBlobFailure, noteBlobSuccess, noteSupabaseFailure, noteSupabaseSuccess, supabaseAvailable, supabaseTimeoutMs, withTimeout } from './remoteGate.mjs';
 
 const FILES = [
@@ -213,6 +214,7 @@ export function mergeFeed(local, remote) {
 function supabaseClient() {
   return createClient(process.env.SUPABASE_URL, serverSecretKey(), {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: ipv4Fetch },
   });
 }
 

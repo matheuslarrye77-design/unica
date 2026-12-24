@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { serverSecretKey, supabaseConfigError } from './auth/supabaseStore.mjs';
 import { emptyStore, readCriterion } from './goals.mjs';
+import { ipv4Fetch } from './net.mjs';
 
 export const STORAGE_REPLY = 'O banco de dados está temporariamente indisponível. Nada foi gravado. O texto continua no campo para você tentar de novo.';
 
@@ -78,6 +79,7 @@ function writeLocal(dir, store) {
 function client(env) {
   return createClient(env.SUPABASE_URL, serverSecretKey(env), {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: ipv4Fetch },
   });
 }
 

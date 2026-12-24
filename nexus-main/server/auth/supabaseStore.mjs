@@ -1,6 +1,7 @@
 import '../net.mjs';
 import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { ipv4Fetch } from '../net.mjs';
 import { noteSupabaseFailure, noteSupabaseSuccess, supabaseAvailable, supabaseTimeoutMs, withTimeout } from '../remoteGate.mjs';
 import { hashPassword, normalizeLoginId, passwordMatches } from './credentials.mjs';
 
@@ -26,6 +27,7 @@ export function supabaseConfigError(env = process.env) {
 function client(env = process.env) {
   return createClient(env.SUPABASE_URL, serverSecretKey(env), {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: ipv4Fetch },
   });
 }
 
