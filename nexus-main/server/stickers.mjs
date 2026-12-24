@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readStickerFile, readStickerLibrary, writeStickerFile, writeStickerLibrary } from './durable.mjs';
 import { gifMediaUrl } from './giphy.mjs';
+import { blobAvailable, supabaseAvailable } from './remoteGate.mjs';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_PER_USER = 40;
@@ -61,44 +62,72 @@ function writeLocal(dir, items, gifs) {
   fs.writeFileSync(libraryFile(dir), JSON.stringify({ items, gifs }));
 }
 
-async function loadLibrary(dir) {
-  const remote = await readStickerLibrary();
-  if (remote.mode === 'blob') {
-    if (!remote.ok) return null;
-    return { items: remote.items ?? [], gifs: remote.gifs ?? [] };
+function mergeLibrary(remote, local) {
+  const items = [];
+  const gifs = [];
+  const seenItems = new Set();
+  const seenGifs = new Set();
+  for (const item of [...(remote.items ?? []), ...(local.items ?? [])]) {
+    const mark = `${item?.userId || ''}:${item?.id || ''}`;
+    if (!item?.id || !item?.userId || seenItems.has(mark)) continue;
+    seenItems.add(mark);
+    items.push(item);
   }
-  return readLocal(dir);
+  for (const item of [...(remote.gifs ?? []), ...(local.gifs ?? [])]) {
+    const mark = `${item?.userId || ''}:${item?.url || item?.id || ''}`;
+    if (!item?.userId || seenGifs.has(mark)) continue;
+    seenGifs.add(mark);
+    gifs.push(item);
+  }
+  return { items, gifs };
+}
+
+async function loadLibrary(dir) {
+  const local = readLocal(dir);
+  if (local.items.length || local.gifs.length) {
+    void readStickerLibrary().then((remote) => {
+      if (remote.mode !== 'blob' || !remote.ok) return;
+      const merged = mergeLibrary(remote, local);
+      writeLocal(dir, merged.items, merged.gifs);
+    }).catch(() => undefined);
+    return local;
+  }
+  if (!supabaseAvailable() && !blobAvailable()) return local;
+  const remote = await readStickerLibrary();
+  if (remote.mode === 'blob' && remote.ok) {
+    const merged = mergeLibrary(remote, local);
+    writeLocal(dir, merged.items, merged.gifs);
+    return merged;
+  }
+  return local;
 }
 
 async function storeLibrary(dir, items, gifs) {
-  const saved = await writeStickerLibrary(items, gifs);
-  if (saved.mode === 'blob') return saved.ok;
   writeLocal(dir, items, gifs);
+  void writeStickerLibrary(items, gifs).catch(() => undefined);
   return true;
 }
 
 async function storeBytes(dir, id, bytes, mime) {
-  const remote = await writeStickerFile(id, bytes, mime);
-  let local = false;
   try {
     fs.mkdirSync(path.join(dir, 'stickers'), { recursive: true });
     fs.writeFileSync(imageFile(dir, id), bytes);
-    local = true;
   } catch {
-    local = false;
+    return writeStickerFile(id, bytes, mime);
   }
-  return remote || local;
+  void writeStickerFile(id, bytes, mime).catch(() => undefined);
+  return true;
 }
 
 async function loadBytes(dir, id) {
-  const remote = await readStickerFile(id);
-  if (remote.ok && remote.bytes?.length && detectImage(remote.bytes)) return remote.bytes;
   try {
     const local = fs.readFileSync(imageFile(dir, id));
     if (detectImage(local)) return local;
   } catch {
     /* o arquivo local não está neste servidor */
   }
+  const remote = await readStickerFile(id);
+  if (remote.ok && remote.bytes?.length && detectImage(remote.bytes)) return remote.bytes;
   return null;
 }
 

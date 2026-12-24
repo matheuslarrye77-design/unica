@@ -56,6 +56,10 @@ test('a saved sticker stays available for the same person', async () => {
     const afterPriority = JSON.parse(fs.readFileSync(path.join(dir, 'stickers.json'), 'utf8'));
     assert.equal(listStickers(afterPriority.items, '1')[0].id, again.body.sticker.id);
     assert.equal(listGifs(afterPriority.gifs, '1').length, 1);
+    const started = Date.now();
+    const quick = await saveSticker(dir, '1', png);
+    assert.equal(quick.status, 201);
+    assert.equal(Date.now() - started < 1000, true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     if (previous === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;

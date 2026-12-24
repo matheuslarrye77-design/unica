@@ -590,30 +590,38 @@ function mediaBytes(bytes) {
 }
 
 async function writeSupabaseSticker(id, bytes, contentType) {
-  if (!STICKER_FILE.test(id) || supabaseConfigError()) return false;
+  if (!STICKER_FILE.test(id) || supabaseConfigError() || !supabaseAvailable()) return false;
   try {
-    const db = supabaseClient();
-    await db.storage.createBucket(MURAL_BUCKET, { public: false, fileSizeLimit: '209715200' }).catch(() => undefined);
-    const file = await db.storage.from(MURAL_BUCKET).upload(`stickers/${id}`, mediaBytes(bytes), { contentType, upsert: true });
+    const file = await withTimeout(
+      supabaseClient().storage.from(MURAL_BUCKET).upload(`stickers/${id}`, mediaBytes(bytes), { contentType, upsert: true }),
+      supabaseTimeoutMs(),
+    );
     if (file.error) {
       console.error('[unica] sticker write', file.error.message || 'supabase');
+      noteSupabaseFailure(file.error.message || 'unknown');
       return false;
     }
+    noteSupabaseSuccess();
     return true;
-  } catch {
-    console.error('[unica] sticker write', 'network');
+  } catch (error) {
+    const kind = error?.code === 'timeout' ? 'timeout' : 'network';
+    console.error('[unica] sticker write', kind);
+    noteSupabaseFailure(kind);
     return false;
   }
 }
 
 async function readSupabaseSticker(id) {
-  if (!STICKER_FILE.test(id) || supabaseConfigError()) return null;
+  if (!STICKER_FILE.test(id) || supabaseConfigError() || !supabaseAvailable()) return null;
   try {
-    const db = supabaseClient();
-    const file = await db.storage.from(MURAL_BUCKET).download(`stickers/${id}`);
+    const file = await withTimeout(
+      supabaseClient().storage.from(MURAL_BUCKET).download(`stickers/${id}`),
+      supabaseTimeoutMs(),
+    );
     if (file.error || !file.data) return null;
     return { bytes: Buffer.from(await file.data.arrayBuffer()), type: file.data.type || '' };
-  } catch {
+  } catch (error) {
+    noteSupabaseFailure(error?.code === 'timeout' ? 'timeout' : 'network');
     return null;
   }
 }
@@ -660,26 +668,35 @@ const UPLOAD_FILE = /^up-[a-f0-9]{16}$/;
 const MURAL_BUCKET = 'unica-mural';
 
 async function writeSupabaseUpload(id, bytes, contentType, meta) {
-  if (!UPLOAD_FILE.test(id) || supabaseConfigError()) return false;
+  if (!UPLOAD_FILE.test(id) || supabaseConfigError() || !supabaseAvailable()) return false;
   try {
     const db = supabaseClient();
-    await db.storage.createBucket(MURAL_BUCKET, { public: false, fileSizeLimit: '209715200' }).catch(() => undefined);
     const payload = mediaBytes(bytes);
-    const file = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}`, payload, { contentType, upsert: true });
-    const info = await db.storage.from(MURAL_BUCKET).upload(`uploads/${id}.json`, mediaBytes(Buffer.from(JSON.stringify({
-      name: String(meta?.name || 'arquivo').slice(0, 180),
-      mime: contentType,
-      size: payload.length,
-      ownerId: String(meta?.ownerId || ''),
-    }))), { contentType: 'application/json', upsert: true });
+    const file = await withTimeout(
+      db.storage.from(MURAL_BUCKET).upload(`uploads/${id}`, payload, { contentType, upsert: true }),
+      supabaseTimeoutMs(),
+    );
+    const info = await withTimeout(
+      db.storage.from(MURAL_BUCKET).upload(`uploads/${id}.json`, mediaBytes(Buffer.from(JSON.stringify({
+        name: String(meta?.name || 'arquivo').slice(0, 180),
+        mime: contentType,
+        size: payload.length,
+        ownerId: String(meta?.ownerId || ''),
+      }))), { contentType: 'application/json', upsert: true }),
+      supabaseTimeoutMs(),
+    );
     if (file.error) {
       console.error('[unica] media write', file.error.message || 'supabase');
+      noteSupabaseFailure(file.error.message || 'unknown');
       return false;
     }
     if (info.error) console.error('[unica] media write', info.error.message || 'meta');
+    noteSupabaseSuccess();
     return true;
-  } catch {
-    console.error('[unica] media write', 'network');
+  } catch (error) {
+    const kind = error?.code === 'timeout' ? 'timeout' : 'network';
+    console.error('[unica] media write', kind);
+    noteSupabaseFailure(kind);
     return false;
   }
 }

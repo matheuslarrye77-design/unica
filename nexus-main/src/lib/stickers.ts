@@ -146,6 +146,18 @@ export async function saveSticker(file: File) {
     return sticker;
   } catch (error) {
     if (error instanceof Error && error.message === 'limit') throw error;
+    if (error instanceof Error && error.message === 'unavailable') {
+      const sticker: SavedSticker = {
+        id: `local-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        url: URL.createObjectURL(file),
+        createdAt: new Date().toISOString(),
+        uses: 0,
+        priority: Date.now(),
+        usedAt: new Date().toISOString(),
+      };
+      writeShelf([sticker, ...readShelf().filter((item) => item.url !== sticker.url)]);
+      return sticker;
+    }
     const uploaded = await uploadMedia(file);
     if (!uploaded.url) throw new Error('file');
     const sticker: SavedSticker = {
