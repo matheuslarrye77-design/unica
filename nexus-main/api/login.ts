@@ -1,7 +1,6 @@
 import '../server/net.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { accountForLogin, localPersonalLogin, rememberedPasswordLogin, signedAccountLogin } from '../server/auth/fallbackLogin.mjs';
-import { persistAccountPassword } from '../server/auth/persistPassword.mjs';
+import { accountForLogin, fallbackLogin, localPersonalLogin, rememberedPasswordLogin, signedAccountLogin } from '../server/auth/fallbackLogin.mjs';
 import { keepPersonalPasswordCookie, passwordCookie, passwordCookieMatches, passwordToken, passwordTokenMatches, refreshAccessCookie } from '../server/auth/rememberedAccess.mjs';
 import { applyAuthResult, readRequestBody } from '../server/auth/http.mjs';
 import { normalizeLoginId, passwordMatches } from '../server/auth/credentials.mjs';
@@ -77,17 +76,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       applyAuthResult(res, { status: 503, body: { error: 'unavailable' } });
       return;
     }
-    if (!TEAM_PASSWORDS.includes(password) && !stored) {
-      try {
-        await persistAccountPassword(session.body.user, password, dir);
-      } catch {
-        console.error('[unica] password write', 'failed');
-      }
-    }
     applyAuthResult(res, rememberLogin(session, password, cookieHeader));
     return;
   }
   if (databaseDown) {
+    const fallback = fallbackLogin(dir, body, cookieHeader);
+    if (fallback) {
+      applyAuthResult(res, rememberLogin(fallback, password, cookieHeader));
+      return;
+    }
     applyAuthResult(res, { status: 503, body: { error: 'unavailable' } });
     return;
   }

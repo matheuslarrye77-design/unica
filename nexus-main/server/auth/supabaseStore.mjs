@@ -123,8 +123,12 @@ export function supabaseAuthStore(env = process.env) {
   const db = client(env);
   return {
     async findCredential(loginId) {
-      const rows = await accountRest(`unica_users?${emailFilter(loginId)}&select=id,name,role,department,avatar,email,password_hash,password_salt&limit=1`);
-      const row = rows[0];
+      const { data } = await runAccount(db
+        .from('unica_users')
+        .select('id, name, role, department, avatar, email, password_hash, password_salt')
+        .ilike('email', loginId)
+        .limit(5), 4000, 1);
+      const row = Array.isArray(data) ? data[0] : data;
       if (!row) return null;
       return { user: publicUser(row), passwordSalt: row.password_salt, passwordHash: row.password_hash };
     },
@@ -157,8 +161,8 @@ export function supabaseAuthStore(env = process.env) {
     async updatePassword(currentPassword, nextPassword, email) {
       const loginId = normalizeLoginId(email);
       if (!loginId) return false;
-      const found = await accountRest(`unica_users?${emailFilter(loginId)}&select=id,password_hash,password_salt&limit=1`);
-      const current = found.find((row) => passwordMatches(currentPassword, row.password_salt, row.password_hash));
+      const found = await runAccount(db.from('unica_users').select('id, password_hash, password_salt').ilike('email', loginId).limit(5), 8000, 1);
+      const current = Array.isArray(found.data) ? found.data.find((row) => passwordMatches(currentPassword, row.password_salt, row.password_hash)) : null;
       if (!current) return false;
       return this.setPasswordForUser(current.id, nextPassword);
     },
@@ -167,22 +171,22 @@ export function supabaseAuthStore(env = process.env) {
       if (!id || !nextPassword) return false;
       const salt = randomBytes(16).toString('hex');
       const hash = hashPassword(nextPassword, salt);
-      const rows = await accountRest(`unica_users?id=eq.${encodeURIComponent(id)}&select=password_hash,password_salt`, {
-        method: 'PATCH',
-        body: { password_hash: hash, password_salt: salt },
-      });
-      return passwordSaved(rows, nextPassword);
+      const saved = await runAccount(db.from('unica_users').update({
+        password_hash: hash,
+        password_salt: salt,
+      }).eq('id', id).select('password_hash, password_salt'), 8000, 1);
+      return passwordSaved(saved.data, nextPassword);
     },
     async setPasswordForEmail(email, nextPassword) {
       const loginId = normalizeLoginId(email);
       if (!loginId || !nextPassword) return false;
       const salt = randomBytes(16).toString('hex');
       const hash = hashPassword(nextPassword, salt);
-      const rows = await accountRest(`unica_users?${emailFilter(loginId)}&select=password_hash,password_salt`, {
-        method: 'PATCH',
-        body: { password_hash: hash, password_salt: salt },
-      });
-      return passwordSaved(rows, nextPassword);
+      const saved = await runAccount(db.from('unica_users').update({
+        password_hash: hash,
+        password_salt: salt,
+      }).ilike('email', loginId).select('password_hash, password_salt'), 8000, 1);
+      return passwordSaved(saved.data, nextPassword);
     },
     async ensurePassword(account, nextPassword) {
       const email = normalizeLoginId(account?.email);
@@ -192,31 +196,10 @@ export function supabaseAuthStore(env = process.env) {
       try {
         if (email && await this.setPasswordForEmail(email, password)) return true;
         if (id && await this.setPasswordForUser(id, password)) return true;
-        if (!id || !email) return false;
-        const salt = randomBytes(16).toString('hex');
-        const inserted = await accountRest('unica_users?select=password_hash,password_salt', {
-          method: 'POST',
-          body: {
-            id,
-            email,
-            name: String(account.name ?? ''),
-            role: String(account.role ?? ''),
-            department: String(account.department ?? ''),
-            avatar: String(account.avatar ?? ''),
-            password_hash: hashPassword(password, salt),
-            password_salt: salt,
-          },
-        });
-        if (passwordSaved(inserted, password)) return true;
-      } catch {
-        /* a conta pode já existir com outro id */
-      }
-      try {
-        if (email && await this.setPasswordForEmail(email, password)) return true;
-        return Boolean(id && await this.setPasswordForUser(id, password));
       } catch {
         return false;
       }
+      return false;
     },
     async createUser(account, password) {
       const id = String(account?.id ?? '').trim();

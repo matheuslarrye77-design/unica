@@ -132,7 +132,7 @@ function wait(ms: number) {
 }
 
 export async function login(email: string, password: string) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     try {
       const response = await fetch('/api/login', {
         method: 'POST',
