@@ -249,9 +249,7 @@ span.unica-emoji {
     background-color: #fff;
   }
   html.unica-report-bank .unica-app-rail {
-    background-color: #fff;
-    color: #3C3952;
-    box-shadow: none;
+    z-index: 90;
   }
 
   body {

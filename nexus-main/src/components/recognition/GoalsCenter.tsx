@@ -987,7 +987,7 @@ function ReportBank({ goals, onClose }: { goals: GoalsPayload; onClose: () => vo
   ];
 
   const bank = (
-    <div className="fixed inset-0 z-[80] overflow-y-auto bg-white [scrollbar-width:thin] lg:left-[104px]">
+    <div className="fixed inset-0 z-[80] overflow-y-auto bg-white [scrollbar-width:thin] lg:pl-[104px]">
       <div className="mx-auto flex min-h-full w-full flex-col gap-5 px-4 py-5 sm:px-6 lg:px-8 xl:px-10">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
