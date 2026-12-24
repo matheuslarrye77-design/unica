@@ -1,3 +1,4 @@
+import '../server/net.mjs';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';

@@ -1,3 +1,4 @@
+import '../server/net.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { persistAccountPassword } from '../server/auth/persistPassword.mjs';
 import { passwordCookie, passwordToken } from '../server/auth/rememberedAccess.mjs';

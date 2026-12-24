@@ -1,3 +1,4 @@
+import '../server/net.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { institutionMiddleware } from '../server/apiPlugin.js';
 import { dataDir } from '../server/dataDir.mjs';

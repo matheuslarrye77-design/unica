@@ -1,3 +1,4 @@
+import '../server/net.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { performSession } from '../server/auth/flow.mjs';
 import { applyAuthResult } from '../server/auth/http.mjs';

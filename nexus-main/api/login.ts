@@ -1,3 +1,4 @@
+import '../server/net.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { accountForLogin, localPersonalLogin, rememberedPasswordLogin, signedAccountLogin } from '../server/auth/fallbackLogin.mjs';
 import { persistAccountPassword } from '../server/auth/persistPassword.mjs';
