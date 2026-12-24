@@ -892,36 +892,40 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       top: 'Cursor no início',
       bottom: 'Cursor no final',
     };
-    return (['left', 'right', 'top', 'bottom'] as const).map((rim) => (
-      <span key={rim}>
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={label[rim]}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            focusCaret(id, rim);
-          }}
-          className={`absolute z-10 cursor-text ${hit[rim]}`}
-        />
-        <textarea
-          ref={(node) => { carets.current[`${id}:${rim}`] = node; }}
-          tabIndex={-1}
-          aria-label={label[rim]}
-          value=""
-          rows={1}
-          onFocus={(event) => {
-            caretFocus.current = { id, rim };
-            event.currentTarget.style.backgroundColor = '#1f1b2e';
-          }}
-          onBlur={(event) => { event.currentTarget.style.backgroundColor = 'transparent'; }}
-          onChange={() => undefined}
-          onPaste={(event) => onCaretPaste(event, id, rim)}
-          onKeyDown={(event) => onCaretKey(event, id, rim)}
-          className={`pointer-events-none absolute z-[11] resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent outline-none caret-transparent ${bar[rim]}`}
-        />
+    return (
+      <span className="pointer-events-none absolute inset-0">
+        {(['left', 'right', 'top', 'bottom'] as const).map((rim) => (
+          <span key={rim}>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={label[rim]}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                focusCaret(id, rim);
+              }}
+              className={`pointer-events-auto absolute z-10 cursor-text ${hit[rim]}`}
+            />
+            <textarea
+              ref={(node) => { carets.current[`${id}:${rim}`] = node; }}
+              tabIndex={-1}
+              aria-label={label[rim]}
+              value=""
+              rows={1}
+              onFocus={(event) => {
+                caretFocus.current = { id, rim };
+                event.currentTarget.style.backgroundColor = '#1f1b2e';
+              }}
+              onBlur={(event) => { event.currentTarget.style.backgroundColor = 'transparent'; }}
+              onChange={() => undefined}
+              onPaste={(event) => onCaretPaste(event, id, rim)}
+              onKeyDown={(event) => onCaretKey(event, id, rim)}
+              className={`pointer-events-none absolute z-[11] resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent outline-none caret-transparent ${bar[rim]}`}
+            />
+          </span>
+        ))}
       </span>
-    ));
+    );
   }
 
   const textReady = blocks.some((block) => block.type === 'text' && block.text.trim());
@@ -1116,7 +1120,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   function pollChip(id: string) {
     return (
       <div key={id} className="relative flex w-full justify-start">
-        <span className="relative inline-flex w-fit max-w-[280px] items-center justify-start gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
+        <span className="relative inline-flex w-fit max-w-[280px] items-center justify-start gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-left text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
           {edgeRims(id)}
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
           <button type="button" onClick={openPoll} className="min-w-0 text-left">
