@@ -1,7 +1,6 @@
 import '../net.mjs';
 import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { ipv4Fetch } from '../net.mjs';
 import { noteSupabaseFailure, noteSupabaseSuccess, supabaseAvailable, supabaseTimeoutMs, withTimeout } from '../remoteGate.mjs';
 import { hashPassword, normalizeLoginId, passwordMatches } from './credentials.mjs';
 
@@ -27,7 +26,7 @@ export function supabaseConfigError(env = process.env) {
 function client(env = process.env) {
   return createClient(env.SUPABASE_URL, serverSecretKey(env), {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { fetch: ipv4Fetch },
+    global: { fetch },
   });
 }
 
@@ -75,18 +74,22 @@ function passwordSaved(rows, password) {
   return list.some((row) => passwordMatches(password, row.password_salt, row.password_hash));
 }
 
+function nativeFetch() {
+  return globalThis.__unicaNativeFetch || fetch;
+}
+
 async function probeAccountHost(env = process.env) {
   const base = String(env.SUPABASE_URL || '').replace(/\/$/, '');
   if (!base) return;
   const started = Date.now();
   try {
-    const response = await ipv4Fetch(`${base}/auth/v1/health`, {
+    const response = await nativeFetch()(`${base}/rest/v1/`, {
       method: 'GET',
       signal: AbortSignal.timeout(1500),
     });
-    console.error('[unica-auth] health', response.status, Date.now() - started);
+    console.error('[unica-auth] rest', response.status, Date.now() - started);
   } catch (error) {
-    console.error('[unica-auth] health', error?.code || error?.name || 'network', Date.now() - started);
+    console.error('[unica-auth] rest', error?.code || error?.name || 'network', Date.now() - started);
   }
 }
 
@@ -96,19 +99,18 @@ async function accountRest(path, { method = 'GET', body } = {}, env = process.en
   if (!base || !key) throw new Error('unavailable');
   let response;
   try {
-    response = await ipv4Fetch(`${base}/rest/v1/${path}`, {
+    response = await nativeFetch()(`${base}/rest/v1/${path}`, {
       method,
       headers: {
         apikey: key,
         Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        Prefer: 'return=representation',
+        Accept: 'application/json',
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(4000),
     });
   } catch (error) {
-    console.error('[unica-auth] database', error?.code || error?.name || 'network');
+    console.error('[unica-auth] database', error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : (error?.code || error?.name || 'network'));
     throw new Error('unavailable');
   }
   if (!response.ok) {
