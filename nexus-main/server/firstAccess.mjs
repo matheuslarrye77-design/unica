@@ -100,8 +100,11 @@ function readBody(req) {
 
 export async function respondFirstAccess(req, res, { dir, user, setPassword, persist, readDone, writeDone }) {
   if (!user) return send(res, 401, { error: 'unauthorized' });
-  const done = typeof readDone === 'function' ? await readDone(dir) : {};
   const remembered = readAccessCookie(req.headers?.cookie, user.id, process.env, user.email);
+  if (req.method === 'GET' && remembered) {
+    return send(res, 200, { needed: false, birthDate: remembered.birthDate }, [accessCookie(user.id, remembered.birthDate, process.env, user.email)].filter(Boolean));
+  }
+  const done = typeof readDone === 'function' ? await readDone(dir) : {};
   if (remembered) done[user.id] = remembered;
   if (req.method === 'GET') {
     const current = readFirstAccess(dir, user.id, done, user.email);
@@ -127,15 +130,21 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
 
   try {
     const saved = await setPassword(user, password);
-    if (!saved) return send(res, 500, { error: 'password' });
+    if (!saved) return send(res, 503, { error: 'unavailable' });
     saveFirstAccess(dir, user.id, birthDate);
     if (typeof writeDone === 'function') {
-      const remembered = await writeDone(dir, user.id, birthDate, user.email);
-      if (!remembered) return send(res, 503, { error: 'unavailable' });
+      try {
+        await writeDone(dir, user.id, birthDate, user.email);
+      } catch {
+        console.error('[unica] first access write', 'failed');
+      }
     }
     if (typeof persist === 'function') {
-      const stored = await persist(dir);
-      if (!stored) return send(res, 503, { error: 'unavailable' });
+      try {
+        await persist(dir);
+      } catch {
+        console.error('[unica] first access write', 'failed');
+      }
     }
     return send(res, 200, { ok: true, needed: false, birthDate, remember: passwordToken(user.email ?? '', password) }, [
       accessCookie(user.id, birthDate, process.env, user.email),

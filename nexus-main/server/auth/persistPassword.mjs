@@ -9,16 +9,9 @@ export async function persistAccountPassword(account, password, dir) {
   const next = String(password ?? '');
   if (!next || (!email && !id)) return false;
   let saved = false;
-  if (!supabaseConfigError() && email) {
+  if (!supabaseConfigError()) {
     try {
-      saved = await supabaseAuthStore().setPasswordForEmail(email, next);
-    } catch {
-      saved = false;
-    }
-  }
-  if (!saved && !supabaseConfigError() && id) {
-    try {
-      saved = await supabaseAuthStore().setPasswordForUser(id, next);
+      saved = await supabaseAuthStore().ensurePassword(account, next);
     } catch {
       saved = false;
     }
@@ -30,10 +23,11 @@ export async function persistAccountPassword(account, password, dir) {
       /* o arquivo local some na próxima instância */
     }
     try {
-      saved = await savePasswordRecord(dir, email, next) || saved;
+      await savePasswordRecord(dir, email, next);
     } catch {
       console.error('[unica] password write', 'failed');
     }
   }
-  return saved;
+  if (!supabaseConfigError()) return saved;
+  return Boolean(email && dir);
 }

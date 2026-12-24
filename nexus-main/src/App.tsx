@@ -39,7 +39,10 @@ const RequireSession: FC<{ children: ReactNode }> = ({ children }) => {
   const [state, setState] = useState<'loading' | 'in' | 'out'>(LOGIN_REQUIRED ? 'loading' : 'in');
   useEffect(() => {
     if (!LOGIN_REQUIRED) return;
-    if (getSessionUser()) void loadFeed().catch(() => undefined);
+    if (getSessionUser()) {
+      setState('in');
+      void loadFeed().catch(() => undefined);
+    }
     void restoreSession().then((user) => {
       setState(user ? 'in' : 'out');
       if (user) {

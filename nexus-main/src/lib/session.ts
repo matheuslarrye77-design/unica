@@ -127,24 +127,37 @@ export function authHeaders() {
   return { 'Content-Type': 'application/json' };
 }
 
+function wait(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 export async function login(email: string, password: string) {
-  const response = await fetch('/api/login', {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, remember: readPasswordToken(email) }),
-  });
-  const data = await response.json().catch(() => ({})) as { error?: string; user?: SessionUser; remember?: string };
-  if (!response.ok || !data.user) {
-    throw new Error(data.error === 'config' || data.error === 'unavailable' ? 'unavailable' : 'invalid');
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      const response = await fetch('/api/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, remember: readPasswordToken(email) }),
+      });
+      const data = await response.json().catch(() => ({})) as { error?: string; user?: SessionUser; remember?: string };
+      if (response.ok && data.user) {
+        localStorage.setItem(USER, JSON.stringify(data.user));
+        localStorage.removeItem(TOKEN);
+        if (data.remember) {
+          rememberPasswordToken(email, data.remember);
+          rememberPasswordToken(data.user.email, data.remember);
+        }
+        return data.user;
+      }
+      if (response.status === 401 || data.error === 'invalid') throw new Error('invalid');
+      if (response.status === 400) throw new Error('invalid');
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invalid') throw error;
+    }
+    await wait(Math.min(1600, 350 + attempt * 120));
   }
-  localStorage.setItem(USER, JSON.stringify(data.user));
-  localStorage.removeItem(TOKEN);
-  if (data.remember) {
-    rememberPasswordToken(email, data.remember);
-    rememberPasswordToken(data.user.email, data.remember);
-  }
-  return data.user;
+  throw new Error('unavailable');
 }
 
 export async function logout() {
@@ -154,14 +167,24 @@ export async function logout() {
 }
 
 export async function restoreSession() {
-  const response = await fetch('/api/session', { credentials: 'include', headers: authHeaders() });
-  if (response.status === 503) return getSessionUser();
-  if (!response.ok) {
-    localStorage.removeItem(TOKEN);
-    localStorage.removeItem(USER);
-    return null;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try {
+      const response = await fetch('/api/session', { credentials: 'include', headers: authHeaders() });
+      if (response.status === 503 || response.status >= 500) {
+        await wait(400);
+        continue;
+      }
+      if (!response.ok) {
+        localStorage.removeItem(TOKEN);
+        localStorage.removeItem(USER);
+        return null;
+      }
+      const data = await response.json() as { user: SessionUser };
+      localStorage.setItem(USER, JSON.stringify(data.user));
+      return data.user;
+    } catch {
+      await wait(400);
+    }
   }
-  const data = await response.json() as { user: SessionUser };
-  localStorage.setItem(USER, JSON.stringify(data.user));
-  return data.user;
+  return getSessionUser();
 }

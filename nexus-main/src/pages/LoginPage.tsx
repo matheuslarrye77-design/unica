@@ -211,7 +211,7 @@ export const LoginPage: FC = () => {
       navigate('/', { replace: true });
     } catch (error) {
       setLoginError(error instanceof Error && error.message === 'unavailable'
-        ? 'Não foi possível entrar agora. Tente de novo em instantes.'
+        ? 'A entrada ainda está conectando. Tente de novo.'
         : 'Usuário ou senha incorretos.');
     } finally {
       setLoginBusy(false);

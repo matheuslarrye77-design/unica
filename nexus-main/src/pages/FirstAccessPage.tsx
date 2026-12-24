@@ -426,14 +426,23 @@ export const FirstAccessPage: FC = () => {
     setBusy(true);
     setSaveHint('');
     try {
-      const response = await fetch('/api/first-access', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: pw, birthDate: `${year}-${pad(month)}-${pad(day)}` }),
-      });
-      if (!response.ok) {
-        setSaveHint(response.status === 401 ? 'Entre novamente para continuar.' : 'Não foi possível salvar agora. Tente de novo.');
+      let response: Response | null = null;
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        try {
+          response = await fetch('/api/first-access', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: pw, birthDate: `${year}-${pad(month)}-${pad(day)}` }),
+          });
+          if (response.ok || response.status === 400 || response.status === 401) break;
+        } catch {
+          response = null;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 500 + attempt * 150));
+      }
+      if (!response?.ok) {
+        setSaveHint(response?.status === 401 ? 'Entre novamente para continuar.' : 'Ainda estou salvando. Tente de novo.');
         setBusy(false);
         return;
       }

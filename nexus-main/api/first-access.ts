@@ -8,10 +8,9 @@ import { resolveRequestUser } from '../server/auth/requestUser.mjs';
 import { supabaseConfigError } from '../server/auth/supabaseStore.mjs';
 import { INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD } from '../server/auth/teamAccounts.mjs';
 import { dataDir } from '../server/dataDir.mjs';
-import { openDocuments, readDocument, writeDurableDocument } from '../server/durable.mjs';
+import { readDocument, writeDurableDocument } from '../server/durable.mjs';
 import { respondFirstAccess } from '../server/firstAccess.mjs';
 import { mergeFirstAccessPeople, readFirstAccessPeople, saveFirstAccessPerson } from '../server/firstAccessStore.mjs';
-import { hasPasswordRecord } from '../server/passwordVault.mjs';
 
 async function persistInstitution(dir: string) {
   const file = path.join(dir, 'institution.json');
@@ -44,7 +43,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
   const dir = dataDir();
-  const documents = await openDocuments(dir);
   try {
     const user = await resolveRequestUser(req, path.join(dir, 'auth.json'), []);
     await respondFirstAccess(req, res, {
@@ -55,21 +53,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       readDone: async (folder) => {
         const done = await readFirstAccessPeople(folder);
         const email = String(user?.email ?? '').trim().toLowerCase();
-        const personal = Boolean(email) && (
-          holdsPersonalPassword(readPasswordCookie(req.headers.cookie), email, [INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD])
-          || await hasPasswordRecord(folder, email)
-        );
+        const personal = Boolean(email) && holdsPersonalPassword(readPasswordCookie(req.headers.cookie), email, [INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD]);
         if (!personal || !user?.id) return done;
         const current = done[user.id] || done[email] || { birthDate: '', onboarded: true };
         return { ...done, [user.id]: { ...current, onboarded: true }, [email]: { ...(done[email] || current), onboarded: true } };
       },
       writeDone: saveFirstAccessPerson,
     });
-  } finally {
-    try {
-      await documents.flush();
-    } catch {
-      console.error('[unica] document write', 'failed');
-    }
+  } catch {
+    if (!res.headersSent) applyAuthResult(res, { status: 503, body: { error: 'unavailable' } });
   }
 }
