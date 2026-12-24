@@ -48,6 +48,25 @@ async function run(task) {
   }
 }
 
+async function runAccount(task) {
+  let last = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const result = await withTimeout(task, 12000);
+      if (result?.error) {
+        last = result.error;
+        continue;
+      }
+      noteSupabaseSuccess();
+      return result;
+    } catch (error) {
+      last = error;
+    }
+  }
+  console.error('[unica-auth] database', last?.code || 'timeout');
+  throw new Error('unavailable');
+}
+
 function publicUser(row) {
   return {
     id: row.id,
@@ -63,13 +82,14 @@ export function supabaseAuthStore(env = process.env) {
   const db = client(env);
   return {
     async findCredential(loginId) {
-      const { data } = await run(db
+      const { data } = await runAccount(db
         .from('unica_users')
         .select('id, name, role, department, avatar, email, password_hash, password_salt')
-        .eq('email', loginId)
-        .maybeSingle());
-      if (!data) return null;
-      return { user: publicUser(data), passwordSalt: data.password_salt, passwordHash: data.password_hash };
+        .ilike('email', loginId)
+        .limit(5));
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) return null;
+      return { user: publicUser(row), passwordSalt: row.password_salt, passwordHash: row.password_hash };
     },
     async createSession({ tokenHash, userId, expiresAt }) {
       await run(db.from('unica_sessions').insert({
@@ -100,34 +120,41 @@ export function supabaseAuthStore(env = process.env) {
     async updatePassword(currentPassword, nextPassword, email) {
       const loginId = normalizeLoginId(email);
       if (!loginId) return false;
-      const found = await run(db.from('unica_users').select('id, password_hash, password_salt').eq('email', loginId).maybeSingle());
-      if (!found.data || !passwordMatches(currentPassword, found.data.password_salt, found.data.password_hash)) return false;
+      const found = await runAccount(db.from('unica_users').select('id, password_hash, password_salt').ilike('email', loginId).limit(5));
+      const current = Array.isArray(found.data) ? found.data.find((row) => passwordMatches(currentPassword, row.password_salt, row.password_hash)) : null;
+      if (!current) return false;
       const salt = randomBytes(16).toString('hex');
-      await run(db.from('unica_users').update({
-        password_hash: hashPassword(nextPassword, salt),
+      const hash = hashPassword(nextPassword, salt);
+      const saved = await runAccount(db.from('unica_users').update({
+        password_hash: hash,
         password_salt: salt,
-      }).eq('id', found.data.id));
-      return true;
+      }).eq('id', current.id).select('password_hash'));
+      const rows = Array.isArray(saved.data) ? saved.data : [];
+      return rows.some((row) => row.password_hash === hash);
     },
     async setPasswordForUser(userId, nextPassword) {
       const id = String(userId ?? '').trim();
       if (!id || !nextPassword) return false;
       const salt = randomBytes(16).toString('hex');
-      const saved = await run(db.from('unica_users').update({
-        password_hash: hashPassword(nextPassword, salt),
+      const hash = hashPassword(nextPassword, salt);
+      const saved = await runAccount(db.from('unica_users').update({
+        password_hash: hash,
         password_salt: salt,
-      }).eq('id', id).select('id').maybeSingle());
-      return Boolean(saved.data);
+      }).eq('id', id).select('password_hash'));
+      const rows = Array.isArray(saved.data) ? saved.data : [];
+      return rows.some((row) => row.password_hash === hash);
     },
     async setPasswordForEmail(email, nextPassword) {
       const loginId = normalizeLoginId(email);
       if (!loginId || !nextPassword) return false;
       const salt = randomBytes(16).toString('hex');
-      const saved = await run(db.from('unica_users').update({
-        password_hash: hashPassword(nextPassword, salt),
+      const hash = hashPassword(nextPassword, salt);
+      const saved = await runAccount(db.from('unica_users').update({
+        password_hash: hash,
         password_salt: salt,
-      }).eq('email', loginId).select('id').maybeSingle());
-      return Boolean(saved.data);
+      }).ilike('email', loginId).select('password_hash'));
+      const rows = Array.isArray(saved.data) ? saved.data : [];
+      return rows.some((row) => row.password_hash === hash);
     },
     async createUser(account, password) {
       const id = String(account?.id ?? '').trim();

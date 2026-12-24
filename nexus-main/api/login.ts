@@ -4,7 +4,7 @@ import { persistAccountPassword } from '../server/auth/persistPassword.mjs';
 import { keepPersonalPasswordCookie, passwordCookie, passwordCookieMatches, passwordToken, passwordTokenMatches, refreshAccessCookie } from '../server/auth/rememberedAccess.mjs';
 import { performLogin, type AuthResult } from '../server/auth/flow.mjs';
 import { applyAuthResult, readRequestBody } from '../server/auth/http.mjs';
-import { normalizeLoginId, passwordMatches } from '../server/auth/credentials.mjs';
+import { normalizeLoginId } from '../server/auth/credentials.mjs';
 import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseStore.mjs';
 import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD } from '../server/auth/teamAccounts.mjs';
 import { dataDir } from '../server/dataDir.mjs';
@@ -121,13 +121,22 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       applyAuthResult(res, { status: 401, body: { error: 'invalid' } });
       return;
     }
-    if (loginId) {
+    if (personalMatches && loginId) {
+      const session = await issuePersonalSession(store, dir, loginId);
+      if (session) {
+        try {
+          await persistAccountPassword(session.body.user, password, dir);
+        } catch {
+          console.error('[unica] password write', 'failed');
+        }
+        applyAuthResult(res, rememberLogin(session, password, cookieHeader));
+        return;
+      }
+    }
+    if (loginId && TEAM_PASSWORDS.includes(password) && !personalExists) {
       const existing = await store.findCredential(loginId);
       const member = findTeamAccount(dir, loginId);
       if (member && !existing) await store.createUser(member, INITIAL_TEAM_PASSWORD);
-      if (member && existing && !personalExists && passwordMatches(PREVIOUS_TEAM_PASSWORD, existing.passwordSalt, existing.passwordHash)) {
-        await store.setPasswordForUser(existing.user.id, INITIAL_TEAM_PASSWORD);
-      }
     }
     const result = await performLogin(store, body);
     let recovered = recoverPersonalPassword(dir, body, cookieHeader, result);

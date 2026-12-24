@@ -216,13 +216,13 @@ function supabaseClient() {
   });
 }
 
-async function readSupabaseDocument(id) {
+async function readSupabaseDocument(id, { force = false } = {}) {
   if (!process.env.SUPABASE_URL || !serverSecretKey()) return { ok: false, payload: null };
-  if (!supabaseAvailable()) return { ok: false, payload: null };
+  if (!force && !supabaseAvailable()) return { ok: false, payload: null };
   try {
     const { data, error } = await withTimeout(
       supabaseClient().from('unica_documents').select('payload').eq('id', id).maybeSingle(),
-      supabaseTimeoutMs(),
+      force ? 12000 : supabaseTimeoutMs(),
     );
     if (error) {
       const code = error.code || 'unknown';
@@ -446,13 +446,13 @@ async function readBlob(id) {
   }
 }
 
-async function writeSupabaseDocument(id, payload) {
+async function writeSupabaseDocument(id, payload, { force = false } = {}) {
   if (supabaseConfigError()) return false;
-  if (!supabaseAvailable()) return false;
+  if (!force && !supabaseAvailable()) return false;
   try {
     const { error } = await withTimeout(
       supabaseClient().from('unica_documents').upsert({ id, payload, updated_at: new Date().toISOString() }),
-      supabaseTimeoutMs(),
+      force ? 12000 : supabaseTimeoutMs(),
     );
     if (error) {
       const code = error.code || 'unknown';
@@ -483,16 +483,21 @@ export async function commitDocument(id, payload) {
   return writeDocument(id, payload);
 }
 
+function keepAcrossUpdates(id) {
+  return id === 'account-passwords' || id === 'first-access';
+}
+
 export async function readDurableDocument(id) {
-  const supabase = await readSupabaseDocument(id);
+  const supabase = await readSupabaseDocument(id, { force: keepAcrossUpdates(id) });
   if (supabase.ok && supabase.payload) return supabase;
   return readDocument(id);
 }
 
 export async function writeDurableDocument(id, payload) {
   const stamped = payload && typeof payload === 'object' ? { ...payload, updatedAt: new Date().toISOString() } : payload;
+  const force = keepAcrossUpdates(id);
   if (!supabaseConfigError()) {
-    const supabaseOk = await writeSupabaseDocument(id, stamped);
+    const supabaseOk = await writeSupabaseDocument(id, stamped, { force });
     if (blobToken()) await writeBlob(id, stamped);
     return supabaseOk;
   }

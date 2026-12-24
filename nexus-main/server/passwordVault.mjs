@@ -71,9 +71,9 @@ export async function savePasswordRecord(dir, email, password) {
   writeLocal(dir, people);
   if (!process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN && !process.env.SUPABASE_URL) return true;
   try {
-    await writeDurableDocument('account-passwords', { people });
+    return await writeDurableDocument('account-passwords', { people });
   } catch {
     console.error('[unica] document write', 'failed');
+    return false;
   }
-  return true;
 }

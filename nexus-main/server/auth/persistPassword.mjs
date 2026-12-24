@@ -9,26 +9,23 @@ export async function persistAccountPassword(account, password, dir) {
   const next = String(password ?? '');
   if (!next || (!email && !id)) return false;
   let saved = false;
-  if (!supabaseConfigError()) {
-    const store = supabaseAuthStore();
-    if (email) {
-      try {
-        saved = await store.setPasswordForEmail(email, next) || saved;
-      } catch {
-        /* a conta de login é a linha do e-mail */
-      }
+  if (!supabaseConfigError() && email) {
+    try {
+      saved = await supabaseAuthStore().setPasswordForEmail(email, next);
+    } catch {
+      saved = false;
     }
-    if (id) {
-      try {
-        saved = await store.setPasswordForUser(id, next) || saved;
-      } catch {
-        /* o id da sessão pode ser outro nesta base */
-      }
+  }
+  if (!saved && !supabaseConfigError() && id) {
+    try {
+      saved = await supabaseAuthStore().setPasswordForUser(id, next);
+    } catch {
+      saved = false;
     }
   }
   if (email && dir) {
     try {
-      saved = setLocalPassword(path.join(dir, 'auth.json'), email, next) || saved;
+      setLocalPassword(path.join(dir, 'auth.json'), email, next);
     } catch {
       /* o arquivo local some na próxima instância */
     }
