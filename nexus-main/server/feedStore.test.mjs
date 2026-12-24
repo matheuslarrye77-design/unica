@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { createFeedStore, emptyFeed, feedDocumentId, normalizeFeed } from './feedStore.mjs';
 
@@ -89,6 +92,7 @@ test('existing mural posts are loaded from supabase', async () => {
 test('a failed read does not write an empty mural', async () => {
   const mural = createFeedStore({
     remote: true,
+    dir: 'missing-feed-dir',
     env: { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.e30', VERCEL: '1', VERCEL_ENV: 'production' },
     client: {
       from() {
@@ -111,6 +115,38 @@ test('a failed read does not write an empty mural', async () => {
   const loaded = await mural.load();
   assert.equal(loaded.kind, 'storage');
   assert.equal(loaded.store, undefined);
+});
+
+test('a failed remote read keeps the saved mural', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unica-feed-'));
+  const post = { id: 'post-kept', body: 'fica', createdAt: '2026-11-07T12:00:00.000Z' };
+  fs.writeFileSync(path.join(dir, 'feed.json'), JSON.stringify({ posts: [post], reposts: [], deletedIds: ['post-gone'] }));
+  const mural = createFeedStore({
+    remote: true,
+    dir,
+    env: { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.e30', VERCEL: '1', VERCEL_ENV: 'production' },
+    client: {
+      from() {
+        return {
+          select() {
+            return {
+              eq() {
+                return {
+                  async maybeSingle() {
+                    return { data: null, error: { code: '57014' } };
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    },
+  });
+  const loaded = await mural.load();
+  assert.equal(loaded.error, undefined);
+  assert.deepEqual(loaded.store.posts.map((item) => item.id), ['post-kept']);
+  assert.deepEqual(loaded.store.deletedIds, ['post-gone']);
 });
 
 test('creating a post only reports success after the write', async () => {

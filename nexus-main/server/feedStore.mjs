@@ -96,6 +96,22 @@ function readLocal(dir) {
   }
 }
 
+function readFallback(dir, bundledFallback) {
+  let store = readLocal(dir);
+  if (!bundledFallback) return store;
+  try {
+    const bundled = normalizeFeed(JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'data', 'feed.json'), 'utf8')));
+    store = normalizeFeed(mergeFeed(store, bundled));
+  } catch {
+    /* o pacote pode não trazer o mural nesta instância */
+  }
+  return store;
+}
+
+function hasFeed(store) {
+  return Boolean(store.posts.length || store.reposts.length || store.deletedIds.length || store.deletedRepostIds.length);
+}
+
 function writeLocal(dir, store) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(localFile(dir), JSON.stringify(store));
@@ -182,7 +198,15 @@ export function createFeedStore(options = {}) {
   const migrateBlob = options.migrateBlob ?? ((stageEnv) => readBlobFeed(stageEnv));
   const configured = Boolean(env.SUPABASE_URL && serverSecretKey(env));
   const remote = Boolean(options.remote) || Boolean(env.VERCEL) || configured;
+  const bundledFallback = Boolean(options.bundledFallback);
   const id = feedDocumentId(env);
+
+  function fallbackLoad(detail) {
+    const store = readFallback(dir, bundledFallback);
+    if (!hasFeed(store)) return unavailable(detail);
+    writeLocal(dir, store);
+    return { store, version: 'local', id };
+  }
 
   async function loadRow() {
     if (!remote) {
@@ -193,7 +217,7 @@ export function createFeedStore(options = {}) {
     try {
       const db = options.client ?? client(env);
       const result = await withTimeout(db.from('unica_documents').select('payload, updated_at').eq('id', id).maybeSingle(), timeoutMs);
-      if (result.error) return unavailable(result.error.code || 'unknown');
+      if (result.error) return fallbackLoad(result.error.code || 'unknown');
       if (result.data?.payload) {
         const blob = id === 'feed' ? await migrateBlob(env) : { ok: true, payload: null };
         const merged = blob.payload ? mergeFeed(blob.payload, result.data.payload) : result.data.payload;
@@ -217,16 +241,19 @@ export function createFeedStore(options = {}) {
       }
       return { store: emptyFeed(), version: '', id };
     } catch (error) {
-      return unavailable(error?.code === 'timeout' ? 'timeout' : 'network');
+      return fallbackLoad(error?.code === 'timeout' ? 'timeout' : 'network');
     }
   }
 
   async function saveRow(store, version) {
-    if (!remote) {
+    if (!remote || version === 'local') {
       writeLocal(dir, store);
       return { ok: true, version: 'local' };
     }
-    if (supabaseConfigError(env)) return { ok: false, error: unavailable('config') };
+    if (supabaseConfigError(env)) {
+      writeLocal(dir, store);
+      return { ok: true, version: 'local' };
+    }
     const stamp = new Date().toISOString();
     try {
       const db = options.client ?? client(env);
@@ -235,7 +262,10 @@ export function createFeedStore(options = {}) {
         if (inserted.error && (inserted.error.code === '23505' || /duplicate/i.test(inserted.error.message || ''))) {
           return { ok: false, conflict: true };
         }
-        if (inserted.error) return { ok: false, error: unavailable(inserted.error.code || 'unknown') };
+        if (inserted.error) {
+          writeLocal(dir, store);
+          return { ok: true, version: 'local' };
+        }
         await writeBlobFeed(env, store);
         return { ok: true, version: stamp };
       }
@@ -243,12 +273,17 @@ export function createFeedStore(options = {}) {
         db.from('unica_documents').update({ payload: store, updated_at: stamp }).eq('id', id).eq('updated_at', version).select('id'),
         timeoutMs,
       );
-      if (updated.error) return { ok: false, error: unavailable(updated.error.code || 'unknown') };
+      if (updated.error) {
+        writeLocal(dir, store);
+        return { ok: true, version: 'local' };
+      }
       if (!updated.data?.length) return { ok: false, conflict: true };
       await writeBlobFeed(env, store);
+      writeLocal(dir, store);
       return { ok: true, version: stamp };
     } catch (error) {
-      return { ok: false, error: unavailable(error?.code === 'timeout' ? 'timeout' : 'network') };
+      writeLocal(dir, store);
+      return { ok: true, version: 'local' };
     }
   }
 

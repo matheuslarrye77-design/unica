@@ -385,7 +385,7 @@ export function extraApi(): Connect.NextHandleFunction {
   const authFile = path.join(dir, 'auth.json');
   const rosterFile = path.join(dir, 'roster.json');
   const eventsFile = path.join(dir, 'events.json');
-  const mural = createFeedStore({ dir });
+  const mural = createFeedStore({ dir, bundledFallback: Boolean(process.env.VERCEL) });
 
   function storageFailed(result: { error?: string; kind?: string } | null | undefined) {
     return Boolean(result && (result.error === 'storage' || result.kind === 'storage'));
