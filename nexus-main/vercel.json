@@ -1,27 +1,36 @@
 {
-  "buildCommand": "npm run build",
+  "buildCommand": "npx vite build",
   "outputDirectory": "dist",
   "installCommand": "npm install",
   "devCommand": "npm run dev",
-  "functions": {
-    "api/**/*.ts": {
-      "includeFiles": "data/**",
-      "maxDuration": 60,
-      "regions": ["gru1"]
-    }
-  },
   "rewrites": [
     {
-      "source": "/api/photos/:id",
-      "destination": "/api/photos?id=:id"
+      "source": "/api",
+      "destination": "https://unica-py4z.onrender.com/api"
     },
     {
-      "source": "/api/:segment/:first/:path*",
-      "destination": "/api/:segment?nested=:segment/:first/:path*"
+      "source": "/api/:path*",
+      "destination": "https://unica-py4z.onrender.com/api/:path*"
     },
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/api",
+      "headers": [
+        { "key": "x-vercel-enable-rewrite-caching", "value": "0" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
+      "source": "/api/:path*",
+      "headers": [
+        { "key": "x-vercel-enable-rewrite-caching", "value": "0" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
     }
   ]
 }
