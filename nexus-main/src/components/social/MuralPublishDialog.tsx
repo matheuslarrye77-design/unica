@@ -3,7 +3,8 @@ import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { AudioTrim } from '@/components/social/AudioTrim';
 import { EdgeCarets } from '@/components/social/EdgeCarets';
 import { RecordingBar } from '@/components/social/RecordingBar';
-import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, textRowVisible } from '@/components/social/composerBreak';
+import { ComposerEmojiText, EmojiText } from '@/components/Emoji';
+import { breakHeight, enterBeside, onlyNewlines, revealPiece, textRowVisible } from '@/components/social/composerBreak';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalNewsCard } from '@/components/social/JournalNewsCard';
 import { PollDraftDialog, type PollDraft } from '@/components/social/PollDraftDialog';
@@ -11,15 +12,17 @@ import { PostCard } from '@/components/social/PostCard';
 import { FeedPhoto, FrameVideo } from '@/components/social/PhotoGallery';
 import { ExpandProvider } from '@/components/social/ReadMore';
 import { PersonFace } from '@/components/social/PersonFace';
-import { personAvatar, RecognitionArtCard } from '@/components/social/RecognitionArtCard';
+import { RecognitionArtCard } from '@/components/social/RecognitionArtCard';
+import { personAvatar } from '@/lib/personAvatar';
 import type { RecognitionDraft } from '@/components/social/RecognitionComposer';
 import type { Attachment, PollOption, PostBlock, SocialPost } from '@/components/social/types';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { articleSummary, categoryLabel, resolveJournalAsset, type JournalArticle } from '@/data/journal';
+import { articleSummary, categoryLabel, type JournalArticle } from '@/data/journal';
 import { foldTeam } from '@/lib/teamDirectory';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { clipboardText, pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
-import { classifyFile, createFeedPost, uploadMedia } from '@/lib/feed';
+import { classifyFile, createFeedPost, findRecognitionFeedId, refreshMuralFeed, updateFeedPost, uploadMedia } from '@/lib/feed';
+import { pollCloseBlocked } from '@/lib/pollClose';
 import { recognitionLine } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
 import { AudioLines, ChevronDown, Eye, FileText, ImagePlay, ImagePlus, ListChecks, Loader2, Mic, Plus, Send, Smile, Sparkles, Sticker, Video, X } from 'lucide-react';
@@ -33,6 +36,7 @@ const VIDEO_MAX = 200 * 1024 * 1024;
 type Piece = { id: string; url: string; display?: 'sticker' | 'gif' };
 type FlowPiece =
   | { id: string; type: 'text'; text: string }
+  | { id: string; type: 'poll' }
   | { id: string; type: 'image' | 'gif' | 'sticker' | 'video' | 'audio' | 'document'; url: string; name?: string; start?: number; duration?: number };
 
 type ExistingRecognition = {
@@ -46,14 +50,20 @@ type ExistingRecognition = {
   comment?: string;
   photos?: string[];
   blocks?: PostBlock[];
+  poll?: PollOption[];
+  pollMultiple?: boolean;
+  pollShowVoters?: boolean;
+  pollClosesAt?: string;
+  pollQuestion?: string;
+  feedId?: string;
 };
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 } & (
-  | { source: 'recognition-new'; onCreated: (draft: RecognitionDraft, published: boolean) => void }
-  | { source: 'recognition-existing'; item: ExistingRecognition; onPublished: () => void }
+  | { source: 'recognition-new'; onCreated: (draft: RecognitionDraft, published: boolean) => void | Promise<void> }
+  | { source: 'recognition-existing'; item: ExistingRecognition; onSaved?: (draft: RecognitionDraft) => void | Promise<void>; onPublished?: () => void }
   | { source: 'journal'; article: JournalArticle; onShared?: () => void }
 );
 
@@ -73,6 +83,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const chunks = useRef<Blob[]>([]);
   const dropped = useRef(false);
   const publishing = useRef(false);
+  const publishedFeed = useRef('');
   useEffect(() => () => {
     const media = recorder.current;
     if (media && media.state !== 'inactive') {
@@ -140,6 +151,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         if (block.type === 'text') pieces.push({ id, type: 'text', text: block.text.slice(0, MAX) });
         else if (block.type === 'image') pieces.push({ id, type: block.display === 'gif' ? 'gif' : block.display === 'sticker' ? 'sticker' : 'image', url: block.url });
         else if (block.type === 'video' || block.type === 'audio' || block.type === 'document') pieces.push({ id, type: block.type, url: block.url, name: block.name, start: block.start, duration: block.duration });
+        else if (block.type === 'poll') pieces.push({ id, type: 'poll' });
       });
       if (!pieces.length) {
         pieces.push({ id: `texto-${Date.now()}`, type: 'text', text: seed });
@@ -150,6 +162,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       } else if (!pieces.some((piece) => piece.type === 'text')) {
         pieces.push({ id: `texto-${Date.now()}`, type: 'text', text: '' });
       }
+      if (pieces[pieces.length - 1]?.type === 'poll') pieces.push({ id: `texto-depois-${Date.now()}`, type: 'text', text: '' });
       const host = pieces[0] ?? { id: `texto-${Date.now()}`, type: 'text' as const, text: seed };
       if (!pieces.length) pieces.push(host);
       const offset = host.type === 'text' ? host.text.length : 0;
@@ -157,6 +170,14 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       setFlow(pieces);
       setPhotos([]);
       setPersonId('');
+      if (props.item.poll && props.item.poll.length >= 2) {
+        setPollOpen(true);
+        setPollQuestion((props.item.pollQuestion || props.item.quote || '').slice(0, 180));
+        setOptions(props.item.poll.map((option) => option.label));
+        setPollMultiple(Boolean(props.item.pollMultiple));
+        setPollShowVoters(Boolean(props.item.pollShowVoters));
+        setPollCloses(props.item.pollClosesAt ? props.item.pollClosesAt.slice(0, 16) : '');
+      }
       return;
     }
     setPhotos([]);
@@ -184,6 +205,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       setImageQueue([]);
       return;
     }
+    publishedFeed.current = '';
     resetFromProps();
     return () => {
       const active = recorder.current;
@@ -250,10 +272,11 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   }
 
   function journalBlocks(): PostBlock[] | undefined {
-    const rows = flow.filter((piece) => (piece.type === 'text' ? piece.text.length > 0 : Boolean(piece.url)));
+    const rows = flow.filter((piece) => piece.type === 'poll' || (piece.type === 'text' ? piece.text.length > 0 : Boolean(piece.url)));
     if (!rows.some((piece) => piece.type !== 'text')) return undefined;
     return rows.flatMap((piece): PostBlock[] => {
       if (piece.type === 'text') return [{ type: 'text', text: piece.text }];
+      if (piece.type === 'poll') return [{ type: 'poll' }];
       if (piece.type === 'gif' || piece.type === 'sticker') return [{ type: 'image', url: piece.url, display: piece.type }];
       if (piece.type === 'image') return [{ type: 'image', url: piece.url }];
       if (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document') {
@@ -489,6 +512,20 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     setPollCloses('');
     setOptions(['', '']);
     setPollDraft(null);
+    setFlow((current) => {
+      const next = current.filter((piece) => piece.type !== 'poll');
+      const merged: FlowPiece[] = [];
+      next.forEach((piece) => {
+        const last = merged[merged.length - 1];
+        if (piece.type === 'text' && last?.type === 'text') {
+          last.text += piece.text;
+          return;
+        }
+        merged.push(piece);
+      });
+      if (!merged.some((piece) => piece.type === 'text')) merged.push({ id: `texto-${Date.now()}`, type: 'text', text: '' });
+      return merged.length ? merged : [{ id: `texto-${Date.now()}`, type: 'text', text: '' }];
+    });
   }
 
   function savePoll(event: FormEvent) {
@@ -498,9 +535,10 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     const question = pollDraft.question.trim();
     const values = pollDraft.options.map((item) => item.trim());
     const repeated = values.every(Boolean) && new Set(values.map((item) => item.toLowerCase())).size !== values.length;
-    if (!question || values.some((item) => !item) || repeated) {
+    if (!question || values.some((item) => !item) || repeated || pollCloseBlocked(pollDraft.closes)) {
       setPollTried(true);
       if (repeated) toast.error('As opções da enquete não podem se repetir.');
+      if (pollCloseBlocked(pollDraft.closes)) toast.error('A data de encerramento precisa ser no futuro.');
       return;
     }
     setPollQuestion(question);
@@ -510,6 +548,27 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     setPollCloses(pollDraft.closes);
     setPollOpen(true);
     setPollDraft(null);
+    setFlow((current) => {
+      if (current.some((piece) => piece.type === 'poll')) return current;
+      const place = flowHost(current);
+      const row = current[place.index];
+      const pollPiece = { id: `enquete-${Date.now()}`, type: 'poll' as const };
+      if (!row || row.type !== 'text') {
+        const after = { id: `texto-${Date.now()}`, type: 'text' as const, text: '' };
+        flowCaret.current = { id: after.id, start: 0, end: 0 };
+        return [...current, pollPiece, after];
+      }
+      const before = row.text.slice(0, place.start);
+      const after = { id: `texto-${Date.now()}-${Math.random().toString(16).slice(2)}`, type: 'text' as const, text: row.text.slice(place.end) };
+      flowCaret.current = { id: after.id, start: 0, end: 0 };
+      const copy = [...current];
+      copy.splice(place.index, 1, { ...row, text: before }, pollPiece, after);
+      return copy;
+    });
+    requestAnimationFrame(() => {
+      const id = flowCaret.current.id;
+      focusFlow(id, 0);
+    });
   }
 
   const pollMeta = pollOpen ? {
@@ -539,6 +598,10 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       toast.error('As opções da enquete não podem se repetir.');
       return;
     }
+    if (pollOpen && pollCloseBlocked(pollCloses)) {
+      toast.error('A data de encerramento precisa ser no futuro.');
+      return;
+    }
     const flowMessage = flow.filter((piece): piece is Extract<FlowPiece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('\n').trim();
     const message = pollOpen && pollQuestion.trim() ? pollQuestion.trim() : flowMessage;
     if (props.source !== 'journal' && !flowMessage && !message) {
@@ -553,13 +616,6 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       if (props.source === 'journal') {
         const article = props.article;
         const ordered = journalBlocks();
-        const articleFiles = article.media.flatMap((item): PostBlock[] => {
-          if (item.kind !== 'video' && item.kind !== 'audio') return [];
-          const url = resolveJournalAsset(item.url);
-          if (!url) return [];
-          return [{ type: item.kind, url, name: item.name || 'Arquivo', ...(typeof item.start === 'number' ? { start: item.start } : {}), ...(typeof item.duration === 'number' ? { duration: item.duration } : {}) }];
-        }).filter((item) => item.type !== 'text' && !flow.some((piece) => piece.type === item.type && piece.url === item.url));
-        const shared = [...(ordered ?? []), ...articleFiles];
         const flowImages = flow.flatMap((piece) => (piece.type === 'image' || piece.type === 'gif' || piece.type === 'sticker' ? [piece.url] : []));
         const flowFiles = flow.flatMap((piece) => (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document' ? [{ type: piece.type, name: piece.name || 'Arquivo', url: piece.url, start: piece.start, duration: piece.duration }] : []));
         await createFeedPost({
@@ -567,8 +623,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           kind: 'announcement',
           bannerTitle: article.title,
           journalHref: `/announcements/${article.id}`,
-          images: shared.length ? undefined : flowImages,
-          blocks: shared.length ? shared : ordered,
+          images: ordered ? undefined : flowImages,
+          blocks: ordered,
           attachment: flowFiles[0],
           attachments: flowFiles,
           ...pollMeta,
@@ -582,46 +638,111 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         props.onShared?.();
         return;
       }
-      const ordered = journalBlocks();
+      const ordered = journalBlocks() ?? ((flowMessage || message) ? [{ type: 'text' as const, text: flowMessage || message }] : built);
       const flowFiles = flow.flatMap((piece) => (piece.type === 'video' || piece.type === 'audio' || piece.type === 'document' ? [{ type: piece.type, name: piece.name || 'Arquivo', url: piece.url, start: piece.start, duration: piece.duration }] : []));
-      const published = await createFeedPost({
+      const muralPost = {
         body: flowMessage || message,
-        kind: 'recognition',
+        kind: 'recognition' as const,
         recognizedName,
+        recognizedId: existing ? undefined : person?.id,
         recognizedBy: fromName,
         receivedRecognition: received,
-        caption: ordered ? undefined : (flowMessage || undefined),
-        comment: existing?.comment,
-        images: ordered ? undefined : flowImages,
-        blocks: ordered ?? built,
+        caption: flowMessage || message,
+        comment: undefined,
+        images: ordered?.some((block) => block.type !== 'text') ? undefined : flowImages,
+        blocks: ordered,
         attachment: flowFiles[0],
         attachments: flowFiles,
         ...pollMeta,
         bannerTitle: recognizedName,
-        nonce: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      };
+      const draft = (id: string, feedId: string): RecognitionDraft => ({
+        id,
+        feedId,
+        name: recognizedName,
+        fromName,
+        message: flowMessage || message,
+        tag: existing?.tag || '',
+        caption: flowMessage || message,
+        comment: existing?.comment || '',
+        photos: flowImages,
+        received,
+        blocks: ordered,
+        poll,
+        pollMultiple: pollOpen ? pollMultiple : undefined,
+        pollShowVoters: pollOpen ? pollShowVoters : undefined,
+        pollClosesAt: pollOpen && pollCloses ? new Date(pollCloses).toISOString() : undefined,
+        pollQuestion: pollOpen ? pollQuestion.trim() : undefined,
+        toId: existing ? undefined : person?.id,
+        fromId: existing ? undefined : user.id,
       });
-      toast.success('Reconhecimento publicado no mural.');
       if (props.source === 'recognition-new') {
-        props.onCreated({
-          id: published.post.id,
-          name: recognizedName,
-          fromName,
-          message: flowMessage || message,
-          tag: '',
-          caption: flowMessage || message,
-          comment: existing?.comment || '',
-          photos: flowImages,
-          received,
-          blocks: ordered,
-        }, true);
-      } else {
-        props.onPublished();
+        let feedId = publishedFeed.current;
+        if (!feedId) {
+          const published = await createFeedPost({
+            ...muralPost,
+            nonce: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+          });
+          feedId = published.post.id;
+          publishedFeed.current = feedId;
+        }
+        await props.onCreated(draft(feedId, feedId), true);
+        publishedFeed.current = '';
+        refreshMuralFeed();
+        toast.success('Reconhecimento publicado no mural.');
+        onOpenChange(false);
+        return;
       }
+      let feedId = existing?.feedId || existing?.id || '';
+      if (existing) {
+        try {
+          feedId = await findRecognitionFeedId({
+            id: existing.id,
+            feedId: existing.feedId,
+            to: existing.to,
+            from: existing.from,
+            quote: existing.quote,
+            caption: existing.caption,
+          }) || feedId;
+        } catch {
+          /* se o mural não responder, tenta o id já conhecido */
+        }
+      }
+      let savedId = feedId;
+      try {
+        if (!feedId) throw new Error('missing');
+        await updateFeedPost(feedId, {
+          body: muralPost.body,
+          caption: muralPost.caption,
+          images: muralPost.images,
+          blocks: muralPost.blocks,
+          attachments: muralPost.attachments,
+          poll: pollOpen ? poll : null,
+          pollMultiple: pollOpen ? pollMultiple : undefined,
+          pollShowVoters: pollOpen ? pollShowVoters : undefined,
+          pollClosesAt: pollOpen && pollCloses ? new Date(pollCloses).toISOString() : null,
+          bannerTitle: recognizedName,
+        });
+      } catch (error) {
+        const missing = error instanceof Error && (error.message === '404' || error.message === 'missing');
+        if (!missing) throw error;
+        const published = await createFeedPost({
+          ...muralPost,
+          nonce: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        });
+        savedId = published.post.id;
+      }
+      if (props.onSaved) await props.onSaved(draft(existing?.id || savedId, savedId));
+      else props.onPublished?.();
+      refreshMuralFeed();
+      toast.success('Reconhecimento atualizado.');
       onOpenChange(false);
     } catch (error) {
+      if (error instanceof Error && error.message === 'board') return;
       const denied = error instanceof Error && (error.message === '403' || error.message === 'forbidden' || /permissão/i.test(error.message));
       const missingCaption = error instanceof Error && (error.message === 'body' || error.message === 'caption');
-      toast.error(denied ? 'Você não tem permissão para publicar no mural.' : missingCaption ? 'Escreva a legenda do reconhecimento antes de publicar.' : 'Não foi possível publicar no mural.');
+      const editing = props.source === 'recognition-existing';
+      toast.error(denied ? (editing ? 'Você não tem permissão para editar o reconhecimento.' : 'Você não tem permissão para publicar o reconhecimento.') : missingCaption ? 'Escreva a legenda do reconhecimento antes de publicar.' : (editing ? 'Não foi possível salvar o reconhecimento.' : 'Não foi possível publicar o reconhecimento.'));
     } finally {
       publishing.current = false;
       setSending(false);
@@ -636,8 +757,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     const frame = requestAnimationFrame(unlock);
     return () => cancelAnimationFrame(frame);
   }, [editingLayer]);
-  const dialogTitle = props.source === 'recognition-new' ? 'Postar reconhecimento' : props.source === 'recognition-existing' ? 'Publicar reconhecimento' : 'Postar no mural';
-  const dialogText = props.source === 'journal' ? 'Escreva o conteúdo e publique no mural.' : 'Compartilhe um reconhecimento com sua equipe.';
+  const dialogTitle = props.source === 'recognition-new' ? 'Postar reconhecimento' : props.source === 'recognition-existing' ? 'Editar reconhecimento' : 'Postar no mural';
+  const dialogText = props.source === 'journal' ? 'Escreva o conteúdo e publique no mural.' : props.source === 'recognition-existing' ? 'Edite o reconhecimento. A publicação do mural também será atualizada.' : 'Compartilhe um reconhecimento com sua equipe.';
   const tool = isRecognition
     ? 'grid h-[42px] min-w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:text-[#6644e0]'
     : 'grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-gray-100 bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] transition-colors hover:text-blue-600 focus-visible:outline-none';
@@ -652,8 +773,12 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       node.focus();
       const end = Math.min(Math.max(0, offset), node.value.length);
       node.setSelectionRange(end, end);
-      node.style.height = 'auto';
-      node.style.height = `${node.scrollHeight}px`;
+      if (getComputedStyle(node).position !== 'absolute') {
+        node.style.height = 'auto';
+        node.style.height = `${node.scrollHeight}px`;
+      } else {
+        node.style.height = '';
+      }
       return true;
     };
     requestAnimationFrame(() => {
@@ -714,7 +839,28 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     }
   }
 
-  function flowChip(piece: Exclude<FlowPiece, { type: 'text' }>) {
+  function pollChip(piece: Extract<FlowPiece, { type: 'poll' }>) {
+    return (
+      <div key={piece.id} data-piece={piece.id} className="relative mt-3 flex w-full justify-start">
+        <span className="relative inline-flex w-fit max-w-[280px] items-center justify-start gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-left text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
+          <EdgeCarets onKey={(event, before) => onFlowRim(event, piece.id, before)} onPaste={(event, before) => {
+            const text = pastedTopics(event.clipboardData);
+            if (!text) return;
+            event.preventDefault();
+            shiftFlow(piece.id, before, text);
+          }} />
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
+          <button type="button" onClick={openPoll} className="min-w-0 text-left">
+            <span className="block max-w-[170px] truncate"><EmojiText text={pollQuestion} /></span>
+            <small className="block text-[11px] font-medium text-[#8a85a0]">Enquete · {options.length} opções</small>
+          </button>
+          <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 z-20 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
+        </span>
+      </div>
+    );
+  }
+
+  function flowChip(piece: Exclude<FlowPiece, { type: 'text' | 'poll' }>) {
     const sticker = piece.type === 'gif' || piece.type === 'sticker';
     return (
       <div key={piece.id} data-piece={piece.id} className={sticker ? 'relative h-24 w-24 shrink-0' : 'relative w-full'}>
@@ -736,7 +882,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 
   function flowNodes() {
     const nodes: ReactNode[] = [];
-    let pack: Array<{ piece: Exclude<FlowPiece, { type: 'text' }>; gap?: Extract<FlowPiece, { type: 'text' }> }> = [];
+    let pack: Array<{ piece: Exclude<FlowPiece, { type: 'text' | 'poll' }>; gap?: Extract<FlowPiece, { type: 'text' }> }> = [];
     const hasMedia = flow.some((piece) => piece.type !== 'text');
     const hasText = flow.some((piece) => piece.type === 'text' && piece.text.trim());
     const flush = () => {
@@ -776,9 +922,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           flush();
           const last = index === flow.length - 1;
           nodes.push(
-            <div key={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
+            <div key={piece.id} data-text-field={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
               <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-base leading-7">
-                {piece.text.replace(/\n/g, '') ? piece.text : null}
+                {piece.text.replace(/\n/g, '') ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : null}
               </div>
               <textarea
                 ref={(node) => { flowFields.current[piece.id] = node; }}
@@ -798,32 +944,36 @@ export const MuralPublishDialog: FC<Props> = (props) => {
           );
           return;
         }
-        const keep = piece.text.length > 0 || index === flow.length - 1;
+        const afterPoll = flow[index - 1]?.type === 'poll';
+        const keep = piece.text.length > 0 || index === flow.length - 1 || afterPoll;
         if (!keep) {
           if (pack.length) pack[pack.length - 1].gap = piece;
           return;
         }
         flush();
-        const next = flow[index + 1];
-        const beforeMedia = Boolean(next && next.type !== 'text');
+        const hint = !hasText && !hasMedia && index === flow.findIndex((item) => item.type === 'text') ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : '';
         nodes.push(
-          <textarea
-            key={piece.id}
-            ref={(node) => { flowFields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 4000); }}
-            value={piece.text}
-            maxLength={MAX}
-            rows={1}
-            onPaste={pasteMedia}
-            onChange={(event) => {
-              const value = event.target.value.slice(0, MAX);
-              flowCaret.current = { id: piece.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
-              setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
-              fitComposerField(event.target, beforeMedia, 4000);
-            }}
-            onSelect={(event) => { if (document.activeElement === event.currentTarget) flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
-            placeholder={!hasText && !hasMedia && index === flow.findIndex((item) => item.type === 'text') ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : ''}
-            className="w-full resize-none overflow-hidden bg-transparent text-base leading-7 text-gray-800 outline-none placeholder:text-gray-400"
-          />,
+          <div key={piece.id} data-text-field={piece.id} className="relative min-h-7 w-full">
+            <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-base leading-7 text-gray-800">
+              {piece.text ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : hint ? <span className="text-gray-400">{hint}</span> : <br />}
+              {piece.text.endsWith('\n') ? <br /> : null}
+            </div>
+            <textarea
+              ref={(node) => { flowFields.current[piece.id] = node; }}
+              value={piece.text}
+              maxLength={MAX}
+              rows={1}
+              onPaste={pasteMedia}
+              onChange={(event) => {
+                const value = event.target.value.slice(0, MAX);
+                flowCaret.current = { id: piece.id, start: event.target.selectionStart ?? value.length, end: event.target.selectionEnd ?? value.length };
+                setFlow((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
+              }}
+              onSelect={(event) => { if (document.activeElement === event.currentTarget) flowCaret.current = { id: piece.id, start: event.currentTarget.selectionStart ?? 0, end: event.currentTarget.selectionEnd ?? 0 }; }}
+              placeholder={hint}
+              className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent p-0 text-base leading-7 text-transparent caret-[#1f1b2e] outline-none [-webkit-text-fill-color:transparent] placeholder:text-transparent"
+            />
+          </div>,
         );
         return;
       }
@@ -832,6 +982,10 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         return;
       }
       flush();
+      if (piece.type === 'poll') {
+        nodes.push(pollChip(piece));
+        return;
+      }
       nodes.push(flowChip(piece));
     });
     flush();
@@ -913,25 +1067,23 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                 {recording ? <RecordingBar onDiscard={discardRecording} onStop={() => void toggleRecord()} /> : (
                   <div className={isRecognition ? 'relative overflow-visible rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative overflow-visible rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
                     {flowNodes()}
-                    {pollOpen ? (
-                      <div className="mt-3 flex w-full justify-start">
-                        <span className="relative inline-flex w-fit max-w-[280px] items-center justify-start gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-left text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
-                          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-[#f6f3ff] text-[#6644e0]"><ListChecks className="h-5 w-5" /></span>
-                          <button type="button" onClick={openPoll} className="min-w-0 text-left">
-                            <span className="block max-w-[170px] truncate">{pollQuestion}</span>
-                            <small className="block text-[11px] font-medium text-[#8a85a0]">Enquete · {options.length} opções</small>
-                          </button>
-                          <button type="button" aria-label="Remover enquete" onClick={clearPoll} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
-                        </span>
-                      </div>
-                    ) : null}
                     {journal ? (
                       <div className="mt-2">
-                        <JournalNewsCard title={journal.title} category={categoryLabel(journal.category)} excerpt={articleSummary(journal.content)} href={`/announcements/${journal.id}`} media={journal.media} />
+                        <JournalNewsCard title={journal.title} category={categoryLabel(journal.category)} excerpt={articleSummary(journal.content)} href={`/announcements/${journal.id}`} />
                       </div>
                     ) : null}
                     {isRecognition && recognizedName ? (
-                      <div className="mt-3">
+                      <div
+                        className="mt-3"
+                        onMouseDown={(event) => {
+                          const pollIndex = flow.findIndex((piece) => piece.type === 'poll');
+                          if (pollIndex < 0) return;
+                          const after = flow.slice(pollIndex + 1).find((piece) => piece.type === 'text');
+                          if (!after || after.type !== 'text') return;
+                          event.preventDefault();
+                          focusFlow(after.id, after.text.length);
+                        }}
+                      >
                         <RecognitionArtCard name={recognizedName} avatar={recognizedAvatar} />
                       </div>
                     ) : null}
@@ -1054,7 +1206,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
               )}
               <button type="button" disabled={!ready} onClick={() => void publish()} className={isRecognition ? 'inline-flex items-center gap-2 rounded-full bg-[#6644e0] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,0.8)] hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff] disabled:shadow-none' : 'inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50'}>
                 {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                Publicar
+                {props.source === 'recognition-existing' ? 'Salvar' : 'Publicar'}
               </button>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import type { SocialPost } from '@/components/social/types';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { authHeaders, getDemoId, getSessionUser } from '@/lib/session';
+import { foldTeam } from '@/lib/teamDirectory';
 
 const DIRECT = 4 * 1024 * 1024;
 
@@ -329,8 +330,33 @@ export function createFeedPost(body: { body: string; image?: string; images?: st
   return request<{ post: SocialPost }>('/api/feed', { method: 'POST', body: JSON.stringify(body) });
 }
 
-export function updateFeedPost(id: string, body: { body?: string; bannerTitle?: string; images?: string[]; image?: string; blocks?: SocialPost['blocks']; attachments?: SocialPost['attachments']; poll?: SocialPost['poll'] | null; pollMultiple?: boolean; pollShowVoters?: boolean; pollClosesAt?: string | null; audience?: 'team' | 'management'; mood?: string | null; moodAudience?: 'team' | 'management' | 'self'; shareMood?: boolean }) {
+export function updateFeedPost(id: string, body: { body?: string; caption?: string; bannerTitle?: string; images?: string[]; image?: string; blocks?: SocialPost['blocks']; attachments?: SocialPost['attachments']; poll?: SocialPost['poll'] | null; pollMultiple?: boolean; pollShowVoters?: boolean; pollClosesAt?: string | null; audience?: 'team' | 'management'; mood?: string | null; moodAudience?: 'team' | 'management' | 'self'; shareMood?: boolean }) {
   return request<{ post: SocialPost }>(`/api/feed/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+function recognitionFeedText(post: SocialPost) {
+  const blocks = (post.blocks ?? []).flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n').trim();
+  return (post.caption || blocks || post.body || '').trim();
+}
+
+export async function findRecognitionFeedId(item: { id: string; feedId?: string; to: string; from: string; quote?: string; caption?: string }) {
+  const feed = await loadFeed();
+  const known = [item.feedId, item.id].filter((id): id is string => Boolean(id));
+  for (const id of known) {
+    if (feed.posts.some((post) => post.id === id && post.kind === 'recognition')) return id;
+  }
+  const previous = (item.caption || item.quote || '').trim();
+  const samePeople = feed.posts.filter((post) => post.kind === 'recognition'
+    && foldTeam(post.recognizedName || '') === foldTeam(item.to)
+    && foldTeam(post.recognizedBy || post.author || '') === foldTeam(item.from));
+  const exact = samePeople.find((post) => recognitionFeedText(post) === previous);
+  if (exact) return exact.id;
+  if (samePeople.length === 1) return samePeople[0].id;
+  return '';
+}
+
+export function refreshMuralFeed() {
+  window.dispatchEvent(new Event('unica-feed-refresh'));
 }
 
 export function likeFeedPost(id: string, kind: 'like' | 'love') {

@@ -29,7 +29,7 @@ export const EdgeCarets: FC<{
 }> = ({ onKey, onPaste }) => {
   const nodes = useRef<Partial<Record<Rim, HTMLTextAreaElement | null>>>({});
   return (
-    <>
+    <span className="pointer-events-none absolute inset-0">
       {(['left', 'right', 'top', 'bottom'] as const).map((rim) => {
         const before = rim === 'left' || rim === 'top';
         return (
@@ -42,7 +42,7 @@ export const EdgeCarets: FC<{
                 event.preventDefault();
                 nodes.current[rim]?.focus();
               }}
-              className={`absolute z-10 cursor-text ${hit[rim]}`}
+              className={`pointer-events-auto absolute z-10 cursor-text ${hit[rim]}`}
             />
             <textarea
               ref={(node) => { nodes.current[rim] = node; }}
@@ -60,6 +60,6 @@ export const EdgeCarets: FC<{
           </span>
         );
       })}
-    </>
+    </span>
   );
 };

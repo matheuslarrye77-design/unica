@@ -13,6 +13,20 @@ span.unica-emoji {
   display: inline-block;
   vertical-align: -0.15em;
 }
+[data-text-field]:has(> [aria-hidden]) textarea {
+  caret-color: transparent;
+}
+[data-composer-caret] {
+  position: absolute;
+  width: 1.5px;
+  background: #1f1b2e;
+  pointer-events: none;
+  display: none;
+  animation: unica-caret 1s steps(1) infinite;
+}
+@keyframes unica-caret {
+  50% { opacity: 0; }
+}
 
 @font-face {
   font-family: "General Sans";

@@ -1,3 +1,4 @@
+import { localDateTimeMin, pollCloseBlocked, pollCloseIsPast } from '@/lib/pollClose';
 import { ListChecks } from 'lucide-react';
 import { type FC, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -13,11 +14,14 @@ export type PollDraft = {
 export const PollDraftDialog: FC<{
   draft: PollDraft | null;
   tried: boolean;
+  originalCloses?: string;
   onChange: (draft: PollDraft) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
-}> = ({ draft, tried, onChange, onClose, onSubmit }) => {
+}> = ({ draft, tried, originalCloses = '', onChange, onClose, onSubmit }) => {
   if (!draft) return null;
+  const closesBlocked = pollCloseBlocked(draft.closes, originalCloses);
+  const keepPastClose = Boolean(originalCloses) && pollCloseIsPast(originalCloses);
   return createPortal(
     <div data-journal-overlay className="composer-shade pointer-events-auto fixed inset-0 z-[80] grid place-items-center bg-[rgba(31,27,46,.4)] p-4" style={{ pointerEvents: 'auto', zIndex: 120 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <form onSubmit={onSubmit} className="composer-sheet pointer-events-auto max-h-[calc(100vh-32px)] w-[min(440px,100%)] overflow-y-auto rounded-[22px] bg-white px-[26px] pt-6 pb-[22px] shadow-[0_30px_80px_-20px_rgba(79,51,184,.45)] [scrollbar-width:none]" style={{ pointerEvents: 'auto' }} autoComplete="off" onMouseDown={(event) => event.stopPropagation()}>
@@ -48,7 +52,8 @@ export const PollDraftDialog: FC<{
           Mostrar usuários
         </label>
         <label className="mt-4 mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase" htmlFor="enquete-encerra">Encerra</label>
-        <input id="enquete-encerra" type="datetime-local" value={draft.closes} onChange={(event) => onChange({ ...draft, closes: event.target.value })} className="h-11 w-full rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 text-sm outline-none focus:border-[#9b82ff] focus:bg-white" />
+        <input id="enquete-encerra" type="datetime-local" min={keepPastClose ? undefined : localDateTimeMin()} value={draft.closes} onChange={(event) => onChange({ ...draft, closes: event.target.value })} className={`h-11 w-full rounded-[14px] border-[1.5px] bg-[#f6f5fa] px-3.5 text-sm outline-none focus:border-[#9b82ff] focus:bg-white ${tried && closesBlocked ? 'border-[#e5484d]' : 'border-transparent'}`} />
+        {tried && closesBlocked ? <p className="mt-2 text-[13px] font-medium text-[#e5484d]">A data de encerramento precisa ser no futuro.</p> : null}
         <div className="mt-5 flex justify-end gap-2 border-t border-[#e8e4f4] pt-4">
           <button type="button" onClick={onClose} className="rounded-[11px] px-5 py-[11px] text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]">Cancelar</button>
           <button type="submit" className="rounded-[11px] bg-[#6644e0] px-5 py-[11px] text-sm font-semibold text-white shadow-[0_8px_18px_-8px_rgba(102,68,224,.8)] hover:bg-[#4f33b8]">Adicionar enquete</button>

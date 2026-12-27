@@ -19,7 +19,15 @@ export type RecognitionDraft = {
   photos: string[];
   received: boolean;
   blocks?: PostBlock[];
+  poll?: { id: string; label: string; votes: number }[];
+  pollMultiple?: boolean;
+  pollShowVoters?: boolean;
+  pollClosesAt?: string;
+  pollQuestion?: string;
+  feedId?: string;
   id?: string;
+  toId?: string;
+  fromId?: string;
 };
 
 export const RecognitionComposer: FC<{
