@@ -230,14 +230,14 @@ function cleanAttachments(value: unknown) {
   }).slice(0, 12);
 }
 
-function cleanBlocks(value: unknown): FeedPost['blocks'] {
+function cleanBlocks(value: unknown, limit = 4000): FeedPost['blocks'] {
   if (!Array.isArray(value)) return [];
   const blocks: NonNullable<FeedPost['blocks']> = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object') continue;
     const block = entry as { type?: string; text?: string; url?: string; display?: string; frame?: string };
     if (block.type === 'text') {
-      const raw = String(block.text ?? '').slice(0, 4000);
+      const raw = String(block.text ?? '').slice(0, limit);
       const text = raw.replace(/^[ \t]+|[ \t]+$/g, '');
       if (text.trim()) blocks.push({ type: 'text', text });
       else if (text.includes('\n')) blocks.push({ type: 'text', text });
@@ -858,7 +858,30 @@ export function extraApi(): Connect.NextHandleFunction {
     return new Set(Object.values(rx ?? {}).flat());
   }
 
-  async function notifyChatDiff(before: { id: number; authorId: string; text: string; media?: unknown; rx?: Record<string, string[]>; rep?: { id: string; authorId: string; text: string; media?: unknown; rx?: Record<string, string[]>; kids?: unknown[] }[] }[], after: typeof before, actor: Account) {
+  function chatNoticeMedia(item: { media?: unknown; blocks?: unknown }) {
+    if (Array.isArray(item.media) && item.media.length) return item.media;
+    if (!Array.isArray(item.blocks)) return item.media;
+    return item.blocks.flatMap((block) => {
+      if (!block || typeof block !== 'object') return [];
+      const row = block as { type?: string };
+      if (row.type === 'image') return [{ kind: 'img' }];
+      if (row.type === 'video') return [{ kind: 'video' }];
+      return [];
+    });
+  }
+
+  function chatNoticeText(item: { text?: string; blocks?: unknown }) {
+    const text = String(item.text ?? '').trim();
+    if (text) return text;
+    if (!Array.isArray(item.blocks)) return '';
+    return item.blocks.flatMap((block) => {
+      if (!block || typeof block !== 'object') return [];
+      const row = block as { type?: string; text?: string };
+      return row.type === 'text' && row.text ? [row.text] : [];
+    }).join('\n').trim();
+  }
+
+  async function notifyChatDiff(before: { id: number; authorId: string; text: string; media?: unknown; blocks?: unknown; rx?: Record<string, string[]>; rep?: { id: string; authorId: string; text: string; media?: unknown; blocks?: unknown; rx?: Record<string, string[]>; kids?: unknown[] }[] }[], after: typeof before, actor: Account) {
     const people = noticePeople();
     const previous = new Map(before.map((item) => [item.id, item]));
     const walkReplies = (replies: { id: string; authorId: string; text: string; media?: unknown; rx?: Record<string, string[]>; kids?: unknown[] }[] | undefined, oldReplies: typeof replies, messageId: number, parentAuthorId: string) => {
@@ -867,7 +890,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const prior = oldMap.get(reply.id);
         const href = '/feedbacks';
         if (!prior && reply.authorId === actor.id) {
-          const shown = commentPreview(reply.text, reply.media);
+          const shown = commentPreview(chatNoticeText(reply), chatNoticeMedia(reply));
           if (parentAuthorId) {
             void notifyMention(dir, {
               userId: parentAuthorId,
@@ -881,7 +904,7 @@ export function extraApi(): Connect.NextHandleFunction {
               targetId: String(messageId),
             });
           }
-          void notifyMentionsInText(dir, { text: reply.text, people, actor, href, targetId: String(messageId), preview: reply.text, media: reply.media });
+          void notifyMentionsInText(dir, { text: chatNoticeText(reply), people, actor, href, targetId: String(messageId), preview: chatNoticeText(reply), media: chatNoticeMedia(reply) });
         } else if (prior) {
           const beforeNames = chatReactionNames(prior.rx);
           if ([...chatReactionNames(reply.rx)].some((name) => name === actor.name && !beforeNames.has(name))) {
@@ -902,7 +925,7 @@ export function extraApi(): Connect.NextHandleFunction {
     for (const message of after) {
       const old = previous.get(message.id);
       if (!old && message.authorId === actor.id) {
-        await notifyMentionsInText(dir, { text: message.text, people, actor, href: '/feedbacks', targetId: String(message.id), preview: message.text, media: message.media });
+        await notifyMentionsInText(dir, { text: chatNoticeText(message), people, actor, href: '/feedbacks', targetId: String(message.id), preview: chatNoticeText(message), media: chatNoticeMedia(message) });
       }
       if (old) {
         const beforeNames = chatReactionNames(old.rx);
@@ -1368,9 +1391,16 @@ export function extraApi(): Connect.NextHandleFunction {
     return { q, options };
   }
 
+  function pollCloseTime(closesAt?: string) {
+    const text = String(closesAt ?? '').trim();
+    if (!text) return Number.NaN;
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(?:\.\d+)?)?$/.test(text)) return new Date(text).getTime();
+    return Date.parse(text);
+  }
+
   function pollIsClosed(closesAt?: string) {
     if (!closesAt) return false;
-    const time = Date.parse(closesAt);
+    const time = pollCloseTime(closesAt);
     return Number.isFinite(time) && time <= Date.now();
   }
 
@@ -1724,17 +1754,40 @@ export function extraApi(): Connect.NextHandleFunction {
     comment?: string;
     photos?: string[];
     blocks?: unknown[];
+    poll?: { id: string; label: string; votes: number }[];
+    pollMultiple?: boolean;
+    pollShowVoters?: boolean;
+    pollClosesAt?: string;
+    pollQuestion?: string;
+    feedId?: string;
+    toId?: string;
+    fromId?: string;
   };
+
+  function canSeeRecognitionItem(item: RecognitionItem, user: Account) {
+    if (isLeader(user)) return true;
+    if (item.toId === user.id || item.fromId === user.id) return true;
+    if (item.toId && item.fromId) return false;
+    return samePerson(item.to, user.name) || samePerson(item.from, user.name);
+  }
 
   function cleanRecognitionItem(value: unknown): RecognitionItem | null {
     if (!value || typeof value !== 'object') return null;
     const row = value as Record<string, unknown>;
     const id = clip(row.id, 80).trim();
-    const quote = clip(row.quote, 2000).trim() || clip(row.caption, 2000).trim();
+    const quote = clip(row.quote, 10000).trim() || clip(row.caption, 10000).trim();
     const from = clip(row.from, 80).trim();
     const to = clip(row.to, 80).trim();
     if (!id || !quote || !from || !to) return null;
     const photos = Array.isArray(row.photos) ? row.photos.filter((url): url is string => typeof url === 'string' && url.length > 0 && url.length <= 2000).slice(0, 8) : [];
+    const poll = Array.isArray(row.poll) ? row.poll.flatMap((option, index) => {
+      if (!option || typeof option !== 'object') return [];
+      const item = option as Record<string, unknown>;
+      const label = clip(item.label, 80).trim();
+      if (!label) return [];
+      const optionId = clip(item.id, 40).trim() || `opt-${index + 1}`;
+      return [{ id: optionId, label, votes: Math.max(0, Math.min(9999, Number(item.votes) || 0)) }];
+    }).slice(0, 8) : [];
     return {
       id,
       from,
@@ -1744,10 +1797,18 @@ export function extraApi(): Connect.NextHandleFunction {
       when: clip(row.when, 40).trim() || 'agora',
       likes: Math.max(0, Math.min(9999, Number(row.likes) || 0)),
       received: row.received === true,
-      caption: clip(row.caption, 2000).trim() || undefined,
+      caption: clip(row.caption, 10000).trim() || undefined,
       comment: clip(row.comment, 2000).trim() || undefined,
       photos: photos.length ? photos : undefined,
       blocks: Array.isArray(row.blocks) ? row.blocks.slice(0, 24) : undefined,
+      poll: poll.length >= 2 ? poll : undefined,
+      pollMultiple: row.pollMultiple === true,
+      pollShowVoters: row.pollShowVoters === true,
+      pollClosesAt: typeof row.pollClosesAt === 'string' && Number.isFinite(pollCloseTime(row.pollClosesAt)) ? row.pollClosesAt : undefined,
+      pollQuestion: clip(row.pollQuestion, 180).trim() || undefined,
+      feedId: clip(row.feedId, 80).trim() || undefined,
+      toId: clip(row.toId, 80).trim() || undefined,
+      fromId: clip(row.fromId, 80).trim() || undefined,
     };
   }
 
@@ -2323,7 +2384,7 @@ export function extraApi(): Connect.NextHandleFunction {
       if (req.method === 'POST' && url === '/api/feed') {
         try {
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<FeedPost> & { images?: unknown; blocks?: unknown; journalHref?: string; nonce?: string };
-        const blocks = cleanBlocks(body.blocks);
+        const blocks = cleanBlocks(body.blocks, body.kind === 'recognition' ? 10000 : 4000);
         const joined = blocks?.length ? blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n\n') : '';
         const written = String(body.body ?? '').trim();
         const images = blocks?.length ? blocks.filter((block) => block.type === 'image').map((block) => block.url) : cleanImages(body.images ?? (body.image ? [body.image] : []));
@@ -2358,7 +2419,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (recognition && !recognizedName) return send(res, 400, { error: 'person' });
         const recognizedBy = String(body.recognizedBy ?? '').trim();
         const receivedRecognition = Boolean(body.receivedRecognition);
-        const caption = String(body.caption ?? '').trim().slice(0, 2000);
+        const caption = String(body.caption ?? '').trim().slice(0, body.kind === 'recognition' ? 10000 : 2000);
         const comment = String(body.comment ?? '').trim().slice(0, 2000);
         const journalCategory = String(body.journalCategory ?? '').trim().slice(0, 40);
         const journalExcerpt = String(body.journalExcerpt ?? '').trim().slice(0, 2000);
@@ -2735,10 +2796,9 @@ export function extraApi(): Connect.NextHandleFunction {
         const result = await applyFeed(res, (feed) => {
           const post = openPost(feed, editPost[1], user);
           if (!post) return { skip: true, missing: true, store: feed };
-          if (!wroteIt(post.authorId, post.author, user.id, user.name) && !isLeader(user)) return { skip: true, forbidden: true, store: feed };
-          if (post.kind === 'recognition') return { skip: true, forbidden: true, store: feed };
-          const incoming = body.blocks !== undefined ? cleanBlocks(body.blocks) : undefined;
-          const written = body.body !== undefined ? String(body.body).trim().slice(0, 4000) : undefined;
+          if (post.kind === 'recognition' ? !isLeader(user) : (!wroteIt(post.authorId, post.author, user.id, user.name) && !isLeader(user))) return { skip: true, forbidden: true, store: feed };
+          const incoming = body.blocks !== undefined ? cleanBlocks(body.blocks, post.kind === 'recognition' ? 10000 : 4000) : undefined;
+          const written = body.body !== undefined ? String(body.body).trim().slice(0, post.kind === 'recognition' ? 10000 : 4000) : undefined;
           let blocks = incoming ?? post.blocks;
           const keepsLayout = Boolean(post.poll) || post.kind === 'announcement' || post.kind === 'recognition';
           if (incoming === undefined && written !== undefined && !keepsLayout && post.blocks?.length) {
@@ -2764,7 +2824,7 @@ export function extraApi(): Connect.NextHandleFunction {
           if (labels && (labels.length < 2 || new Set(labels.map((label) => label.toLowerCase())).size !== labels.length)) {
             return { skip: true, badBody: true, store: feed };
           }
-          if (pollValue === null || (incoming && !incoming.some((block) => block.type === 'poll'))) clearPostPoll(post);
+          if (pollValue === null || (incoming && !incoming.some((block) => block.type === 'poll') && !(labels && labels.length >= 2))) clearPostPoll(post);
           else if (labels && labels.length >= 2) {
             const closesValue = (body as { pollClosesAt?: unknown }).pollClosesAt;
             const closes = closesValue === null || closesValue === ''
@@ -2792,6 +2852,7 @@ export function extraApi(): Connect.NextHandleFunction {
             return { skip: true, badBody: true, store: feed };
           }
           post.body = text;
+          if (typeof body.caption === 'string') post.caption = body.caption.trim().slice(0, post.kind === 'recognition' ? 10000 : 2000) || undefined;
           post.images = images;
           post.image = images[0];
           post.blocks = blocks?.length ? blocks : undefined;
@@ -3529,7 +3590,8 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/recognition') {
-        send(res, 200, await loadRecognitionBoard());
+        const board = await loadRecognitionBoard();
+        send(res, 200, { ...board, items: board.items.filter((item) => canSeeRecognitionItem(item, user)) });
         return;
       }
 
@@ -3550,7 +3612,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const kept = current.items.filter((item) => !blocked.has(item.id) && !incomingIds.has(item.id));
         const next = { items: [...incoming, ...kept].slice(0, 400), deletedIds, initialized: true };
         await saveRecognitionBoard(next);
-        send(res, 200, next);
+        send(res, 200, { ...next, items: next.items.filter((item) => canSeeRecognitionItem(item, user)) });
         return;
       }
 

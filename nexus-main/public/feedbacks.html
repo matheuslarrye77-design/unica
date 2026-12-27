@@ -15,22 +15,24 @@
   --pop:0 24px 44px -12px rgba(31,27,46,.30),0 8px 16px -8px rgba(31,27,46,.14),0 0 0 1px rgba(31,27,46,.05);
 }
 *{box-sizing:border-box;margin:0}
-html{scroll-behavior:auto;height:100%}
-body{font-family:'Manrope',system-ui,sans-serif;color:var(--ink);background:#fff;height:100%;-webkit-font-smoothing:antialiased}
+html{scroll-behavior:auto;height:100%;overflow:hidden}
+body{font-family:'Manrope',system-ui,sans-serif;color:var(--ink);background:#fff;height:100%;overflow:hidden;-webkit-font-smoothing:antialiased}
 button,input,textarea{font:inherit;color:inherit}
 button{-webkit-tap-highlight-color:transparent}
 :focus-visible{outline:2px solid var(--p500);outline-offset:2px}
 .hide{display:none!important}
-.wrap{width:100%;max-width:none;margin:0;padding:8px 0 0;height:100%;min-height:100%;display:flex;flex-direction:column}
-.feed{display:flex;flex-direction:column;gap:18px;padding:6px 88px 30px 12px;flex:1;min-height:0;overflow-y:auto}
+.wrap{width:100%;max-width:none;margin:0;padding:8px 0 0;height:100%;min-height:100%;display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto}
+.feed{display:flex;flex-direction:column;gap:18px;padding:6px 88px 30px 12px;flex:1 0 auto;min-height:auto;overflow:visible}
 .empty{margin:auto;text-align:center;color:var(--muted);font-size:14.5px;padding:60px 0}
 .empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
-.msg{align-self:flex-start;box-sizing:border-box;width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%);margin-right:auto;background:#fff;border-radius:22px 22px 22px 6px;padding:16px 20px 2px;box-shadow:var(--sh),0 0 0 1px rgba(31,27,46,.03)}
-.msg:has(.srow),.msg.me:has(.srow),.rbub:has(.srow){width:100%;min-width:0;max-width:100%}
-.msg.me{align-self:flex-end;box-sizing:border-box;flex-shrink:0;width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%);min-height:217px;margin-left:auto;margin-right:0;background:#f3f4f6;border-radius:22px 22px 6px 22px;box-shadow:var(--sh),0 0 0 1px rgba(31,27,46,.06)}
-.msg.me:has(.srow){width:min(520px,72%);min-width:min(520px,72%);max-width:min(520px,72%)}
-.msg.me .av.ghost{visibility:hidden;background:transparent;box-shadow:none}
-.msg.me .mc{flex:1;min-width:0;max-width:429px}
+.msg{align-self:flex-start;box-sizing:border-box;width:min(520px,78%);min-width:0;max-width:min(520px,78%);margin-right:auto;background:#fff;border-radius:22px 22px 22px 6px;padding:16px 20px 2px;box-shadow:var(--sh),0 0 0 1px rgba(31,27,46,.03)}
+.msg:has(.srow),.msg.me:has(.srow){width:min(520px,78%);min-width:0;max-width:min(520px,78%)}
+.rbub:has(.srow){width:100%;min-width:0;max-width:100%}
+.msg.me{align-self:flex-end;box-sizing:border-box;flex-shrink:0;width:min(520px,78%);min-width:0;max-width:min(520px,78%);min-height:0;margin-left:auto;margin-right:0;background:#f3f4f6;border-radius:22px 22px 6px 22px;box-shadow:var(--sh),0 0 0 1px rgba(31,27,46,.06)}
+.msg.me:has(.srow){width:min(520px,78%);min-width:0;max-width:min(520px,78%)}
+.msg.me .mc{max-width:none}
+.who{display:flex;align-items:center;gap:13px;margin-bottom:10px}
+.who .mh{margin-bottom:0}
 .msg.me .flow,.msg.me .media{max-width:100%}
 .msg.me .flow .photo,.rbub .flow .photo{display:block;width:100%;max-width:100%}
 .msg.me .vid,.msg.me .vid video{width:100%;max-width:100%;max-height:267px;object-fit:contain}
@@ -38,15 +40,20 @@ button{-webkit-tap-highlight-color:transparent}
 .msg.me .gifimg{max-width:100%;max-height:180px;object-fit:contain}
 .msg.me .flow .doc,.msg.me .ap{max-width:100%;width:100%}
 .msg.me .flow .doc{cursor:zoom-in;background:transparent;font:inherit}
-.msg.me .pollcard{width:100%;max-width:429px}
+.msg.me .pollcard{width:100%;max-width:100%}
 .msg.fresh{animation:inL .38s cubic-bezier(.3,1.3,.5,1)}
 .msg.me.fresh{animation-name:inR}
 @keyframes inL{from{opacity:0;transform:translate(-14px,8px) scale(.97)}}
 @keyframes inR{from{opacity:0;transform:translate(14px,8px) scale(.97)}}
 .row{display:flex;gap:13px}
-.av{width:38px;height:38px;border-radius:50%;background:var(--c,#ece6ff);color:var(--p700);display:grid;place-items:center;font-weight:700;font-size:12.5px;flex:none;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.7),0 2px 6px -2px rgba(31,27,46,.25)}
+.av{width:38px;height:38px;border-radius:50%;background:var(--c,#ece6ff);color:var(--p700);display:grid;place-items:center;font-weight:700;font-size:12.5px;flex:none;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.7),0 2px 6px -2px rgba(31,27,46,.25);overflow:hidden}
+.av img,.faces i img{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}
+.av.haspic,.faces i.haspic{padding:0;background:#ece6ff}
 .mc{flex:1;min-width:0}
+.mh{display:flex;flex-direction:column;align-items:flex-start;gap:1px;margin-bottom:2px}
 .mh b{font-size:14.5px;font-weight:700;letter-spacing:-.005em}
+.mh time{font-size:12.5px;color:#8a85a0;font-variant-numeric:tabular-nums}
+.msg.me .mh{align-items:flex-start}
 .tx{font-size:14.5px;line-height:1.6;color:#3a3552;margin-top:2px;white-space:pre-wrap;word-break:break-word}
 .mh+.tx{margin-top:2px}
 .media{display:flex;flex-direction:column;gap:10px;margin-top:10px}
@@ -130,6 +137,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .stki{width:112px;height:112px;object-fit:contain;display:block;margin-top:6px}
 .gifimg{width:min(260px,100%);max-height:180px;object-fit:cover;border-radius:14px;display:block;margin-top:6px}
 .flow{display:flex;flex-direction:column;gap:8px}
+.flowgap{width:100%;flex:none}
 .flow .tx{margin:0}
 .srow{display:flex;width:100%;flex-wrap:wrap;align-items:flex-end;gap:8px}
 .stile{display:grid;width:96px;height:96px;place-items:center;overflow:hidden;border-radius:12px;background:#f5f1ff}
@@ -251,7 +259,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .pollcard .opt.on .check::after{content:"✓"}
 .pollcard .label{flex:1;font-size:17px;font-weight:600;overflow-wrap:anywhere}
 .pollcard .n{font-size:17px;font-weight:700;min-width:16px;text-align:right}
-.pollcard .bar{height:10px;margin:6px 0 0 38px;border-radius:9px;background:#eeebf8;overflow:hidden}
+.pollcard .bar{position:static;z-index:auto;display:block;height:10px;margin:6px 0 0 38px;border-radius:9px;background:#eeebf8;overflow:hidden}
 .pollcard .bar i{display:block;height:100%;background:#7c4dff;border-radius:9px;transition:width .35s}
 .pollcard .info{font-size:15px;font-weight:600;color:#4b4761;margin:12px 0 10px}
 .pollcard .morevotes{width:100%;min-height:48px;border:0;border-top:1px solid #e9e5f6;background:none;font:700 16px Manrope,sans-serif;color:#4a00f0;cursor:pointer}
@@ -269,7 +277,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .pk .ecats button svg{width:16px;height:16px}
 .pk .ecats button:hover{background:#f2f2f4;color:#1c1c1e}
 .pk .ecats button.on,.pk .ecats button.on:hover{background:#e8e8ed;color:#1c1c1e}
-.dock{position:sticky;bottom:0;padding:14px 88px 18px 12px;background:linear-gradient(to top,#fff 70%,rgba(255,255,255,0));z-index:20}
+.dock{position:fixed;left:0;right:var(--sbw,0px);bottom:0;padding:14px 88px 18px 12px;background:linear-gradient(to top,#fff 70%,rgba(255,255,255,0));z-index:20}
 .jump{position:absolute;right:8px;top:-34px;width:40px;height:40px;border:0;border-radius:50%;background:#fff;color:var(--p600);cursor:pointer;display:grid;place-items:center;box-shadow:var(--sh2),0 0 0 1px rgba(31,27,46,.04);opacity:0;visibility:hidden;transform:translateY(8px);transition:.2s}
 .jump.show{opacity:1;visibility:visible;transform:none}
 .jump:hover{background:var(--p50)}
@@ -285,8 +293,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .pc .nm small{color:var(--muted);font-weight:500;font-size:11px}
 .pc>button{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;font-size:16px;line-height:1}
 .pc>button:hover{background:#fff1f1;color:var(--red)}
-.bar{position:relative;z-index:30;display:flex;align-items:center;gap:10px;margin-top:10px}
-.bar .sheet{flex:1;min-width:0;margin:0;padding:10px 16px}
+.comp > .bar{position:relative;z-index:30;display:flex;align-items:center;gap:10px;margin-top:10px}
+.comp > .bar .sheet{flex:1;min-width:0;margin:0;padding:10px 16px}
 .rb{position:relative;width:44px;height:44px;flex:none;border:0;border-radius:50%;background:#fff;color:var(--p600);cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:var(--sh2)}
 .rb:hover{background:var(--p50);transform:translateY(-1px)}
 .rb.on{background:var(--p50);box-shadow:0 0 0 1.5px var(--p500)}
@@ -333,7 +341,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .vc{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);background:rgba(255,255,255,.95);border-radius:999px;padding:6px 16px;font-size:13px;font-weight:700}
 .toast{position:fixed;bottom:104px;left:50%;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:11px 18px;border-radius:12px;font-size:14px;opacity:0;transition:.3s;pointer-events:none;z-index:80}
 .toast.show{opacity:1;transform:translate(-50%,0)}
-@media(max-width:620px){.msg,.msg.me,.msg.me:has(.srow){width:92%;min-width:92%;max-width:92%}.msg.me .mc,.msg.me .pollcard{max-width:none}.thread{margin-left:18px}.rl{display:none}.feed,.dock,.top{padding-left:12px;padding-right:72px}}
+@media(max-width:620px){.msg,.msg.me,.msg:has(.srow),.msg.me:has(.srow){width:min(520px,92%);min-width:0;max-width:min(520px,92%)}.msg.me .pollcard{max-width:none}.thread{margin-left:18px}.rl{display:none}.feed,.dock,.top{padding-left:12px;padding-right:72px}}
 .rp{display:flex;gap:11px;padding:8px 0}
 .rp .av{width:34px;height:34px;font-size:11.5px}
 .rcol{min-width:0;max-width:100%}
@@ -570,6 +578,7 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
     <label class="swr" style="margin-top:12px"><input type="checkbox" id="pollVoters"><span></span>Mostrar usuários</label>
     <label class="lbl" for="pollClose">Encerra</label>
     <input class="f2" id="pollClose" type="datetime-local">
+    <p class="lbl hide" id="pollCloseErr" style="color:var(--red);margin-top:8px">A data de encerramento precisa ser no futuro.</p>
     <div class="fo"><button type="button" class="btn ghost" id="pollc">Cancelar</button><button type="submit" class="btn main">Adicionar enquete</button></div>
   </form>
 </div>
@@ -591,6 +600,6 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
   </div>
 </div>
 <script src="/emoji-library.js?v=35"></script>
-<script src="/feedbacks.js?v=50"></script>
+<script src="/feedbacks.js?v=65"></script>
 </body>
 </html>

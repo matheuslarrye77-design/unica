@@ -22,7 +22,7 @@ import { foldTeam } from '@/lib/teamDirectory';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { clipboardText, pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
 import { classifyFile, createFeedPost, findRecognitionFeedId, refreshMuralFeed, updateFeedPost, uploadMedia } from '@/lib/feed';
-import { pollCloseBlocked } from '@/lib/pollClose';
+import { localDateTimeValue, pollCloseBlocked } from '@/lib/pollClose';
 import { recognitionLine } from '@/lib/recognitionText';
 import { actor } from '@/lib/session';
 import { AudioLines, ChevronDown, Eye, FileText, ImagePlay, ImagePlus, ListChecks, Loader2, Mic, Plus, Send, Smile, Sparkles, Sticker, Video, X } from 'lucide-react';
@@ -84,6 +84,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const dropped = useRef(false);
   const publishing = useRef(false);
   const publishedFeed = useRef('');
+  const pollSeed = useRef<PollOption[]>([]);
   useEffect(() => () => {
     const media = recorder.current;
     if (media && media.state !== 'inactive') {
@@ -138,6 +139,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     setPollDraft(null);
     setPollTried(false);
     setOptions(['', '']);
+    pollSeed.current = [];
     setAttachments([]);
     setAudioQueue([]);
     setStickers([]);
@@ -162,6 +164,9 @@ export const MuralPublishDialog: FC<Props> = (props) => {
       } else if (!pieces.some((piece) => piece.type === 'text')) {
         pieces.push({ id: `texto-${Date.now()}`, type: 'text', text: '' });
       }
+      if (props.item.poll && props.item.poll.length >= 2 && !pieces.some((piece) => piece.type === 'poll')) {
+        pieces.push({ id: `enquete-${Date.now()}`, type: 'poll' });
+      }
       if (pieces[pieces.length - 1]?.type === 'poll') pieces.push({ id: `texto-depois-${Date.now()}`, type: 'text', text: '' });
       const host = pieces[0] ?? { id: `texto-${Date.now()}`, type: 'text' as const, text: seed };
       if (!pieces.length) pieces.push(host);
@@ -176,7 +181,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         setOptions(props.item.poll.map((option) => option.label));
         setPollMultiple(Boolean(props.item.pollMultiple));
         setPollShowVoters(Boolean(props.item.pollShowVoters));
-        setPollCloses(props.item.pollClosesAt ? props.item.pollClosesAt.slice(0, 16) : '');
+        setPollCloses(props.item.pollClosesAt ? localDateTimeValue(props.item.pollClosesAt) : '');
+        pollSeed.current = props.item.poll.map((option) => ({ ...option }));
       }
       return;
     }
@@ -428,7 +434,10 @@ export const MuralPublishDialog: FC<Props> = (props) => {
   const fromName = existing ? existing.from : user.name;
   const photoUrls = photos.map((item) => item.url);
   const labels = pollOpen ? options.map((item) => item.trim()).filter(Boolean) : [];
-  const poll: PollOption[] | undefined = labels.length ? labels.map((label, index) => ({ id: `opt-${index + 1}`, label, votes: 0 })) : undefined;
+  const poll: PollOption[] | undefined = labels.length ? labels.map((label, index) => {
+    const previous = pollSeed.current.find((option) => option.label.toLowerCase() === label.toLowerCase()) ?? pollSeed.current[index];
+    return { id: previous?.id || `opt-${index + 1}`, label, votes: previous?.votes ?? 0 };
+  }) : undefined;
 
   function blocks(): PostBlock[] | undefined {
     const decorative = stickers.length + gifs.length > 0;
@@ -512,6 +521,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     setPollCloses('');
     setOptions(['', '']);
     setPollDraft(null);
+    pollSeed.current = [];
     setFlow((current) => {
       const next = current.filter((piece) => piece.type !== 'poll');
       const merged: FlowPiece[] = [];
@@ -583,7 +593,8 @@ export const MuralPublishDialog: FC<Props> = (props) => {
     if (pollOpen && (labels.length < 2 || new Set(labels.map((item) => item.toLowerCase())).size !== labels.length)) return false;
     if (props.source === 'journal') return true;
     if (!recognizedName || (props.source === 'recognition-new' && !person)) return false;
-    return true;
+    const flowMessage = flow.filter((piece): piece is Extract<FlowPiece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('\n').trim();
+    return Boolean(flowMessage);
   })();
 
   function discardRecording() {
@@ -662,7 +673,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         name: recognizedName,
         fromName,
         message: flowMessage || message,
-        tag: existing?.tag || '',
+        tag: existing?.tag || person?.role || person?.funcao || '',
         caption: flowMessage || message,
         comment: existing?.comment || '',
         photos: flowImages,

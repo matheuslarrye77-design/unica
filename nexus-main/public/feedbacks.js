@@ -39,18 +39,54 @@ function pastedTopics(data){
   if(listed&&(score(listed)>score(plain)||!plain.trim())) return listed;
   return plain;
 }
-function FMT(t){
-  return esc(t).replace(/(^|\s)(@[\p{L}\p{N}_]+)/gu,'$1<span class="mn">$2</span>').replace(/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*/gu,emoji=>emojiImg(emoji));
+function mentionNames(){
+  const names=new Set(Object.keys(photoByName||{}));
+  (msgs||[]).forEach(message=>{
+    if(message&&message.a) names.add(message.a);
+    walkReplies(message&&message.rep, reply=>{ if(reply&&reply.a) names.add(reply.a); });
+  });
+  return [...names].filter(Boolean).sort((a,b)=>b.length-a.length);
 }
-function emojiSrc(emoji, large){
-  const code=[...emoji].map(ch=>(ch.codePointAt(0)||0).toString(16)).join('-');
+function markMentions(escaped){
+  let html=escaped;
+  mentionNames().forEach(name=>{
+    const safe=esc(name);
+    if(!safe) return;
+    const pattern=safe.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    html=html.replace(new RegExp('(^|\\s)@'+pattern+'(?=\\s|$|[.,!?;:])','g'), '$1<span class="mn">@'+safe+'</span>');
+  });
+  return html.replace(/(^|\s)(@[\p{L}\p{N}_]+)(?![^<]*<\/span>)/gu,'$1<span class="mn">$2</span>');
+}
+function FMT(t){
+  return markMentions(esc(t)).replace(/(?:\p{Regional_Indicator}{2})|(?:[#*0-9]\uFE0F?\u20E3)|(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?\p{Emoji_Modifier}?(?:\u200D(?:\p{Extended_Pictographic}|\p{Emoji_Component})(?:\uFE0F|\uFE0E)?\p{Emoji_Modifier}?)*)/gu,emoji=>emojiImg(emoji));
+}
+function emojiCodes(emoji){
+  const points=[...emoji].map(ch=>ch.codePointAt(0)||0).filter(point=>point!==0xfe0e);
+  const hex=list=>list.map(point=>point.toString(16).padStart(4,'0')).join('-');
+  const stripped=points.filter(point=>point!==0xfe0f);
+  const codes=[hex(points), hex(stripped)];
+  if(stripped.length===1&&!points.includes(0xfe0f)) codes.push(hex([stripped[0],0xfe0f]));
+  if(stripped.at(-1)===0x20e3&&!points.includes(0xfe0f)) codes.push(hex([...stripped.slice(0,-1),0xfe0f,0x20e3]));
+  return [...new Set(codes.filter(Boolean))];
+}
+function emojiSrc(emoji, large, index){
+  const code=emojiCodes(emoji)[index||0]||'2753';
   if(large) return `https://cdn.jsdelivr.net/gh/iamcal/emoji-data@15.1.2/img-apple-160/${code}.png`;
   return `https://cdn.jsdelivr.net/npm/emoji-datasource-apple@15.1.2/img/apple/64/${code}.png`;
 }
 function emojiFail(img){
-  if(img&&img.dataset&&img.dataset.large==='1'&&img.dataset.fallback!=='1'){
+  if(!img) return;
+  const codes=emojiCodes(img.alt||'');
+  const next=Number(img.dataset.emojiIndex||'0')+1;
+  if(next<codes.length){
+    img.dataset.emojiIndex=String(next);
+    img.src=emojiSrc(img.alt||'', img.dataset.large==='1', next);
+    return;
+  }
+  if(img.dataset.large==='1'&&img.dataset.fallback!=='1'){
     img.dataset.fallback='1';
-    img.src=emojiSrc(img.alt||'', false);
+    img.dataset.emojiIndex='0';
+    img.src=emojiSrc(img.alt||'', false, 0);
     return;
   }
   const span=document.createElement('span');
@@ -59,7 +95,7 @@ function emojiFail(img){
   img.replaceWith(span);
 }
 function emojiImg(emoji, large){
-  return `<img class="em" src="${emojiSrc(emoji, large)}" alt="${esc(emoji)}" draggable="false"${large?' data-large="1"':''} onerror="emojiFail(this)">`;
+  return `<img class="em" src="${emojiSrc(emoji, large, 0)}" alt="${esc(emoji)}" draggable="false"${large?' data-large="1"':''} onerror="emojiFail(this)">`;
 }
 const HEART='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>';
 const IC={clip:'<path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/>',stk:'<path d="M15 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h7l8-8V6a3 3 0 0 0-3-3zM13 21v-4a4 4 0 0 1 4-4h4M8.5 9h.01M13.5 9h.01M8 13.5a3 3 0 0 0 3 1"/>',gif:'<rect x="2.5" y="5" width="19" height="14" rx="3.5"/><path d="M9 10.5a2 2 0 1 0 0 3v-1.5H8M13 10v4M16 14v-4h3M16 12h2"/>',mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>',dots:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',mark:'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/>',trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'};
@@ -77,10 +113,7 @@ function person(){
     const saved=JSON.parse(localStorage.getItem('unica-user')||'null');
     if(saved&&saved.id&&saved.name) return {id:String(saved.id), name:String(saved.name)};
   }catch(_){}
-  const demo=localStorage.getItem('unica-demo-profile')||'matheus';
-  if(demo==='helena') return {id:'helena', name:'Helena Duarte'};
-  if(demo==='matheus') return {id:'1', name:'Matheus Larrie'};
-  return {id:'1', name:'Matheus Larrie'};
+  return {id:'', name:''};
 }
 let who=person();
 let ME=who.name;
@@ -97,26 +130,91 @@ async function syncIdentity(){
     ME=who.name;
     MY_ID=who.id;
     try{localStorage.setItem('unica-user', JSON.stringify(user))}catch(_){}
+    syncGestaoUi();
   }catch(_){}
 }
+let photoById={}, photoByName={};
+function rememberFaces(photos, people, patches){
+  photoById={};
+  photoByName={};
+  Object.entries(photos||{}).forEach(([id,url])=>{ if(id&&url) photoById[id]=String(url); });
+  (people||[]).forEach(person=>{
+    if(!person) return;
+    const id=String(person.id||''), name=String(person.name||''), avatar=String(person.avatar||'');
+    if(id&&avatar&&!photoById[id]) photoById[id]=avatar;
+    if(name&& (photoById[id]||avatar)) photoByName[name]=photoById[id]||avatar;
+  });
+  Object.entries(patches||{}).forEach(([id,patch])=>{
+    const avatar=patch&&patch.avatar?String(patch.avatar):'';
+    if(id&&avatar) photoById[id]=avatar;
+  });
+  (people||[]).forEach(person=>{
+    if(person&&person.name&&person.id&&photoById[person.id]) photoByName[person.name]=photoById[person.id];
+  });
+}
+function liveFace(id, name){
+  try{
+    const mine=localStorage.getItem('unica-profile-photo')||'';
+    const user=JSON.parse(localStorage.getItem('unica-user')||'null');
+    if(mine&&user&&((id&&user.id===id)||(name&&user.name===name))) return mine;
+  }catch(_){}
+  if(id&&photoById[id]) return photoById[id];
+  if(name&&photoByName[name]) return photoByName[name];
+  return '';
+}
+function faceHTML(id, name, cls){
+  const src=liveFace(id, name);
+  if(src) return `<span class="${cls} haspic"><img src="${esc(src)}" alt=""></span>`;
+  return `<span class="${cls}" style="--c:${colOf(name)}">${esc(ini(name))}</span>`;
+}
+async function loadFaces(){
+  try{
+    const [photoRes, teamRes]=await Promise.all([
+      fetch('/api/profile-photos',{credentials:'include', headers:apiHeaders()}),
+      fetch('/api/colleagues',{credentials:'include', headers:apiHeaders()}),
+    ]);
+    const photos=photoRes.ok?((await photoRes.json()).photos||{}):{};
+    const team=teamRes.ok?await teamRes.json():{};
+    rememberFaces(photos, team.colleagues||[], team.patches||{});
+  }catch(_){}
+}
+function pollCloseTime(value){
+  const text=String(value||'').trim();
+  if(!text) return NaN;
+  if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(?:\.\d+)?)?$/.test(text)) return new Date(text).getTime();
+  return Date.parse(text);
+}
+function pollClosePast(value){
+  if(!value) return false;
+  const time=pollCloseTime(value);
+  return Number.isFinite(time)&&time<=Date.now();
+}
+function localPollMin(){
+  const local=new Date(Date.now()-new Date().getTimezoneOffset()*60000);
+  return local.toISOString().slice(0,16);
+}
+let pollCloseOriginal='';
 function isGestao(){
-  const demo=localStorage.getItem('unica-demo-profile')||'matheus';
-  if(demo==='helena') return true;
   try{
     const saved=JSON.parse(localStorage.getItem('unica-user')||'null');
     return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(String(saved&&saved.role||''));
   }catch(_){return false}
 }
-const GESTAO=isGestao();
+function gestao(){return isGestao()}
+function syncGestaoUi(){
+  const btn=$('btnBb');
+  if(btn) btn.style.display=gestao()?'':'none';
+}
 function apiHeaders(){
   const headers={'Content-Type':'application/json'};
   const demo=localStorage.getItem('unica-demo-profile')||'matheus';
   if(demo==='helena'||demo==='matheus') headers['x-unica-demo']=demo;
   return headers;
 }
-const scroller=()=>$('feed');
+const scroller=()=>document.querySelector('.wrap');
 const atBottom=(m=140)=>{const el=scroller(); if(!el) return true; return el.scrollTop+el.clientHeight>=el.scrollHeight-m};
 const toBottom=(smooth=true)=>{const el=scroller(); if(el) el.scrollTo({top:el.scrollHeight, behavior:smooth?'smooth':'auto'})};
+const fitDock=()=>{const dock=document.querySelector('.dock'); const feed=$('feed'); const wrap=document.querySelector('.wrap'); if(wrap) document.documentElement.style.setProperty('--sbw', Math.max(0, wrap.offsetWidth-wrap.clientWidth)+'px'); if(dock&&feed) feed.style.paddingBottom=(dock.offsetHeight+8)+'px'};
 
 let msgs=[];
 let nid=1;
@@ -170,13 +268,49 @@ function stripMsg(message){
   if(message.edited) out.edited=true;
   if(message.sticker) out.sticker=message.sticker;
   if(message.gif) out.gif=message.gif;
+  if(message.createdAt) out.createdAt=message.createdAt;
   return copyPoll(message, out);
 }
+function whenLabel(iso){
+  const date=new Date(iso);
+  if(!iso||Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+}
+function headHTML(m){
+  const when=whenLabel(m.createdAt);
+  const stamp=when?`<time datetime="${esc(m.createdAt)}">${esc(when)}</time>`:'';
+  if(m.mine) return stamp?`<div class="mh">${stamp}</div>`:'';
+  return `<div class="mh"><b>${esc(m.a)}</b>${stamp}</div>`;
+}
 let pushTimer=0, pushing=false, due=false, serverSnap='', revision=0, pushTries=0;
-const pendingIds=new Set(), droppedIds=new Set();
-const hold=id=>{const key=String(id); droppedIds.delete(key); pendingIds.add(key)};
-const dropId=id=>{const key=String(id); pendingIds.delete(key); droppedIds.add(key)};
+const pendingIds=new Set(), droppedIds=new Set(), flushedRemoved=new Set();
+let deleteFlushTimer=0;
+const hold=id=>{const key=String(id); droppedIds.delete(key); flushedRemoved.delete(key); pendingIds.add(key)};
+const dropId=id=>{
+  const key=String(id);
+  pendingIds.delete(key);
+  droppedIds.add(key);
+  clearTimeout(deleteFlushTimer);
+  deleteFlushTimer=setTimeout(()=>{
+    droppedIds.forEach(item=>flushedRemoved.add(item));
+    schedulePush();
+  }, 5200);
+};
+function flushDeletesNow(){
+  clearTimeout(deleteFlushTimer);
+  droppedIds.forEach(item=>flushedRemoved.add(item));
+}
 function walkReplies(list, visit){(list||[]).forEach(item=>{visit(item); walkReplies(item.kids, visit)})}
+function mergePollVotes(local, remote){
+  if(!remote) return local;
+  if(!local||!local.options) return remote;
+  return {...remote, options:(remote.options||[]).map(option=>{
+    const mine=(local.options||[]).find(item=>item.id===option.id);
+    const votes=(option.votes||[]).filter(name=>name!==ME);
+    if((mine&&mine.votes||[]).includes(ME)) votes.push(ME);
+    return {...option, votes};
+  })};
+}
 function mergeRx(local, remote){
   const out={};
   const keys=new Set([...Object.keys(local||{}), ...Object.keys(remote||{})]);
@@ -203,7 +337,7 @@ function mergeReplyTree(local, remote){
   const remoteIds=new Set(remoteList.map(item=>String(item.id)));
   const merged=remoteList.map(item=>{
     const mine=localList.find(reply=>String(reply.id)===String(item.id));
-    return mine?{...item, rx:mergeRx(mine.rx, item.rx), kids:mergeReplyTree(mine.kids, item.kids)}:item;
+    return mine?{...item, rx:mergeRx(mine.rx, item.rx), poll:mergePollVotes(mine.poll, item.poll), kids:mergeReplyTree(mine.kids, item.kids)}:item;
   });
   localList.forEach(item=>{
     const id=String(item.id);
@@ -237,9 +371,10 @@ async function push(rev){
   pushing=true;
   const sentMsg=String(bb.msg||'');
   try{
-    const response=await fetch('/api/feedbacks',{method:'PUT', credentials:'include', headers:apiHeaders(), body:JSON.stringify({messages:msgs.map(stripMsg), removed:[...droppedIds], announcement:{on:!!bb.on, days:[...(bb.days||[])], dates:[...(bb.dates||[])], msg:sentMsg}})});
+    const response=await fetch('/api/feedbacks',{method:'PUT', credentials:'include', headers:apiHeaders(), body:JSON.stringify({messages:msgs.map(stripMsg), removed:[...flushedRemoved], announcement:{on:!!bb.on, days:[...(bb.days||[])], dates:[...(bb.dates||[])], msg:sentMsg}})});
     if(!response.ok){
-      if(response.status>=500&&pushTries<3){pushTries+=1; setTimeout(()=>schedulePush(), 2000)}
+      due=true;
+      if(pushTries<3){pushTries+=1; setTimeout(()=>schedulePush(), 2000)}
       else toast('Não foi possível guardar');
       return;
     }
@@ -252,8 +387,9 @@ async function push(rev){
     if(data.announcement&&String(data.announcement.msg||'')===sentMsg) announceHold=0;
     else if(announceHold>Date.now()&&sentMsg&&announceTries<2){announceTries+=1; announceHold=Date.now()+20000; schedulePush()}
     takeAnnouncement(data.announcement);
-  }catch(_){if(pushTries<3){pushTries+=1; setTimeout(()=>schedulePush(), 2000)}else toast('Não foi possível guardar')}
-  finally{pushing=false; if(rev===revision) due=false}
+    if(rev===revision) due=false;
+  }catch(_){due=true; if(pushTries<3){pushTries+=1; setTimeout(()=>schedulePush(), 2000)}else toast('Não foi possível guardar')}
+  finally{pushing=false}
 }
 function applyServer(data, scroll){
   const remote=data.messages||[];
@@ -263,14 +399,14 @@ function applyServer(data, scroll){
     walkReplies(message.rep, item=>present.add(String(item.id)));
   });
   for(const id of [...pendingIds]) if(present.has(id)) pendingIds.delete(id);
-  for(const id of [...droppedIds]) if(!present.has(id)) droppedIds.delete(id);
+  for(const id of [...droppedIds]) if(!present.has(id)){droppedIds.delete(id); flushedRemoved.delete(id)}
   const localById=new Map(msgs.map(message=>[message.id, message]));
   const remoteIds=new Set(remote.map(message=>message.id));
   const merged=[];
   remote.forEach(message=>{
     if(droppedIds.has(String(message.id))) return;
     const local=localById.get(message.id);
-    const next=local?{...message, rx:mergeRx(local.rx, message.rx), rep:mergeReplyTree(local.rep, message.rep), saved:local.saved}:message;
+    const next=local?{...message, rx:mergeRx(local.rx, message.rx), poll:mergePollVotes(local.poll, message.poll), rep:mergeReplyTree(local.rep, message.rep), saved:local.saved}:message;
     const hydrated=hydrate(next);
     if(local){hydrated.open=local.open; hydrated.replying=local.replying; hydrated.editing=local.editing}
     merged.push(hydrated);
@@ -284,16 +420,20 @@ function applyServer(data, scroll){
 async function pull(){
   if(due||pushing) return;
   const rev=revision;
+  if(editing||replying) return;
+  if($('pollov').classList.contains('open')||$('bbov').classList.contains('open')||$('trimov').classList.contains('open')) return;
   if(document.querySelector('.rcomp,[data-medit],[data-redit]')) return;
   if(rec&&rec.state==='recording') return;
   try{
     const response=await fetch('/api/feedbacks',{credentials:'include', headers:apiHeaders()});
     if(!response.ok||rev!==revision||due||pushing) return;
     const data=await response.json();
+    chatError=false;
     const remoteIds=new Set(snapshotIds(data.messages||[]));
-    if([...confirmedIds].some(id=>!remoteIds.has(id))) return;
+    if([...confirmedIds].some(id=>!remoteIds.has(id)&&pendingIds.has(id))) return;
     const next=JSON.stringify(data.messages||[]);
     if(next!==serverSnap){serverSnap=next; rememberConfirmed(data.messages||[]); applyServer(data, atBottom())}
+    else if(!msgs.length) drawAll();
     takeAnnouncement(data.announcement);
   }catch(_){}
 }
@@ -326,10 +466,11 @@ function watchWaves(root=document){
 function audHTML(url,dur){return `<div class="ap" data-au="${esc(url)}" data-dur="${Number(dur)||0}"><button type="button" class="plb" data-play aria-label="Reproduzir">${I(P.play,17)}</button><div class="wv" data-seek><span class="head"></span><span class="bars">${wave(url).map(h=>`<i style="height:${h}px"></i>`).join('')}</span></div><span class="t">${mmss(dur)}</span><button type="button" class="spd" data-spd aria-label="Velocidade">1x</button></div>`}
 function finiteDur(value){return Number.isFinite(value)&&value>0&&value<1e7?value:0}
 function spanOf(ap,a){
-  const live=finiteDur(a&&a.duration);
-  if(live) return live;
   const stored=Number(ap&&ap.dataset.dur)||0;
-  return stored>0?stored:0;
+  const live=finiteDur(a&&a.duration);
+  if(live>=0.5) return live;
+  if(stored>0) return stored;
+  return live;
 }
 function getAudio(url){
   if(audios[url])return audios[url];
@@ -386,6 +527,10 @@ function beginPlay(a, url){
   const go=()=>{a.removeEventListener('seeked', go); start()};
   a.addEventListener('seeked', go);
   try{a.currentTime=0}catch(_){a.removeEventListener('seeked', go); start()}
+}
+function pauseOthers(url){
+  Object.keys(audios).forEach(key=>{if(key!==url&&audios[key]&&!audios[key].paused){audios[key].pause();setPlay(key,false)}});
+  document.querySelectorAll('video').forEach(video=>{if(!video.paused) video.pause()});
 }
 function setPlay(url,on){document.querySelectorAll('.ap').forEach(ap=>{if(ap.dataset.au===url)ap.querySelector('[data-play]').innerHTML=I(on?P.pause:P.play,17)}); if(on) followWave()}
 function hydrateAudio(root=document){watchWaves(root); root.querySelectorAll('.ap').forEach(ap=>{const a=getAudio(ap.dataset.au);paintAp(ap.dataset.au);setPlay(ap.dataset.au,!a.paused);const r=rates[ap.dataset.au]||1;ap.querySelector('[data-spd]').textContent=(r===1?'1':String(r))+'x'})}
@@ -519,7 +664,7 @@ function toggleReact(t,e){if(!t)return; t.rx=t.rx||{}; const l=(t.rx[e]=t.rx[e]|
 
 function replyHTML(r,path,m,nested){
   const mine=mineOf(r),key=m.id+'.'+path;
-  return `<div class="rp${nested?' nested':''}" data-path="${path}"><span class="av" style="--c:${colOf(r.a)}">${esc(ini(r.a))}</span>
+  return `<div class="rp${nested?' nested':''}" data-path="${path}">${faceHTML(r.authorId, r.a, 'av')}
     <div class="rcol"><div class="rbub${mine?' mine':''}"><div class="rh"><b>${esc(r.a)}</b><time>${esc(r.time||'')}</time>${r.edited?'<span class="edtag">editado</span>':''}</div>
       ${flowHTML(r, path)}
     </div>${rxHTML(r,key)}</div></div>`;
@@ -570,7 +715,7 @@ function plainText(item){
 }
 function pollClosed(item){
   if(!item.pollClosesAt) return false;
-  const time=Date.parse(item.pollClosesAt);
+  const time=pollCloseTime(item.pollClosesAt);
   return Number.isFinite(time)&&time<=Date.now();
 }
 const pollVotesOpen=new Set();
@@ -581,12 +726,13 @@ function pollHTML(item, path){
   const mine=new Set(item.poll.options.filter(option=>(option.votes||[]).includes(ME)).map(option=>option.id));
   const total=item.poll.options.reduce((sum,option)=>sum+(option.votes||[]).length,0);
   const max=Math.max(1, ...item.poll.options.map(option=>(option.votes||[]).length));
-  const people=item.pollShowVoters?new Set(item.poll.options.flatMap(option=>option.votes||[])).size:total;
-  const closes=item.pollClosesAt?new Date(item.pollClosesAt):null;
+  const people=new Set(item.poll.options.flatMap(option=>option.votes||[])).size;
+  const closeAt=pollCloseTime(item.pollClosesAt);
+  const closes=Number.isFinite(closeAt)?new Date(closeAt):null;
   const stamp=closes&&Number.isFinite(closes.getTime())?closes.toLocaleString('pt-BR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
   const prazo=stamp?`<span class="prazo"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${closed?'Encerrada em ':'Encerra '}${esc(stamp)}</span>`:'';
   const hint=closed?'Votação encerrada':item.pollMultiple?'Selecione uma ou mais opções':'Selecione uma opção';
-  const faces=names=>!item.pollShowVoters?'':`<span class="faces">${names.slice(0,3).map(name=>`<i style="background:${colOf(name)}">${esc(ini(name))}</i>`).join('')}${names.length>3?`<i class="more">+${names.length-3}</i>`:''}</span>`;
+  const faces=names=>!item.pollShowVoters?'':`<span class="faces">${names.slice(0,3).map(name=>{const src=liveFace('', name); return src?`<i class="haspic"><img src="${esc(src)}" alt=""></i>`:`<i style="background:${colOf(name)}">${esc(ini(name))}</i>`}).join('')}${names.length>3?`<i class="more">+${names.length-3}</i>`:''}</span>`;
   const key=pollKey(item, path);
   const open=pollVotesOpen.has(key);
   const votes=item.pollShowVoters?`<button type="button" class="morevotes" data-votes="${esc(key)}">${open?'Ocultar votos':'Ver votos'}</button>${open?`<div class="votes">${item.poll.options.map(option=>`<div>${esc(option.label)}: ${esc((option.votes||[]).join(', ')||'nenhum voto')}</div>`).join('')}</div>`:''}`:'';
@@ -602,10 +748,18 @@ function flowHTML(item, path){
   blocks.forEach((block, index)=>{
     if(block.type==='text'){
       const previous=blocks[index-1], next=blocks[index+1];
-      let text=String(block.text||'');
+      let text=String(block.text||'').replace(/\r\n/g,'\n').replace(/\r/g,'\n');
+      const beside=Boolean((previous&&previous.type!=='text')||(next&&next.type!=='text'));
+      if(beside&&text&&!text.replace(/\n/g,'')){
+        const breaks=(text.match(/\n/g)||[]).length;
+        const blanks=Math.max(0, breaks-1);
+        flush();
+        if(blanks) html+=`<div class="flowgap" style="height:${blanks*22}px"></div>`;
+        return;
+      }
       if(previous&&previous.type!=='text') text=text.replace(/^\n/, '');
       if(next&&next.type!=='text') text=text.replace(/\n$/, '');
-      if(!text.trim()){let breaks=(text.match(/\n/g)||[]).length; if(!breaks&&String(block.text||'').includes('\n')) breaks=1; flush(); if(breaks) html+=`<div class="flowgap" style="height:${breaks*22}px"></div>`; return}
+      if(!text.trim()){flush(); return}
       const solo=soloEmoji(text);
       flush(); html+=solo?`<div class="stk solo">${emojiImg(solo, true)}</div>`:`<p class="tx">${FMT(text)}</p>`; return;
     }
@@ -644,21 +798,40 @@ function extrasHTML(m){
 }
 function msgHTML(m,fresh){
   return `<article class="msg${m.mine?' me':''}${fresh?' fresh':''}" data-id="${m.id}">
-    <div class="row">${m.mine?'<span class="av ghost" aria-hidden="true"></span>':`<span class="av" style="--c:${colOf(m.a)}">${esc(ini(m.a))}</span>`}
-      <div class="mc">${m.mine?'':`<div class="mh"><b>${esc(m.a)}</b></div>`}
-        <div data-mtx>${mtxHTML(m)}</div>${rxHTML(m,String(m.id))}
-      </div></div>
+    ${m.mine?headHTML(m):`<div class="who">${faceHTML(m.authorId, m.a, 'av')}${headHTML(m)}</div>`}
+    <div class="mc">
+      <div data-mtx>${mtxHTML(m)}</div>${rxHTML(m,String(m.id))}
+    </div>
     <div class="foot">${footHTML(m)}</div>
   </article>`;
 }
 let viewSaved=false;
+let chatQuery='';
+function foldChat(value){return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
+function pollHaystack(item){
+  if(!item||!item.poll) return '';
+  return [item.poll.q, ...(item.poll.options||[]).map(option=>option.label)].join(' ');
+}
+function messageHaystack(message){
+  const bits=[message.a, message.text, plainText(message), pollHaystack(message)];
+  walkReplies(message.rep, reply=>bits.push(reply.a, reply.text, plainText(reply), pollHaystack(reply)));
+  return foldChat(bits.join(' '));
+}
+let chatError=false;
 function drawAll(){
-  const list=viewSaved?msgs.filter(m=>m.saved):msgs;
-  $('feed').innerHTML=list.length?list.map(m=>msgHTML(m)).join(''):(viewSaved
+  const needle=foldChat(chatQuery.trim());
+  const base=viewSaved?msgs.filter(m=>m.saved):msgs;
+  const list=needle?base.filter(message=>messageHaystack(message).includes(needle)):base;
+  $('feed').innerHTML=list.length?list.map(m=>msgHTML(m)).join(''):(needle
+    ?`<div class="empty"><b>Nenhuma mensagem encontrada</b>Tente outro termo da busca.</div>`
+    :viewSaved
     ?`<div class="empty"><b>Nenhuma mensagem salva</b>Use o marcador de uma mensagem para guardá-la aqui.</div>`
+    :chatError
+    ?`<div class="empty"><b>Não foi possível carregar as mensagens</b>Tente de novo em instantes.</div>`
     :`<div class="empty"><b>Nenhuma mensagem ainda</b>Envie a primeira mensagem, foto, vídeo ou áudio.</div>`);
   hydrateAudio($('feed'));
   fitPhotos($('feed'));
+  fitDock();
 }
 function updSaved(){const n=msgs.filter(m=>m.saved).length;$('cntSaved').textContent=n;$('cntSaved').classList.toggle('hide',!n);$('btnSaved').classList.toggle('on',viewSaved);$('btnSaved').setAttribute('aria-pressed',viewSaved)}
 $('btnSaved').onclick=()=>{viewSaved=!viewSaved;updSaved();drawAll(); if(viewSaved) scroller().scrollTop=0; else toBottom(false)};
@@ -748,7 +921,7 @@ function clearReply(){
 }
 function openComposer(m,mention,ri){
   const name=mention||m.a;
-  const tag=mention&&mention!==ME?'@'+mention.split(' ')[0]+' ':'';
+  const tag=mention&&mention!==ME?'@'+mention+' ':'';
   readPieces();
   const host=focusedText();
   if(host&&replyTag&&host.text.startsWith(replyTag)){host.text=host.text.slice(replyTag.length); replyTag=''}
@@ -763,12 +936,13 @@ function openComposer(m,mention,ri){
 function closeComposer(m){cancelRec();m.replying=false;if(replying&&replying.id===m.id) clearReply();rd={mid:null,files:[],aud:null};closeRpk()}
 function hideReplies(m){m.open=false;if(m.replying)closeComposer(m);else drawFoot(m)}
 function sendReply(m,extra={}){
+  if(!MY_ID||!ME){toast('Entre de novo para enviar'); void syncIdentity(); return}
   const i=document.querySelector(`.msg[data-id="${m.id}"] [data-rin]`),text=i?i.value.trim():'';
   const media=rd.mid===m.id?rd.files.map(p=>({kind:p.kind,url:p.url})):[];
   if(rd.mid===m.id&&rd.aud)media.push({kind:'aud',url:rd.aud.url,dur:rd.aud.dur});
   if(!text&&!media.length&&!extra.sticker&&!extra.gif)return;
   cancelRec();
-  const obj={id:'r'+nid++, authorId:MY_ID, a:ME, time:hhmm(), text, media, rx:{}, kids:[], ...extra}, ri=rd.ri;
+  const obj={id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,8), authorId:MY_ID, a:ME, time:hhmm(), text, media, rx:{}, kids:[], ...extra}, ri=rd.ri;
   hold(obj.id);
   if(ri!==undefined&&m.rep[ri])(m.rep[ri].kids=m.rep[ri].kids||[]).push(obj);else m.rep.push(obj);
   m.replying=false;m.open=true;rd={mid:null,files:[],aud:null};closeRpk();drawFoot(m);
@@ -991,14 +1165,14 @@ function openMsgMenu(btn,m){
   const it=[{k:'save',l:m.saved?'Remover dos salvos':'Salvar mensagem'}];
   if(plainText(m))it.push({k:'copy',l:'Copiar texto'});
   if(m.mine){it.push({k:'edit',l:'Editar'});it.push({k:'del',l:'Excluir',d:1})}
-  else if(GESTAO) it.push({k:'del',l:'Excluir',d:1});
+  else if(gestao()) it.push({k:'del',l:'Excluir',d:1});
   openMenu(btn,it,{m:m.id});
 }
 function openRmenu(btn,m,path){
   const r=getR(m,path); if(!r) return; const mine=mineOf(r),it=[];
   if(plainText(r))it.push({k:'copy',l:'Copiar texto'});
   if(mine){it.push({k:'edit',l:'Editar'});it.push({k:'del',l:'Excluir',d:1})}
-  else if(GESTAO) it.push({k:'del',l:'Excluir',d:1});
+  else if(gestao()) it.push({k:'del',l:'Excluir',d:1});
   if(!it.length) return;
   openMenu(btn,it,{m:m.id,path});
 }
@@ -1058,10 +1232,11 @@ $('feed').onclick=e=>{
   if(e.target.closest('[data-ra]')){rd.aud=null;drawRPend();return}
   const rv=e.target.closest('[data-rview]');
   if(rv){
-    if(rv.dataset.rview==='a'){const a=new Audio(rd.aud.url);a.play();return}
+    if(rv.dataset.rview==='a'){pauseOthers(''); const a=getAudio(rd.aud.url); beginPlay(a, rd.aud.url); return}
     const f=rd.files[+rv.dataset.rview],imgs=rd.files.filter(x=>x.kind==='img');
     f.kind==='img'?openV(imgs.map(x=>x.url),imgs.indexOf(f)):window.open(f.url,'_blank');return;
   }
+  if(rv&&rv.dataset.rview==='a'){}
   const rm=e.target.closest('[data-rmore]');if(rm){openRmenu(rm,m,rm.closest('.rp').dataset.path);return}
   if(e.target.closest('[data-save]')){toggleSave(m);return}
   const mm=e.target.closest('[data-mmore]');if(mm){openMsgMenu(mm,m);return}
@@ -1086,7 +1261,7 @@ $('feed').onclick=e=>{
     const sk=e.target.closest('[data-seek]');
     if(sk){const total=spanOf(ap,a); if(total){const r=sk.getBoundingClientRect();a.currentTime=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))*total;paintAp(url)} return}
     if(e.target.closest('[data-play]')){
-      if(a.paused){Object.keys(audios).forEach(k=>{if(k!==url&&!audios[k].paused){audios[k].pause();setPlay(k,false)}});beginPlay(a, url)}
+      if(a.paused){pauseOthers(url);beginPlay(a, url)}
       else{a.pause();setPlay(url,false)}
     }
   }
@@ -1138,10 +1313,25 @@ addEventListener('keydown',e=>{
   if(viewOpen&&vItems.length>1){if(e.key==='ArrowLeft'){$('vp').click();return}if(e.key==='ArrowRight'){$('vn').click();return}}
 });
 addEventListener('message',e=>{
-  if(e.origin!==location.origin||!e.data||e.data.type!=='unica-view-nav') return;
+  if(e.origin!==location.origin||!e.data) return;
+  if(e.data.type==='unica-search'){chatQuery=String(e.data.query||''); drawAll(); return}
+  if(e.data.type!=='unica-view-nav') return;
   if(e.data.dir==='close'){closeV(); return}
   if(e.data.dir==='prev') stepV(-1);
   if(e.data.dir==='next') stepV(1);
+});
+addEventListener('play',event=>{
+  const node=event.target;
+  if(!node||node.tagName!=='VIDEO') return;
+  pauseOthers('');
+  document.querySelectorAll('video').forEach(video=>{if(video!==node&&!video.paused) video.pause()});
+}, true);
+addEventListener('pagehide',()=>{
+  if(!droppedIds.size) return;
+  flushDeletesNow();
+  try{
+    fetch('/api/feedbacks',{method:'PUT', credentials:'include', keepalive:true, headers:apiHeaders(), body:JSON.stringify({messages:msgs.map(stripMsg), removed:[...flushedRemoved], announcement:{on:!!bb.on, days:[...(bb.days||[])], dates:[...(bb.dates||[])], msg:String(bb.msg||'')}})});
+  }catch(_){}
 });
 
 let pieceSeq=1, focusId='p0', editing=null, caret=null;
@@ -1159,7 +1349,8 @@ function readPieces(){
   document.querySelectorAll('#comp textarea[data-piece]').forEach(field=>{
     const piece=pieces.find(item=>item.id===field.dataset.piece);
     if(!piece||piece.type!=='text') return;
-    piece.text=field.value;
+    const keep=Number(field.dataset.keepnl||0);
+    piece.text=keep?('\n'.repeat(keep)+field.value.replace(/^\n+/, '')):field.value;
   });
 }
 function pieceReady(){
@@ -1183,10 +1374,11 @@ function paintLine(field){
   mirror.innerHTML=mirrorHTML(field.value, field.dataset.hint||'');
 }
 function textPiece(piece, hint, tail){
-  const value=piece.text||'';
+  const value=piece.shown!==undefined?piece.shown:(piece.text||'');
   const emoji=/\p{Extended_Pictographic}/u.test(value);
   const solo=Boolean(soloEmoji(value));
-  return `<div class="tfield${tail?' tail':''}${emoji?' has-emoji':''}${solo?' solo-emoji':''}" data-text-field="${piece.id}"><div class="linemirror" aria-hidden="true">${mirrorHTML(value, hint)}</div><textarea data-piece="${piece.id}" data-hint="${esc(hint||'')}" rows="1" maxlength="1500" spellcheck="true" aria-label="${replying?'Resposta':'Mensagem'}">${esc(value)}</textarea></div>`;
+  const keep=piece.keepnl?` data-keepnl="${piece.keepnl}"`:'';
+  return `<div class="tfield${tail?' tail':''}${emoji?' has-emoji':''}${solo?' solo-emoji':''}" data-text-field="${piece.id}"><div class="linemirror" aria-hidden="true">${mirrorHTML(value, hint)}</div><textarea data-piece="${piece.id}"${keep} data-hint="${esc(hint||'')}" rows="1" maxlength="1500" spellcheck="true" aria-label="${replying?'Resposta':'Mensagem'}">${esc(value)}</textarea></div>`;
 }
 function care(piece){return caret&&caret.id===piece.id?' care-'+caret.rim:''}
 function rimBtns(piece, sides){
@@ -1226,16 +1418,29 @@ function tidyPieces(){
 function drawPieces(keep){
   const hint=replying?'Escreva uma resposta…':'Escreva uma mensagem…';
   const lastText=[...pieces].reverse().find(piece=>piece.type==='text')||null;
-  let html='', row=[];
+  let html='', row=[], hold=null;
   const flush=()=>{
-    if(!row.length) return;
-    html+=`<div class="irow">${row.map(piece=>piece.type==='text'?textPiece(piece, piece===lastText&&!piece.text?hint:'', true):inlineChip(piece)).join('')}</div>`;
+    if(!row.length&&!hold) return;
+    const items=hold?[...row, hold]:row;
+    html+=`<div class="irow">${items.map(piece=>piece.type==='text'?textPiece(piece, piece===lastText&&!piece.text?hint:'', true):inlineChip(piece)).join('')}</div>`;
     row=[];
+    hold=null;
   };
   pieces.forEach((piece, index)=>{
     const next=pieces[index+1];
     if(piece.type==='image'&&piece.display){row.push(piece); return}
     if(piece.type==='text'){
+      const prev=pieces[index-1];
+      const beside=Boolean((prev&&prev.type==='image'&&prev.display)||(next&&next.type==='image'&&next.display));
+      const onlyBreaks=Boolean(piece.text)&&!piece.text.replace(/\n/g,'');
+      if(onlyBreaks&&beside){
+        flush();
+        const breaks=(piece.text.match(/\n/g)||[]).length;
+        const blanks=Math.max(0, breaks-1);
+        if(blanks) html+=`<div class="flowgap" style="height:${blanks*22}px"></div>`;
+        hold={...piece, shown:'', keepnl:breaks};
+        return;
+      }
       const bare=!piece.text.replace(/\n/g,'');
       const gap=piece.text.includes('\n')||piece.id===focusId;
       if(bare&&!gap&&row.length&&next&&next.type==='image'&&next.display) return;
@@ -1254,7 +1459,8 @@ function drawPieces(keep){
   pieces.forEach(piece=>{
     if(piece.type!=='text') return;
     const field=pieceField(piece.id);
-    if(field&&field.value!==piece.text) field.value=piece.text||'';
+    const shown=field&&field.dataset.keepnl?'':(piece.text||'');
+    if(field&&field.value!==shown) field.value=shown;
   });
   hydrateAudio($('pieces'));
   fitPhotos($('pieces'));
@@ -1344,9 +1550,10 @@ function insertBlocks(blocks){
   const host=focusedText();
   const field=host&&pieceField(host.id);
   const index=host?pieces.indexOf(host):-1;
+  const keep=field?Number(field.dataset.keepnl||0):0;
   let at=host?host.text.length:0;
-  if(field&&document.activeElement===field) at=field.selectionStart||0;
-  else if(savedAt&&host&&savedAt.id===host.id) at=Math.min(savedAt.at, host.text.length);
+  if(field&&document.activeElement===field) at=(field.selectionStart||0)+keep;
+  else if(savedAt&&host&&savedAt.id===host.id) at=Math.min(savedAt.at+keep, host.text.length);
   if(host&&(!host.text||at<=0)){
     pieces.splice(index, 0, ...made);
     focusId=host.id;
@@ -1373,7 +1580,11 @@ function resetPieces(){
   drawPieces();
 }
 function blocksForEdit(item){
-  const source=Array.isArray(item.blocks)&&item.blocks.length?item.blocks.map(block=>({...block})):blocksOf(item).filter(block=>block.type!=='emoji'&&block.type!=='gifcard');
+  const source=Array.isArray(item.blocks)&&item.blocks.length?item.blocks.map(block=>({...block})):blocksOf(item).flatMap(block=>{
+    if(block.type==='emoji') return [{type:'text', text:block.emoji||''}];
+    if(block.type==='gifcard') return block.titulo?[{type:'text', text:block.titulo}]:[];
+    return [{...block}];
+  });
   const list=source.map(block=>({...block, id:pieceId()}));
   if(!list.length) list.push({id:pieceId(), type:'text', text:''});
   if(list[0].type!=='text') list.unshift({id:pieceId(), type:'text', text:''});
@@ -1440,8 +1651,14 @@ function applyContent(target, blocks){
   target.edited=true;
 }
 function send(){
+  if(!MY_ID||!ME){toast('Entre de novo para enviar'); void syncIdentity(); return}
   const blocks=packedBlocks();
   if(!blocks.length) return;
+  if(blocks.some(block=>block.type==='poll')&&pollCfg.closes){
+    const closeValue=localStampInput(pollCfg.closes);
+    const original=editing?localStampInput((editing.path!==undefined?getR(byId(editing.id), editing.path):byId(editing.id))?.pollClosesAt||''):'';
+    if(pollClosePast(closeValue)&&closeValue!==original){toast('A data de encerramento precisa ser no futuro'); return}
+  }
   if(editing){
     const message=byId(editing.id);
     const target=editing.path!==undefined?getR(message, editing.path):message;
@@ -1476,11 +1693,11 @@ function send(){
   let id=0;
   do{id=Math.floor(Math.random()*900000000)+1}while(used.has(id));
   if(id>=nid) nid=id+1;
-  const message={id, mine:true, authorId:MY_ID, a:ME, text, blocks, media:[], rx:{}, rep:[], open:false, replying:false, ...pollPayload()};
+  const message={id, mine:true, authorId:MY_ID, a:ME, text, blocks, media:[], rx:{}, rep:[], open:false, replying:false, createdAt:new Date().toISOString(), ...pollPayload()};
   hold(message.id);
   msgs.push(message);
   resetPieces();
-  if(viewSaved){viewSaved=false;updSaved();drawAll()}else addMsg(message);
+  if(viewSaved||chatQuery.trim()){viewSaved=false;updSaved();drawAll()}else addMsg(message);
   requestAnimationFrame(()=>toBottom(true));
   schedulePush();
 }
@@ -1530,12 +1747,29 @@ function xhrSend(method, url, body, headers, onBytes){
     Object.entries(headers||{}).forEach(([key,value])=>{if(value) xhr.setRequestHeader(key, value)});
     xhr.upload.onprogress=event=>{if(event.lengthComputable&&onBytes) onBytes(event.loaded, event.total)};
     xhr.onload=()=>{
+      let data={};
+      try{data=JSON.parse(xhr.responseText||'{}')}catch(_){data={}}
+      if(xhr.status===409&&Number.isFinite(Number(data.received))){resolve({conflict:true, received:Number(data.received)}); return}
       if(xhr.status<200||xhr.status>=300){reject(new Error('file')); return}
-      try{resolve(JSON.parse(xhr.responseText||'{}'))}catch(_){reject(new Error('file'))}
+      resolve(data);
     };
     xhr.onerror=()=>reject(new Error('file'));
     xhr.send(body);
   });
+}
+async function confirmStored(result){
+  if(!result||!result.url||!String(result.url).startsWith('/api/uploads/up-')) throw new Error('file');
+  for(let attempt=0; attempt<4; attempt++){
+    try{
+      const response=await fetch(result.url,{credentials:'include', cache:'no-store', headers:{Range:'bytes=0-1'}});
+      if(response.ok||response.status===206){
+        const bytes=await response.arrayBuffer();
+        if(bytes.byteLength) return result;
+      }
+    }catch(_){}
+    await new Promise(resolve=>setTimeout(resolve, 250*(attempt+1)));
+  }
+  throw new Error('file');
 }
 async function uploadOnce(file, onProgress){
   const mime=fileMime(file);
@@ -1546,22 +1780,28 @@ async function uploadOnce(file, onProgress){
   }
   const opened=await xhrSend('POST','/api/uploads', JSON.stringify({name:file.name||'arquivo', mime, size:file.size}), {'Content-Type':'application/json', ...demo});
   let offset=0;
-  const chunk=opened.chunkSize||4*1024*1024;
+  const chunk=opened.chunkSize||1536*1024;
   let done=null;
   if(onProgress) onProgress(0);
   while(offset<file.size){
     const slice=file.slice(offset, Math.min(file.size, offset+chunk));
     const body=await xhrSend('PUT', `/api/uploads/${opened.id}`, slice, {'x-upload-offset':String(offset), ...demo}, loaded=>{if(onProgress) onProgress(file.size?(offset+loaded)/file.size:1)});
+    if(body.conflict){
+      if(body.received==null||body.received<=offset) throw new Error('file');
+      offset=body.received;
+      if(onProgress) onProgress(file.size?offset/file.size:1);
+      continue;
+    }
     offset+=slice.size;
     if(onProgress) onProgress(file.size?offset/file.size:1);
     if(body.url) done=body;
   }
-  if(!done||!done.url) throw new Error('file');
-  return done;
+  if(done&&done.url) return done;
+  return xhrSend('POST', `/api/uploads/${opened.id}`, null, demo);
 }
 async function uploadFile(file, onProgress){
-  try{return await uploadOnce(file, onProgress)}
-  catch(_){return uploadOnce(file, onProgress)}
+  try{return await confirmStored(await uploadOnce(file, onProgress))}
+  catch(_){return confirmStored(await uploadOnce(file, onProgress))}
 }
 function photoHTML(url, index){
   return `<button type="button" class="photo feedshot" data-gal="${esc(url)}" aria-label="Ampliar foto"><img src="${esc(url)}" alt="Foto" decoding="async"><span class="feedshot-more hide">Ver imagem completa</span></button>`;
@@ -1671,7 +1911,10 @@ $('comp').addEventListener('paste',e=>{
 $('comp').addEventListener('input',e=>{
   if(!e.target.matches('textarea[data-piece]')) return;
   const piece=pieces.find(item=>item.id===e.target.dataset.piece);
-  if(piece) piece.text=e.target.value;
+  if(piece){
+    const keep=Number(e.target.dataset.keepnl||0);
+    piece.text=keep?('\n'.repeat(keep)+e.target.value.replace(/^\n+/, '')):e.target.value;
+  }
   paintLine(e.target);
   rememberCaret(e.target);
   upd();
@@ -1746,7 +1989,7 @@ $('comp').onclick=e=>{
     const sk=e.target.closest('[data-seek]');
     if(sk){const total=spanOf(ap,a); if(total){const rect=sk.getBoundingClientRect();a.currentTime=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width))*total;paintAp(url)} return}
     if(e.target.closest('[data-play]')){
-      if(a.paused) beginPlay(a, url)
+      if(a.paused){pauseOthers(url); beginPlay(a, url)}
       else{a.pause();setPlay(url,false)}
     }
     return;
@@ -2109,8 +2352,8 @@ function openBb(){
   $('bbov').classList.add('open');$('bbov').setAttribute('aria-hidden','false');$('bbMsg').focus();
 }
 function closeBb(){$('bbov').classList.remove('open');$('bbov').setAttribute('aria-hidden','true')}
-if(!GESTAO&&$('btnBb')) $('btnBb').style.display='none';
-$('btnBb').onclick=()=>{if(GESTAO)openBb()};$('bbx').onclick=closeBb;$('bbc').onclick=closeBb;
+syncGestaoUi();
+$('btnBb').onclick=()=>{if(gestao())openBb()};$('bbx').onclick=closeBb;$('bbc').onclick=closeBb;
 $('bbov').onmousedown=e=>{if(e.target===$('bbov'))closeBb()};
 $('bbOn').onchange=()=>{cfg.on=$('bbOn').checked;drawCfg()};
 $('bbDays').onclick=e=>{const b=e.target.closest('[data-d]');if(!b)return;const d=+b.dataset.d,i=cfg.days.indexOf(d);i>=0?cfg.days.splice(i,1):cfg.days.push(d);drawCfg()};
@@ -2125,8 +2368,10 @@ $('bbf').onsubmit=e=>{
 };
 
 function jumpVis(){$('jump').classList.toggle('show',!atBottom(320))}
-$('feed').addEventListener('scroll',()=>{jumpVis();closeRpk();closeRmenu();if($('pk').classList.contains('open'))placePk()},{passive:true});
-addEventListener('resize',()=>{jumpVis();placePk()});
+document.querySelector('.wrap').addEventListener('scroll',()=>{jumpVis();closeRpk();closeRmenu();if($('pk').classList.contains('open'))placePk()},{passive:true});
+addEventListener('resize',()=>{fitDock();jumpVis();placePk()});
+fitDock();
+if(window.ResizeObserver){const dock=document.querySelector('.dock'); if(dock) new ResizeObserver(()=>fitDock()).observe(dock)}
 $('jump').onclick=()=>toBottom(true);
 
 let pollSlots=['',''];
@@ -2141,6 +2386,9 @@ function openPoll(){
   $('pollMulti').checked=!!pollCfg.multiple;
   $('pollVoters').checked=!!pollCfg.showVoters;
   $('pollClose').value=localStampInput(pollCfg.closes);
+  pollCloseOriginal=$('pollClose').value;
+  $('pollClose').min=pollCloseOriginal&&pollClosePast(pollCloseOriginal)?'':localPollMin();
+  $('pollCloseErr').classList.add('hide');
   drawPollSlots();
   $('pollov').classList.add('open');
   $('pollov').setAttribute('aria-hidden','false');
@@ -2158,15 +2406,29 @@ $('pollf').onsubmit=e=>{
   const labels=pollSlots.map(item=>item.trim()).filter(Boolean);
   if(!question||labels.length<2){toast('Escreva a pergunta e pelo menos duas opções');return}
   if(new Set(labels.map(label=>label.toLowerCase())).size!==labels.length){toast('As opções da enquete não podem se repetir');return}
+  const closeValue=$('pollClose').value;
+  if(pollClosePast(closeValue)&&closeValue!==pollCloseOriginal){$('pollCloseErr').classList.remove('hide'); toast('A data de encerramento precisa ser no futuro'); return}
+  $('pollCloseErr').classList.add('hide');
   const previous=pollCfg.options||[];
   const used=new Set();
+  const nextOptions=labels.slice(0,6).map(label=>{
+    const old=previous.find(option=>option.label===label&&!used.has(option.id));
+    if(old){used.add(old.id); return {id:old.id, label, votes:[...(old.votes||[])]}}
+    return {label, pending:true};
+  });
+  nextOptions.forEach((option, index)=>{
+    if(!option.pending) return;
+    const same=previous[index];
+    if(same&&!used.has(same.id)){
+      used.add(same.id);
+      nextOptions[index]={id:same.id, label:option.label, votes:[...(same.votes||[])]};
+      return;
+    }
+    nextOptions[index]={id:'o'+Math.random().toString(36).slice(2,8), label:option.label, votes:[]};
+  });
   pollCfg={
     q:question,
-    options:labels.slice(0,6).map(label=>{
-      const old=previous.find(option=>option.label===label&&!used.has(option.id));
-      if(old){used.add(old.id); return {id:old.id, label, votes:[...(old.votes||[])]}}
-      return {id:'o'+Math.random().toString(36).slice(2,8), label, votes:[]};
-    }),
+    options:nextOptions,
     multiple:$('pollMulti').checked,
     showVoters:$('pollVoters').checked,
     closes:absoluteStamp($('pollClose').value),
@@ -2185,20 +2447,27 @@ function syncBrand(){
 async function boot(){
   syncBrand();
   await syncIdentity();
+  syncGestaoUi();
+  await loadFaces();
   try{
     const response=await fetch('/api/feedbacks',{credentials:'include', headers:apiHeaders()});
     if(response.ok){
       const data=await response.json();
+      chatError=false;
       serverSnap=JSON.stringify(data.messages||[]);
       msgs=(data.messages||[]).map(hydrate);
       nid=msgs.reduce((max,message)=>Math.max(max, Number(message.id)||0), 0)+1;
       if(data.announcement) bb=data.announcement;
       rememberConfirmed(data.messages||[]);
-    }
-  }catch(_){}
+    }else chatError=true;
+  }catch(_){chatError=true}
   drawAll(); drawBanner(); updSaved();
   loadShelfStickers(); void refreshStickers();
-  requestAnimationFrame(()=>{toBottom(false); jumpVis()});
+  requestAnimationFrame(()=>{fitDock(); toBottom(false); jumpVis()});
   setInterval(()=>{void pull()}, 8000);
+  addEventListener('focus',()=>{void loadFaces().then(()=>{
+    const playing=Object.values(audios).some(audio=>audio&&!audio.paused)||[...document.querySelectorAll('video')].some(video=>!video.paused);
+    if(!playing&&!editing&&!replying) drawAll();
+  })});
 }
 void boot();

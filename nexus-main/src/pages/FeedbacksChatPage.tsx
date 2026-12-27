@@ -1,4 +1,5 @@
 import { PageFrame } from '@/components/shell/PageFrame';
+import { usePageSearch } from '@/lib/pageSearch';
 import { useEffect, useRef, useState, type FC } from 'react';
 
 type ViewState = { src: string; index: number; total: number };
@@ -7,6 +8,15 @@ export const FeedbacksChatPage: FC = () => {
   const frame = useRef<HTMLIFrameElement>(null);
   const [trimOpen, setTrimOpen] = useState(false);
   const [view, setView] = useState<ViewState | null>(null);
+  const { query } = usePageSearch();
+
+  useEffect(() => {
+    const send = () => frame.current?.contentWindow?.postMessage({ type: 'unica-search', query }, window.location.origin);
+    send();
+    const node = frame.current;
+    node?.addEventListener('load', send);
+    return () => node?.removeEventListener('load', send);
+  }, [query]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -45,7 +55,7 @@ export const FeedbacksChatPage: FC = () => {
   return (
     <PageFrame bleed>
       {trimOpen ? <div className="fixed inset-0 z-[45] bg-slate-900/25 backdrop-blur-md" aria-hidden="true" /> : null}
-      <iframe ref={frame} title="Feedbacks" src="/feedbacks.html?v=50" className={`block h-full w-full border-0 bg-white ${trimOpen ? 'relative z-[60]' : ''}`} />
+      <iframe ref={frame} title="Feedbacks" src="/feedbacks.html?v=65" className={`block h-full w-full border-0 bg-white ${trimOpen ? 'relative z-[60]' : ''}`} />
       {view ? (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[rgba(20,16,36,0.9)]" onMouseDown={(event) => { if (event.target === event.currentTarget) nav('close'); }}>
           <button type="button" aria-label="Fechar" onClick={() => nav('close')} className="absolute top-[18px] right-[18px] grid h-11 w-11 place-items-center rounded-full bg-white/95 text-[24px] leading-none text-[#4a4560] shadow-[0_8px_20px_rgba(0,0,0,0.3)]">×</button>

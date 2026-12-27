@@ -8,6 +8,7 @@ function placeholderFor(pathname: string) {
   if (pathname.startsWith('/resources')) return 'Pesquisar documentos...';
   if (pathname.startsWith('/employees')) return 'Buscar por nome, e-mail ou ramal';
   if (pathname.startsWith('/sugestoes')) return 'Buscar sugestão...';
+  if (pathname.startsWith('/feedbacks')) return 'Buscar mensagens...';
   if (pathname.startsWith('/projects')) return 'Buscar atividades...';
   if (pathname.startsWith('/calendar')) return 'Buscar eventos...';
   if (pathname.startsWith('/help-desk')) return 'Buscar chamados...';
