@@ -52,7 +52,7 @@ export function feedDocumentId(env = process.env) {
   const stage = String(env.VERCEL_ENV || '').trim();
   if (stage === 'preview') return 'feed-preview';
   if (stage === 'development') return 'feed-development';
-  if (stage === 'production' || env.VERCEL) return 'feed';
+  if (stage === 'production' || env.VERCEL || env.RENDER === 'true') return 'feed';
   return 'feed-development';
 }
 

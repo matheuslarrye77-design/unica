@@ -34,7 +34,7 @@ export function goalsDocumentId(env = process.env) {
   const named = String(env.GOALS_DOCUMENT_ID || '').trim();
   if (named) return named;
   const stage = String(env.VERCEL_ENV || '').trim();
-  if (stage === 'production') return 'goals';
+  if (stage === 'production' || env.RENDER === 'true') return 'goals';
   if (stage === 'preview') return 'goals-preview';
   return 'goals-development';
 }
