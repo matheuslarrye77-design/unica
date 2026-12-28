@@ -1,7 +1,8 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { AudioTrim } from '@/components/social/AudioTrim';
 import { ComposerExtras } from '@/components/social/ComposerExtras';
-import { FrameVideo, NaturalImage } from '@/components/social/PhotoGallery';
+import { FeedPhoto, FrameVideo } from '@/components/social/PhotoGallery';
+import { ComposerEmojiText } from '@/components/Emoji';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { type JournalCommentBlock, type JournalCommentMedia } from '@/data/journal';
 import { EdgeCarets } from '@/components/social/EdgeCarets';
@@ -333,22 +334,27 @@ export const JournalCommentBox: FC<{
   function field(piece: Extract<Piece, { type: 'text' }>, roomy: boolean, beforeMedia = false) {
     const showPlaceholder = !written.trim() && files.length === 0;
     return (
-      <textarea
-        key={piece.id}
-        ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 4000); }}
-        value={piece.text}
-        rows={1}
-        placeholder={showPlaceholder ? placeholder : ''}
-        onChange={(event) => {
-          updateText(piece.id, event.target.value);
-          remember(piece.id, event.target);
-          fitComposerField(event.target, beforeMedia, 4000);
-        }}
-        onFocus={(event) => remember(piece.id, event.currentTarget)}
-        onSelect={(event) => remember(piece.id, event.currentTarget)}
-        onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { pasteFieldText(event); }}
-        className={`min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd] ${roomy ? 'min-h-[28px] w-full' : 'min-h-[38px]'}`}
-      />
+      <div key={piece.id} data-text-field={piece.id} className={`relative ${roomy ? 'min-h-[28px] w-full' : 'min-h-[38px] min-w-0 flex-1'}`}>
+        <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words px-1 py-2 text-sm leading-5 text-[#1f1b2e]">
+          {piece.text ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : showPlaceholder ? <span className="text-[#a8a3bd]">{placeholder}</span> : null}
+          {piece.text.endsWith('\n') ? <br /> : null}
+        </div>
+        <textarea
+          ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 4000); }}
+          value={piece.text}
+          rows={1}
+          placeholder={showPlaceholder ? placeholder : ''}
+          onChange={(event) => {
+            updateText(piece.id, event.target.value);
+            remember(piece.id, event.target);
+            fitComposerField(event.target, beforeMedia, 4000);
+          }}
+          onFocus={(event) => remember(piece.id, event.currentTarget)}
+          onSelect={(event) => remember(piece.id, event.currentTarget)}
+          onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { pasteFieldText(event); }}
+          className="absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent px-1 py-2 text-sm leading-5 text-transparent outline-none placeholder:text-transparent"
+        />
+      </div>
     );
   }
 
@@ -364,7 +370,7 @@ export const JournalCommentBox: FC<{
         }} />
         {piece.type === 'audio' ? <WaveAudio url={piece.url} onRemove={() => drop(piece.id)} /> : null}
         {piece.type === 'video' ? <FrameVideo src={piece.url} /> : null}
-        {piece.type === 'image' ? <NaturalImage src={piece.url} alt="" /> : null}
+        {piece.type === 'image' ? <FeedPhoto src={piece.url} alt="Foto" className="rounded-xl" /> : null}
         {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
         {piece.type === 'document' ? (
           <div className="flex w-full items-center justify-between rounded-xl border border-border bg-white px-3 py-2 text-sm">

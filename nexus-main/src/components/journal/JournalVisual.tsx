@@ -1,5 +1,6 @@
 import { shownBesideMedia } from '@/components/social/composerBreak';
-import { ZoomImage } from '@/components/social/PhotoGallery';
+import { EmojiText } from '@/components/Emoji';
+import { FeedPhoto } from '@/components/social/PhotoGallery';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { articleCover, categoryLabel, parseJournalPieces, resolveJournalAsset, type JournalArticle, type JournalCategory, type JournalMedia } from '@/data/journal';
 import { cn } from '@/lib/utils';
@@ -65,7 +66,7 @@ export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; clas
     <div className={className}>
       {pieces.map((piece, index) => {
         if (piece.kind === 'image') {
-          return <ZoomImage key={piece.id} src={resolveJournalAsset(piece.ref)} className="my-3 w-full rounded-2xl object-cover" />;
+          return <FeedPhoto key={piece.id} src={resolveJournalAsset(piece.ref)} alt="Foto" className="my-3 rounded-2xl" />;
         }
         if (piece.kind === 'video' || piece.kind === 'audio' || piece.kind === 'document') {
           const known = media.find((item) => item.kind === piece.kind && item.url === piece.url);
@@ -92,7 +93,7 @@ export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; clas
         const next = pieces[index + 1];
         const shown = shownBesideMedia(piece.text, Boolean(next && next.kind !== 'text'), Boolean(previous && previous.kind !== 'text'));
         if (!shown) return null;
-        return <p key={piece.id} className="max-w-[70ch] whitespace-pre-wrap">{shown}</p>;
+        return <p key={piece.id} className="max-w-[70ch] whitespace-pre-wrap"><EmojiText text={shown} /></p>;
       })}
     </div>
   );

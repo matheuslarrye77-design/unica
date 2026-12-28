@@ -1,3 +1,4 @@
+import { EmojiText } from '@/components/Emoji';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { shownBesideMedia } from '@/components/social/composerBreak';
@@ -337,7 +338,7 @@ export const FeedbacksPage: FC = () => {
                   ) : null}
                 </div>
                 <div>
-                  <h2 className="mb-2 text-xl font-bold break-words text-[#211d35]">{item.title || item.message}</h2>
+                  <h2 className="mb-2 text-xl font-bold break-words text-[#211d35]"><EmojiText text={item.title || item.message} /></h2>
                   <SuggestionBody item={item} />
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-[22px] border-t border-[#e4ddf7] pt-1.5">
@@ -437,7 +438,7 @@ function SuggestionBody({ item }: { item: FeedbackItem }) {
   if (item.blocks?.length) return <ReplyBlocks blocks={item.blocks} />;
   return (
     <>
-      {item.message ? <p className="text-[15px] leading-[1.45] break-words whitespace-pre-wrap text-[#4b4761]">{item.message}</p> : null}
+      {item.message ? <p className="text-[15px] leading-[1.45] break-words whitespace-pre-wrap text-[#4b4761]"><EmojiText text={item.message} /></p> : null}
       {item.images?.length ? <div className="mt-2 grid gap-2">{item.images.filter((file) => file.kind === 'image').map((file) => <FeedPhoto key={file.url} src={file.url} alt={file.name || 'Imagem'} className="rounded-xl" />)}</div> : null}
     </>
   );
@@ -473,7 +474,7 @@ function ReplyBlocks({ blocks }: { blocks: SuggestionBlock[] }) {
         if (blanks) rows.push(<div key={`quebra-${index}`} style={{ height: blanks * 22 }} />);
         return;
       }
-      rows.push(<p key={`texto-${index}`} className="text-[15px] leading-[1.45] whitespace-pre-wrap break-words text-[#4b4761]">{shown}</p>);
+      rows.push(<p key={`texto-${index}`} className="text-[15px] leading-[1.45] whitespace-pre-wrap break-words text-[#4b4761]"><EmojiText text={shown} /></p>);
       return;
     }
     if (block.type === 'image') {
@@ -504,7 +505,7 @@ function ReplyBody({ reply }: { reply: FeedbackItem['replies'][number] }) {
   const docs = files.filter((file) => file.kind === 'document');
   return (
     <div className="min-w-0">
-      {reply.text ? <p className="whitespace-pre-wrap break-words">{reply.text}</p> : null}
+      {reply.text ? <p className="whitespace-pre-wrap break-words"><EmojiText text={reply.text} /></p> : null}
       {stickers.length ? (
         <div className="mt-2 flex w-full flex-wrap gap-2">
           {stickers.map((file, index) => <img key={`${file.url}-${index}`} src={file.url} alt={file.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />)}

@@ -852,7 +852,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 
   function pollChip(piece: Extract<FlowPiece, { type: 'poll' }>) {
     return (
-      <div key={piece.id} data-piece={piece.id} className="relative mt-3 flex w-full justify-start">
+      <div key={piece.id} data-piece={piece.id} className="relative mt-1 flex w-full justify-start">
         <span className="relative inline-flex w-fit max-w-[280px] items-center justify-start gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-left text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
           <EdgeCarets onKey={(event, before) => onFlowRim(event, piece.id, before)} onPaste={(event, before) => {
             const text = pastedTopics(event.clipboardData);
@@ -964,7 +964,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
         flush();
         const hint = !hasText && !hasMedia && index === flow.findIndex((item) => item.type === 'text') ? (journal ? 'Digite o conteúdo da sua publicação…' : 'Escreva o reconhecimento...') : '';
         nodes.push(
-          <div key={piece.id} data-text-field={piece.id} className="relative min-h-7 w-full">
+          <div key={piece.id} data-text-field={piece.id} className={afterPoll && !piece.text ? 'relative h-7 w-full' : 'relative min-h-7 w-full'}>
             <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-base leading-7 text-gray-800">
               {piece.text ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : hint ? <span className="text-gray-400">{hint}</span> : <br />}
               {piece.text.endsWith('\n') ? <br /> : null}
@@ -1079,7 +1079,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
                   <div className={isRecognition ? 'relative overflow-visible rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative overflow-visible rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
                     {flowNodes()}
                     {journal ? (
-                      <div className="mt-2">
+                      <div className="mt-1">
                         <JournalNewsCard title={journal.title} category={categoryLabel(journal.category)} excerpt={articleSummary(journal.content)} href={`/announcements/${journal.id}`} />
                       </div>
                     ) : null}

@@ -2,7 +2,7 @@ import { WaveAudio } from '@/components/social/WaveAudio';
 import { JournalEditor } from '@/components/journal/JournalEditor';
 import { JournalBadge, JournalRichText } from '@/components/journal/JournalVisual';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from '@/components/social/CommentThread';
-import { ZoomImage } from '@/components/social/PhotoGallery';
+import { FeedPhoto, ZoomImage } from '@/components/social/PhotoGallery';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { useJournalArticles, useJournalSaved } from '@/components/journal/useJournal';
 import {
@@ -136,7 +136,7 @@ export const JournalArticlePage: FC = () => {
               {article.media.some((item) => (item.kind === 'image' ? !article.content.includes(`{{img:${item.url}}}`) : !article.content.includes(`{{file:${item.kind}:${item.url}}}`))) ? (
                 <div className="mt-[22px] space-y-4">
                   {article.media.filter((item) => item.kind === 'image' && !article.content.includes(`{{img:${item.url}}}`)).map((item) => (
-                    <ZoomImage key={item.id} src={resolveJournalAsset(item.url)} alt={item.name} className="w-full rounded-2xl" />
+                    <FeedPhoto key={item.id} src={resolveJournalAsset(item.url)} alt={item.name} className="rounded-2xl" />
                   ))}
                   {article.media.filter((item) => item.kind === 'audio' && !article.content.includes(`{{file:audio:${item.url}}}`)).map((item) => (
                     <div key={item.id}><WaveAudio url={resolveJournalAsset(item.url)} start={item.start} duration={item.duration} /></div>

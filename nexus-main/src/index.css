@@ -6,6 +6,10 @@ img.unica-emoji {
   object-fit: contain;
   vertical-align: -0.25em;
 }
+[data-journal-editor] img.unica-emoji {
+  width: 1.15em;
+  height: 1.15em;
+}
 span.unica-emoji {
   font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
   font-size: 1.15em;
@@ -520,11 +524,11 @@ textarea.journal-share {
   transition: height .32s cubic-bezier(.3, 1, .4, 1), min-height .32s cubic-bezier(.3, 1, .4, 1);
 }
 .journal-title { height: 62px; min-height: 62px; }
-.journal-desc { height: auto; min-height: 88px; overflow: hidden; }
+.journal-desc { height: auto; min-height: 88px; overflow: auto; }
 .journal-title.open,
 .journal-title.open:focus { height: 140px; min-height: 140px; }
 .journal-desc.open,
-.journal-desc.open:focus { height: auto; min-height: 200px; overflow: hidden; }
+.journal-desc.open:focus { height: auto; min-height: 200px; overflow: auto; }
 .journal-desc video,
 .journal-desc audio { display: block; width: 100%; min-height: 180px; }
 .journal-desc [data-journal-file="document"],

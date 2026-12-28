@@ -1,6 +1,6 @@
 import { AudioLines, FileText, ImagePlay, ImagePlus, Mic, Plus, Send, Smile, Sticker, Video, X } from 'lucide-react';
 import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { FrameVideo, NaturalImage } from './PhotoGallery';
+import { FeedPhoto, FrameVideo } from './PhotoGallery';
 import { WaveAudio } from './WaveAudio';
 import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './CommentThread';
 import { ComposerExtras } from './ComposerExtras';
@@ -10,7 +10,7 @@ import { breakHeight, enterBeside, fitComposerField, onlyNewlines, revealPiece, 
 import { clipboardText, pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
 import { actor, shownAvatar, useLivePhoto } from '@/lib/session';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
-import { EmojiText } from '@/components/Emoji';
+import { ComposerEmojiText } from '@/components/Emoji';
 import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
 
 type Piece =
@@ -396,28 +396,32 @@ export const Comments: FC<{
 
   function textField(piece: Piece & { type: 'text' }, index: number, alone: boolean, beforeMedia = false) {
     const empty = blocks.every((item) => item.type !== 'text' || item.text === '');
+    const placeholder = empty && !blocks.some((item) => item.type !== 'text') && index === blocks.findIndex((item) => item.type === 'text') ? 'Escreva um comentário…' : '';
     return (
-      <textarea
-        key={piece.id}
-        ref={(node) => bindField(piece.id, node, beforeMedia)}
-        id={index === blocks.findIndex((item) => item.type === 'text') ? inputId : undefined}
-        data-block={piece.id}
-        value={piece.text}
-        rows={1}
-        onChange={(event) => {
-          write(piece.id, event.target.value);
-          fitComposerField(event.target, beforeMedia, 4000);
-          mark(event.target);
-        }}
-        onSelect={(event) => mark(event.currentTarget)}
-        onKeyUp={(event) => mark(event.currentTarget)}
-        onPaste={onPaste}
-        onKeyDown={(event) => onKey(event, index)}
-        placeholder={empty && !blocks.some((item) => item.type !== 'text') && index === blocks.findIndex((item) => item.type === 'text') ? 'Escreva um comentário…' : ''}
-        className={alone
-          ? 'min-h-[38px] min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent px-1 py-2 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'
-          : 'min-h-[32px] w-full resize-none overflow-hidden border-0 bg-transparent px-1 py-1 text-sm leading-5 text-[#1f1b2e] outline-none placeholder:text-[#a8a3bd]'}
-      />
+      <div key={piece.id} data-text-field={piece.id} className={alone ? 'relative min-h-[38px] min-w-0 flex-1' : 'relative min-h-[32px] w-full'}>
+        <div aria-hidden className={`pointer-events-none whitespace-pre-wrap break-words text-sm leading-5 text-[#1f1b2e] ${alone ? 'px-1 py-2' : 'px-1 py-1'}`}>
+          {piece.text ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : placeholder ? <span className="text-[#a8a3bd]">{placeholder}</span> : null}
+          {piece.text.endsWith('\n') ? <br /> : null}
+        </div>
+        <textarea
+          ref={(node) => bindField(piece.id, node, beforeMedia)}
+          id={index === blocks.findIndex((item) => item.type === 'text') ? inputId : undefined}
+          data-block={piece.id}
+          value={piece.text}
+          rows={1}
+          onChange={(event) => {
+            write(piece.id, event.target.value);
+            fitComposerField(event.target, beforeMedia, 4000);
+            mark(event.target);
+          }}
+          onSelect={(event) => mark(event.currentTarget)}
+          onKeyUp={(event) => mark(event.currentTarget)}
+          onPaste={onPaste}
+          onKeyDown={(event) => onKey(event, index)}
+          placeholder={placeholder}
+          className={`absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent text-sm leading-5 text-transparent outline-none placeholder:text-transparent ${alone ? 'px-1 py-2' : 'px-1 py-1'}`}
+        />
+      </div>
     );
   }
 
@@ -446,7 +450,7 @@ export const Comments: FC<{
         }} />
         {piece.type === 'audio' ? <WaveAudio url={piece.url} onRemove={() => remove(piece.id)} /> : null}
         {piece.type === 'video' ? <FrameVideo src={piece.url} /> : null}
-        {piece.type === 'image' ? <NaturalImage src={piece.url} alt="" /> : null}
+        {piece.type === 'image' ? <FeedPhoto src={piece.url} alt="Foto" className="rounded-xl" /> : null}
         {sticker ? <img src={piece.url} alt="" className="h-24 w-24 rounded-xl bg-[#F5F1FF] object-contain" /> : null}
         {piece.type === 'document' ? <span className="inline-flex max-w-full items-center gap-1 rounded-xl bg-white px-2 py-1 pr-7 text-xs text-[#4a4560]"><FileText className="h-3.5 w-3.5" />{piece.name || 'Arquivo'}</span> : null}
         {piece.type === 'audio' ? null : (
@@ -465,9 +469,9 @@ export const Comments: FC<{
   function gapField(piece: Extract<Piece, { type: 'text' }>, index: number) {
     const last = index === blocks.length - 1;
     return (
-      <div key={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
+      <div key={piece.id} data-text-field={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
         <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-sm leading-5">
-          {piece.text.replace(/\n/g, '') ? <EmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : null}
+          {piece.text.replace(/\n/g, '') ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : null}
         </div>
         <textarea
           ref={(node) => { fields.current[piece.id] = node; }}

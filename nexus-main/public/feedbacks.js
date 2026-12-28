@@ -69,24 +69,26 @@ function emojiCodes(emoji){
   if(stripped.at(-1)===0x20e3&&!points.includes(0xfe0f)) codes.push(hex([...stripped.slice(0,-1),0xfe0f,0x20e3]));
   return [...new Set(codes.filter(Boolean))];
 }
+function emojiUrls(emoji, large){
+  const codes=emojiCodes(emoji);
+  const urls=[];
+  codes.forEach(code=>{
+    if(large) urls.push(`https://cdn.jsdelivr.net/gh/iamcal/emoji-data@15.1.2/img-apple-160/${code}.png`);
+    urls.push(`https://cdn.jsdelivr.net/npm/emoji-datasource-apple@15.1.2/img/apple/64/${code}.png`);
+    urls.push(`https://cdn.jsdelivr.net/npm/emoji-datasource-apple@16.0.0/img/apple/64/${code}.png`);
+  });
+  return [...new Set(urls)];
+}
 function emojiSrc(emoji, large, index){
-  const code=emojiCodes(emoji)[index||0]||'2753';
-  if(large) return `https://cdn.jsdelivr.net/gh/iamcal/emoji-data@15.1.2/img-apple-160/${code}.png`;
-  return `https://cdn.jsdelivr.net/npm/emoji-datasource-apple@15.1.2/img/apple/64/${code}.png`;
+  return emojiUrls(emoji, large)[index||0]||'https://cdn.jsdelivr.net/npm/emoji-datasource-apple@15.1.2/img/apple/64/2753.png';
 }
 function emojiFail(img){
   if(!img) return;
-  const codes=emojiCodes(img.alt||'');
+  const urls=emojiUrls(img.alt||'', img.dataset.large==='1');
   const next=Number(img.dataset.emojiIndex||'0')+1;
-  if(next<codes.length){
+  if(next<urls.length){
     img.dataset.emojiIndex=String(next);
-    img.src=emojiSrc(img.alt||'', img.dataset.large==='1', next);
-    return;
-  }
-  if(img.dataset.large==='1'&&img.dataset.fallback!=='1'){
-    img.dataset.fallback='1';
-    img.dataset.emojiIndex='0';
-    img.src=emojiSrc(img.alt||'', false, 0);
+    img.src=urls[next];
     return;
   }
   const span=document.createElement('span');

@@ -1,4 +1,7 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
+import { FeedPhoto } from '@/components/social/PhotoGallery';
+import { emojiImageCandidates } from '@/lib/emojiImage';
+import { photoSrc } from '@/lib/photoSrc';
 import { AudioTrim } from '@/components/social/AudioTrim';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -93,6 +96,74 @@ function compressImage(file: File) {
     };
     image.src = url;
   });
+}
+
+const EMOJI = /(?:\p{Regional_Indicator}{2})|(?:[#*0-9]\uFE0F?\u20E3)|(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?\p{Emoji_Modifier}?(?:\u200D(?:\p{Extended_Pictographic}|\p{Emoji_Component})(?:\uFE0F|\uFE0E)?\p{Emoji_Modifier}?)*)/gu;
+
+function emojiPicture(emoji: string) {
+  const image = document.createElement('img');
+  image.className = 'unica-emoji';
+  image.alt = emoji;
+  image.draggable = false;
+  image.contentEditable = 'false';
+  const urls = emojiImageCandidates(emoji);
+  image.dataset.emojiIndex = '0';
+  image.src = urls[0] ?? '';
+  image.addEventListener('error', () => {
+    const next = Number(image.dataset.emojiIndex || '0') + 1;
+    if (next < urls.length) {
+      image.dataset.emojiIndex = String(next);
+      image.src = urls[next];
+      return;
+    }
+    const span = document.createElement('span');
+    span.className = 'unica-emoji';
+    span.textContent = emoji;
+    image.replaceWith(span);
+  });
+  return image;
+}
+
+function paintEmoji(root: HTMLElement) {
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  nodes.forEach((node) => {
+    const parent = node.parentElement;
+    if (!parent || parent.closest('[data-journal-image], [data-journal-file], img.unica-emoji')) return;
+    const text = node.textContent ?? '';
+    if (!text.match(EMOJI)) return;
+    const fragment = document.createDocumentFragment();
+    let cursor = 0;
+    for (const match of text.matchAll(EMOJI)) {
+      const index = match.index ?? 0;
+      if (index > cursor) fragment.append(text.slice(cursor, index));
+      fragment.append(emojiPicture(match[0]));
+      cursor = index + match[0].length;
+    }
+    if (cursor < text.length) fragment.append(text.slice(cursor));
+    node.replaceWith(fragment);
+  });
+}
+
+function keepCaret(root: HTMLElement, run: () => void) {
+  const selection = window.getSelection();
+  let marker: HTMLSpanElement | null = null;
+  if (selection?.rangeCount && selection.anchorNode && root.contains(selection.anchorNode)) {
+    marker = document.createElement('span');
+    marker.dataset.caretMark = '1';
+    const range = selection.getRangeAt(0).cloneRange();
+    range.collapse(false);
+    range.insertNode(marker);
+  }
+  run();
+  if (!marker?.isConnected) return;
+  const range = document.createRange();
+  range.setStartAfter(marker);
+  range.collapse(true);
+  marker.remove();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
 }
 
 function imageFile(file: File) {
@@ -219,6 +290,11 @@ function readEditor(root: HTMLElement): JournalPiece[] {
     node.childNodes.forEach((child, index) => {
       if (child.nodeType === Node.TEXT_NODE) {
         addText(child.textContent ?? '');
+        return;
+      }
+      if (child instanceof HTMLElement && child.dataset.caretMark) return;
+      if (child instanceof HTMLImageElement && child.classList.contains('unica-emoji')) {
+        addText(child.alt);
         return;
       }
       if (child instanceof HTMLBRElement) {
@@ -371,6 +447,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   function syncFromDom() {
     const root = editorRef.current;
     if (!root) return;
+    keepCaret(root, () => paintEmoji(root));
     ensureTextGaps(root);
     const next = readEditor(root);
     const signature = pieceSignature(next);
@@ -441,6 +518,15 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     });
     armEdges(span);
     return remove;
+  }
+
+  function mountPhoto(span: HTMLElement, imageRef: string) {
+    const holder = document.createElement('div');
+    holder.className = 'w-full min-w-0';
+    span.append(holder);
+    const view = createRoot(holder);
+    audioRoots.current.set(span, view);
+    view.render(<FeedPhoto src={resolveJournalAsset(imageRef)} alt="Foto" className="rounded-xl" />);
   }
 
   function mountAudio(root: HTMLElement, span: HTMLElement, piece: { url: string; start?: number; duration?: number }) {
@@ -557,11 +643,6 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       span.contentEditable = 'false';
       span.className = 'group relative block w-full';
       span.draggable = false;
-      const image = document.createElement('img');
-      image.src = resolveJournalAsset(imageRef);
-      image.alt = '';
-      image.draggable = false;
-      image.className = 'block h-auto w-full rounded-xl';
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.tabIndex = -1;
@@ -577,7 +658,8 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         syncRef.current();
       });
       armEdges(span);
-      span.append(image, remove);
+      mountPhoto(span, imageRef);
+      span.append(remove);
       range.insertNode(span);
       settleBreaks(span);
       const after = span.nextSibling && span.nextSibling.nodeType === Node.TEXT_NODE ? span.nextSibling : document.createTextNode('\u200B');
@@ -611,6 +693,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         const next = pieces[index + 1];
         if (!visible && index === 0 && next && next.kind !== 'text') return;
         root.append(document.createTextNode(visible.length ? piece.text : '\u200B'));
+        paintEmoji(root);
         return;
       }
       if (piece.kind === 'video' || piece.kind === 'audio' || piece.kind === 'document') {
@@ -626,11 +709,6 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       span.contentEditable = 'false';
       span.className = 'group relative block w-full';
       span.draggable = false;
-      const image = document.createElement('img');
-      image.src = resolveJournalAsset(piece.ref);
-      image.alt = '';
-      image.draggable = false;
-      image.className = 'block h-auto w-full rounded-xl';
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.tabIndex = -1;
@@ -646,7 +724,8 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         syncRef.current();
       });
       armEdges(span);
-      span.append(image, remove);
+      mountPhoto(span, piece.ref);
+      span.append(remove);
       root.append(span);
     });
     ensureTextGaps(root);
@@ -1324,8 +1403,8 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           <div className="journal-sheet grid min-h-0 flex-1 content-start grid-cols-2 gap-3 overflow-y-auto px-[26px] py-2 sm:grid-cols-4">
             {covers.length === 0 ? <p className="col-span-full py-8 text-center text-[13.5px] text-[#8a85a0]">Nenhuma imagem salva ainda. Envie uma para reutilizar nas próximas publicações.</p> : libraryItems.length === 0 ? <p className="col-span-full py-8 text-center text-[13.5px] text-[#8a85a0]">Nenhuma imagem encontrada.</p> : libraryItems.map((item) => (
               <div key={item.id} className="relative">
-                <button type="button" onClick={() => setLibraryPick(item.id)} className={cn('relative block w-full overflow-hidden rounded-2xl text-left shadow-[0_0_0_1px_#e8e4f4] transition hover:-translate-y-0.5 hover:shadow-[0_10px_20px_-10px_#d8d2ee,0_0_0_1px_#d9ccff]', libraryPick === item.id && 'shadow-[0_0_0_2.5px_#6644e0]')}>
-                  <img src={item.url} alt="" className="aspect-[4/3] w-full object-cover" />
+                <button type="button" onClick={() => { setLibraryPick(item.id); setCover(`lib:${item.id}`); setLibrary(false); }} className={cn('relative block w-full overflow-hidden rounded-2xl text-left shadow-[0_0_0_1px_#e8e4f4] transition hover:-translate-y-0.5 hover:shadow-[0_10px_20px_-10px_#d8d2ee,0_0_0_1px_#d9ccff]', libraryPick === item.id && 'shadow-[0_0_0_2.5px_#6644e0]')}>
+                  <img src={photoSrc(item.url)} alt="" className="aspect-[4/3] w-full object-cover" />
                   <span className="block truncate px-2.5 py-2 text-xs font-semibold text-[#4a4560]">{item.name}</span>
                   {libraryPick === item.id ? <span className="absolute top-2 right-2 grid h-6 w-6 place-items-center rounded-full bg-[#6644e0] text-[13px] text-white shadow-[0_6px_12px_-4px_rgba(102,68,224,0.7)]">✓</span> : null}
                 </button>

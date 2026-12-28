@@ -1,3 +1,4 @@
+import { ComposerEmojiText, EmojiText } from '@/components/Emoji';
 import { FeedPhoto } from '@/components/social/PhotoGallery';
 import { fitComposerField } from '@/components/social/composerBreak';
 import { Button } from '@/components/ui/button';
@@ -228,7 +229,7 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
               <h3 className="mb-1.5 text-base font-semibold break-words text-[#1f1b2e]">{title.trim()}</h3>
               <div className="flex flex-col gap-2">
                 {pieces.map((piece) => piece.type === 'text'
-                  ? (piece.text.trim() ? <p key={piece.id} className="text-[13.5px] leading-normal break-words whitespace-pre-wrap text-[#4a4560]">{piece.text}</p> : null)
+                  ? (piece.text.trim() ? <p key={piece.id} className="text-[13.5px] leading-normal break-words whitespace-pre-wrap text-[#4a4560]"><EmojiText text={piece.text} /></p> : null)
                   : <FeedPhoto key={piece.id} src={piece.url} alt={piece.name || 'Imagem'} className="rounded-xl" />)}
               </div>
               <small className="mt-3 block text-xs text-[#8a85a0]">{anonymous ? 'Será enviado anonimamente' : 'Será enviado com o seu nome'}</small>
@@ -259,34 +260,44 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
               </fieldset>
               <div>
                 <label htmlFor="feedback-titulo" className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Título</label>
-                <textarea id="feedback-titulo" value={title} maxLength={100} rows={1} onChange={(event) => setTitle(event.target.value.replace(/\n/g, ' ').slice(0, 100))} onFocus={() => setGrown('title')} onBlur={() => setGrown(null)} placeholder="Título da sugestão" className={`suggestion-title ${field} ${grown === 'title' ? 'is-open' : ''}`} />
+                <div className="relative">
+                  <textarea id="feedback-titulo" value={title} maxLength={100} rows={1} onChange={(event) => setTitle(event.target.value.replace(/\n/g, ' ').slice(0, 100))} onFocus={() => setGrown('title')} onBlur={() => setGrown(null)} placeholder="Título da sugestão" className={`suggestion-title ${field} ${grown === 'title' ? 'is-open' : ''} text-transparent caret-[#1f1b2e]`} />
+                  <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden px-3 py-2.5 text-sm leading-normal text-[#1f1b2e]">
+                    {title ? <EmojiText text={title} /> : <span className="text-[#b4b0c6]">Título da sugestão</span>}
+                  </div>
+                </div>
               </div>
               <div>
                 <label htmlFor="feedback-mensagem" className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Mensagem</label>
                 <div className={`suggestion-desc flex flex-col gap-2 rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 py-[11px] ${grown === 'desc' ? 'is-open' : ''}`} onFocus={() => setGrown('desc')}>
                   {pieces.map((piece, index) => piece.type === 'text' ? (
-                    <textarea
-                      key={piece.id}
-                      id={index === 0 ? 'feedback-mensagem' : piece.id}
-                      ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, Boolean(pieces[index + 1] && pieces[index + 1]?.type !== 'text'), 4000); }}
-                      value={piece.text}
-                      maxLength={MESSAGE_LIMIT}
-                      rows={index === 0 && pieces.length === 1 ? 3 : 1}
-                      placeholder={index === 0 && !message && !images.length ? 'Escreva sua mensagem' : ''}
-                      onChange={(event) => {
-                        const value = event.target.value.slice(0, MESSAGE_LIMIT);
-                        remember(piece.id, event.target);
-                        setPieces((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
-                        fitComposerField(event.target, Boolean(pieces[index + 1] && pieces[index + 1]?.type !== 'text'), 4000);
-                      }}
-                      onFocus={(event) => { setGrown('desc'); remember(piece.id, event.currentTarget); }}
-                      onSelect={(event) => remember(piece.id, event.currentTarget)}
-                      onClick={(event) => remember(piece.id, event.currentTarget)}
-                      onKeyUp={(event) => remember(piece.id, event.currentTarget)}
-                      onBlur={(event) => { if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node)) setGrown(null); }}
-                      onPaste={pasteMessage}
-                      className="min-h-[28px] w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-sm leading-normal text-[#1f1b2e] outline-none placeholder:text-[#b4b0c6]"
-                    />
+                    <div key={piece.id} data-text-field={piece.id} className="relative min-h-[28px] w-full">
+                      <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-sm leading-normal text-[#1f1b2e]">
+                        {piece.text ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : index === 0 && !message && !images.length ? <span className="text-[#b4b0c6]">Escreva sua mensagem</span> : null}
+                        {piece.text.endsWith('\n') ? <br /> : null}
+                      </div>
+                      <textarea
+                        id={index === 0 ? 'feedback-mensagem' : piece.id}
+                        ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, Boolean(pieces[index + 1] && pieces[index + 1]?.type !== 'text'), 4000); }}
+                        value={piece.text}
+                        maxLength={MESSAGE_LIMIT}
+                        rows={index === 0 && pieces.length === 1 ? 3 : 1}
+                        placeholder={index === 0 && !message && !images.length ? 'Escreva sua mensagem' : ''}
+                        onChange={(event) => {
+                          const value = event.target.value.slice(0, MESSAGE_LIMIT);
+                          remember(piece.id, event.target);
+                          setPieces((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
+                          fitComposerField(event.target, Boolean(pieces[index + 1] && pieces[index + 1]?.type !== 'text'), 4000);
+                        }}
+                        onFocus={(event) => { setGrown('desc'); remember(piece.id, event.currentTarget); }}
+                        onSelect={(event) => remember(piece.id, event.currentTarget)}
+                        onClick={(event) => remember(piece.id, event.currentTarget)}
+                        onKeyUp={(event) => remember(piece.id, event.currentTarget)}
+                        onBlur={(event) => { if (!event.currentTarget.parentElement?.parentElement?.contains(event.relatedTarget as Node)) setGrown(null); }}
+                        onPaste={pasteMessage}
+                        className="absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-sm leading-normal text-transparent outline-none placeholder:text-transparent"
+                      />
+                    </div>
                   ) : (
                     <span key={piece.id} className="relative block">
                       <FeedPhoto src={piece.url} alt={piece.name || 'Imagem'} className="rounded-xl" />

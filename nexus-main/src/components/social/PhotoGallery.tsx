@@ -53,9 +53,7 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
     if (!img) return;
     if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
       setSize({ w: img.naturalWidth, h: img.naturalHeight });
-      return;
     }
-    if (img.complete) setFailed(true);
   }, [photoSrcUrl]);
 
   useEffect(() => {
@@ -79,9 +77,13 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
       setLimited(size.w - shownWidth > 24 || size.h - shownHeight > 24);
     };
     measure();
+    const frameId = requestAnimationFrame(measure);
     const observer = new ResizeObserver(measure);
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frameId);
+      observer.disconnect();
+    };
   }, [size, photoSrcUrl, portrait]);
 
   function remember(img: HTMLImageElement) {
