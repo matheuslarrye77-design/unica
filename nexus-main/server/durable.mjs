@@ -218,7 +218,21 @@ function supabaseClient() {
   });
 }
 
+const MEMORY = new Map();
+
+function useMemoryStore() {
+  return process.env.UNICA_MEMORY_STORE === '1' || process.argv.includes('--test');
+}
+
+export function resetMemoryStore() {
+  MEMORY.clear();
+}
+
 async function readSupabaseDocument(id, { force = false } = {}) {
+  if (useMemoryStore()) {
+    const row = MEMORY.get(id);
+    return { ok: true, payload: row?.payload ?? null };
+  }
   if (!process.env.SUPABASE_URL || !serverSecretKey()) return { ok: false, payload: null };
   if (!force && !supabaseAvailable()) return { ok: false, payload: null };
   try {
@@ -449,6 +463,10 @@ async function readBlob(id) {
 }
 
 async function writeSupabaseDocument(id, payload, { force = false } = {}) {
+  if (useMemoryStore()) {
+    MEMORY.set(id, { payload, updated_at: new Date().toISOString() });
+    return true;
+  }
   if (supabaseConfigError()) return false;
   if (!force && !supabaseAvailable()) return false;
   try {
@@ -674,33 +692,126 @@ const UPLOAD_FILE = /^up-[a-f0-9]{16}$/;
 
 const MURAL_BUCKET = 'unica-mural';
 
+function mediaTimeoutMs(size) {
+  const extra = Math.ceil(Math.max(0, Number(size) || 0) / (256 * 1024)) * 1000;
+  return Math.min(55000, Math.max(supabaseTimeoutMs(), 12000 + extra));
+}
+
+function duplicateStorage(error) {
+  const message = String(error?.message || error || '');
+  const status = String(error?.statusCode || error?.status || '');
+  return status === '409' || /already exists|Duplicate|resource already exists/i.test(message);
+}
+
+function chunkStoragePath(id, offset) {
+  return `uploads/chunks/${id}/${offset}`;
+}
+
+const STORAGE_MIME = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/m4a',
+  'audio/wav',
+  'audio/ogg',
+  'audio/webm',
+  'audio/aac',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'application/pdf',
+  'text/plain',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/json',
+]);
+
+function storageContentType(mime) {
+  const clean = String(mime || '').split(';')[0].trim().toLowerCase();
+  if (STORAGE_MIME.has(clean)) return clean;
+  if (clean.startsWith('video/')) return 'video/mp4';
+  if (clean.startsWith('audio/')) return 'audio/mpeg';
+  if (clean.startsWith('image/')) return 'image/jpeg';
+  if (clean.startsWith('text/')) return 'text/plain';
+  return 'application/pdf';
+}
+
+function storageTypeAttempts(preferred) {
+  const first = storageContentType(preferred);
+  return [...new Set([first, 'video/mp4', 'application/pdf', 'image/jpeg', 'application/json'])];
+}
+
+function mimeRejected(error) {
+  const message = String(error?.message || '');
+  return /mime type/i.test(message) && /not supported/i.test(message);
+}
+
+async function uploadStorageBytes(pathname, bytes, preferred) {
+  const payload = mediaBytes(bytes);
+  let last = null;
+  for (const contentType of storageTypeAttempts(preferred)) {
+    const result = await withTimeout(
+      supabaseClient().storage.from(MURAL_BUCKET).upload(pathname, payload, { contentType, upsert: false }),
+      mediaTimeoutMs(payload.length),
+    );
+    if (!result.error) {
+      noteSupabaseSuccess();
+      return { ok: true, duplicate: false };
+    }
+    last = result.error;
+    if (duplicateStorage(result.error)) return { ok: true, duplicate: true };
+    if (!mimeRejected(result.error)) break;
+  }
+  return { ok: false, error: last };
+}
+
 async function writeSupabaseUpload(id, bytes, contentType, meta) {
-  if (!UPLOAD_FILE.test(id) || supabaseConfigError() || !supabaseAvailable()) return false;
+  if (!UPLOAD_FILE.test(id) || supabaseConfigError()) return false;
   try {
     const db = supabaseClient();
     const payload = mediaBytes(bytes);
-    const file = await withTimeout(
-      db.storage.from(MURAL_BUCKET).upload(`uploads/${id}`, payload, { contentType, upsert: true }),
-      supabaseTimeoutMs(),
-    );
+    const file = await uploadStorageBytes(`uploads/${id}`, bytes, contentType);
+    if (!file.ok) {
+      console.error('[unica] media write', file.error?.message || 'supabase');
+      noteSupabaseFailure(file.error?.message || 'unknown');
+      return false;
+    }
+    if (file.duplicate) {
+      const stored = await readSupabaseUpload(id);
+      if (!stored?.bytes?.length || stored.bytes.length !== payload.length) {
+        console.error('[unica] media write', 'duplicate');
+        return false;
+      }
+    }
     const info = await withTimeout(
       db.storage.from(MURAL_BUCKET).upload(`uploads/${id}.json`, mediaBytes(Buffer.from(JSON.stringify({
         name: String(meta?.name || 'arquivo').slice(0, 180),
         mime: contentType,
         size: payload.length,
         ownerId: String(meta?.ownerId || ''),
-      }))), { contentType: 'application/json', upsert: true }),
+      }))), { contentType: 'application/json', upsert: false }),
       supabaseTimeoutMs(),
     );
-    if (file.error) {
-      console.error('[unica] media write', file.error.message || 'supabase');
-      noteSupabaseFailure(file.error.message || 'unknown');
+    if (info.error && !duplicateStorage(info.error)) {
+      console.error('[unica] media write', info.error.message || 'meta');
+      noteSupabaseFailure(info.error.message || 'unknown');
       return false;
     }
-    if (info.error) console.error('[unica] media write', info.error.message || 'meta');
     noteSupabaseSuccess();
     return true;
   } catch (error) {
+    const stored = await readSupabaseUpload(id);
+    if (stored?.bytes?.length === Buffer.from(bytes).length) {
+      noteSupabaseSuccess();
+      return true;
+    }
     const kind = error?.code === 'timeout' ? 'timeout' : 'network';
     console.error('[unica] media write', kind);
     noteSupabaseFailure(kind);
@@ -709,6 +820,7 @@ async function writeSupabaseUpload(id, bytes, contentType, meta) {
 }
 
 async function readSupabaseUpload(id) {
+  if (useMemoryStore()) return null;
   if (!UPLOAD_FILE.test(id) || supabaseConfigError()) return null;
   try {
     const db = supabaseClient();
@@ -746,6 +858,7 @@ function ownerFromMeta(meta) {
 
 export async function writeUploadFile(id, bytes, contentType, meta) {
   if (!UPLOAD_FILE.test(id)) return false;
+  if (useMemoryStore()) return writeSupabaseDocument(`media-${id}`, uploadRecord(id, Buffer.from(bytes), contentType, meta));
   const hasSupabase = !supabaseConfigError();
   const hasBlob = Boolean(blobToken());
   if (!hasSupabase && !hasBlob) return !process.env.VERCEL;
@@ -776,16 +889,18 @@ function sessionPayload(meta) {
 }
 
 async function writePiece(id, payload) {
+  if (useMemoryStore()) return writeSupabaseDocument(id, payload);
   if (!supabaseConfigError() && await writeSupabaseDocument(id, payload)) return true;
   if (blobToken() && await writeRaw(`unica/pieces/${id}.json`, JSON.stringify(payload), 'application/json')) return true;
   return !process.env.VERCEL;
 }
 
 async function readPiece(id) {
-  if (!supabaseConfigError()) {
+  if (useMemoryStore() || !supabaseConfigError()) {
     const doc = await readSupabaseDocument(id);
     if (doc.ok && doc.payload && typeof doc.payload === 'object') return doc.payload;
   }
+  if (useMemoryStore()) return null;
   if (!blobToken()) return null;
   const packed = await fetchBlob(`unica/pieces/${id}.json`);
   if (!packed.ok || !packed.bytes?.length) return null;
@@ -800,6 +915,90 @@ async function readPiece(id) {
 export async function saveUploadSession(id, meta) {
   if (!UPLOAD_FILE.test(id)) return false;
   return writePiece(`upload-session-${id}`, sessionPayload(meta));
+}
+
+function chunkedRecord(id, meta) {
+  return {
+    name: String(meta?.name || 'arquivo').slice(0, 180),
+    mime: String(meta?.mime || ''),
+    size: Number(meta?.size || 0),
+    ownerId: String(meta?.ownerId || ''),
+    parts: Array.isArray(meta?.parts) ? meta.parts.filter((part) => Number.isInteger(part) && part >= 0).slice(0, 400) : [],
+    chunked: true,
+  };
+}
+
+export async function saveChunkedUpload(id, meta) {
+  if (!UPLOAD_FILE.test(id)) return false;
+  const payload = chunkedRecord(id, meta);
+  if (!payload.size || !payload.parts.length) return false;
+  if (useMemoryStore() || supabaseConfigError()) return writePiece(`upload-file-${id}`, payload);
+  try {
+    const result = await uploadStorageBytes(`uploads/${id}.json`, Buffer.from(JSON.stringify(payload)), 'application/json');
+    if (result.ok && !result.duplicate) {
+      noteSupabaseSuccess();
+      return true;
+    }
+    if (result.duplicate) {
+      const existing = await loadChunkedUpload(id);
+      if (existing?.size === payload.size && existing.parts.length === payload.parts.length) return true;
+    }
+    console.error('[unica] media write', result.error?.message || 'meta');
+  } catch (error) {
+    console.error('[unica] media write', error?.code === 'timeout' ? 'timeout' : 'meta');
+  }
+  return writePiece(`upload-file-${id}`, payload);
+}
+
+export async function loadChunkedUpload(id) {
+  if (!UPLOAD_FILE.test(id)) return null;
+  if (!useMemoryStore() && !supabaseConfigError()) {
+    try {
+      const info = await supabaseClient().storage.from(MURAL_BUCKET).download(`uploads/${id}.json`);
+      if (!info.error && info.data) {
+        const meta = JSON.parse(await info.data.text());
+        if (meta?.chunked && Number(meta.size) > 0 && Array.isArray(meta.parts) && meta.parts.length) {
+          return {
+            name: String(meta.name || 'arquivo'),
+            mime: String(meta.mime || ''),
+            size: Number(meta.size),
+            ownerId: String(meta.ownerId || ''),
+            parts: meta.parts.filter((part) => Number.isInteger(part) && part >= 0),
+          };
+        }
+      }
+    } catch {
+      /* o registro compacto ainda pode ter o arquivo em pedaços */
+    }
+  }
+  const payload = await readPiece(`upload-file-${id}`);
+  if (!payload?.chunked || !Number(payload.size) || !Array.isArray(payload.parts) || !payload.parts.length) return null;
+  return {
+    name: String(payload.name || 'arquivo'),
+    mime: String(payload.mime || ''),
+    size: Number(payload.size),
+    ownerId: String(payload.ownerId || ''),
+    parts: payload.parts.filter((part) => Number.isInteger(part) && part >= 0),
+  };
+}
+
+export async function readChunkedSlice(id, start, end) {
+  const meta = await loadChunkedUpload(id);
+  if (!meta) return null;
+  const pieces = [];
+  for (let index = 0; index < meta.parts.length; index += 1) {
+    const offset = meta.parts[index];
+    if (offset > end) break;
+    const next = meta.parts[index + 1];
+    if (Number.isInteger(next) && next - 1 < start) continue;
+    const chunk = await readUploadChunk(id, offset);
+    if (!chunk?.length) return null;
+    const chunkEnd = offset + chunk.length - 1;
+    if (chunkEnd < start) continue;
+    pieces.push(chunk.subarray(Math.max(0, start - offset), Math.min(chunk.length, end - offset + 1)));
+  }
+  if (!pieces.length) return null;
+  return Buffer.concat(pieces);
 }
 
 export async function readUploadOwner(id) {
@@ -874,15 +1073,47 @@ function chunkPieceId(id, offset) {
   return `upload-chunk-${id}-${offset}`;
 }
 
+async function readStorageChunk(id, offset) {
+  if (useMemoryStore() || !UPLOAD_FILE.test(id) || supabaseConfigError()) return null;
+  try {
+    const file = await supabaseClient().storage.from(MURAL_BUCKET).download(chunkStoragePath(id, offset));
+    if (file.error || !file.data) return null;
+    const bytes = Buffer.from(await file.data.arrayBuffer());
+    return bytes.length ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function saveUploadChunk(id, offset, bytes) {
   const piece = chunkPieceId(id, offset);
   if (!piece) return false;
-  return writePiece(piece, { data: Buffer.from(bytes).toString('base64') });
+  const payload = Buffer.from(bytes);
+  if (!payload.length) return false;
+  if (useMemoryStore() || supabaseConfigError()) {
+    return writePiece(piece, { data: payload.toString('base64') });
+  }
+  try {
+    const result = await uploadStorageBytes(chunkStoragePath(id, offset), payload, 'video/mp4');
+    if (result.ok && !result.duplicate) return true;
+    if (result.duplicate) {
+      const existing = await readStorageChunk(id, offset);
+      if (existing?.length === payload.length) return true;
+    }
+    console.error('[unica] media write', result.error?.message || 'chunk');
+  } catch (error) {
+    const existing = await readStorageChunk(id, offset);
+    if (existing?.length === payload.length) return true;
+    console.error('[unica] media write', error?.code === 'timeout' ? 'timeout' : 'chunk');
+  }
+  return writePiece(piece, { data: payload.toString('base64') });
 }
 
 export async function readUploadChunk(id, offset) {
   const piece = chunkPieceId(id, offset);
   if (!piece) return null;
+  const stored = await readStorageChunk(id, offset);
+  if (stored?.length) return stored;
   const payload = await readPiece(piece);
   if (!payload || typeof payload.data !== 'string' || !payload.data) return null;
   return Buffer.from(payload.data, 'base64');
@@ -1009,7 +1240,8 @@ async function readDocumentUpload(id) {
 }
 
 async function readChunkedUpload(id) {
-  const session = await loadUploadSession(id);
+  const saved = await loadChunkedUpload(id);
+  const session = saved || await loadUploadSession(id);
   const offsets = Array.isArray(session?.parts) ? session.parts : [];
   if (!offsets.length) return null;
   const parts = [];
@@ -1039,7 +1271,7 @@ function rememberUpload(id, file) {
 }
 
 async function signedStorageUrl(pathname) {
-  if (supabaseConfigError()) return '';
+  if (useMemoryStore() || supabaseConfigError()) return '';
   try {
     const signed = await supabaseClient().storage.from(MURAL_BUCKET).createSignedUrl(pathname, 120);
     return signed.error || !signed.data?.signedUrl ? '' : signed.data.signedUrl;
@@ -1066,6 +1298,7 @@ async function fetchUrlRange(url, start, end, headers = {}) {
 }
 
 async function remoteUploadHead(id) {
+  if (useMemoryStore()) return null;
   const cached = uploadHeadMemo.get(id);
   if (cached) return cached;
   const paths = [`uploads/${id}`, `uploads/${id}.mp4`, `media/${id}`, id];
@@ -1126,6 +1359,11 @@ export async function statUploadFile(id) {
     }
     return { size: remote.size, mime, name, sample: remote.sample || Buffer.alloc(0), remote };
   }
+  const chunked = await loadChunkedUpload(id);
+  if (chunked?.size) {
+    const first = await readUploadChunk(id, chunked.parts[0] ?? 0);
+    return { size: chunked.size, mime: chunked.mime, name: chunked.name, sample: (first || Buffer.alloc(0)).subarray(0, 64) };
+  }
   const stored = rememberUpload(id, await readUploadFile(id));
   if (!stored?.bytes?.length) return null;
   return { size: stored.bytes.length, mime: stored.mime, name: stored.name, sample: stored.bytes.subarray(0, 64) };
@@ -1151,6 +1389,8 @@ export async function readUploadSlice(id, start, end) {
       return slice.bytes;
     }
   }
+  const chunked = await readChunkedSlice(id, start, end);
+  if (chunked?.length) return chunked;
   const stored = rememberUpload(id, await readUploadFile(id));
   if (!stored?.bytes?.length) return null;
   return Buffer.from(stored.bytes.subarray(start, end + 1));

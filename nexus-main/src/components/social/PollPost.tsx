@@ -1,3 +1,5 @@
+import { shownAvatar, useLivePhoto } from '@/lib/session';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { useEffect, useRef, useState, type FC, type KeyboardEvent, type MouseEvent } from 'react';
 import { ReadMore } from './ReadMore';
 import type { SocialPost } from './types';
@@ -57,7 +59,7 @@ function prazoLabel(iso: string, closed: boolean) {
   return closed ? `Encerrada em ${stamp}` : `Encerra ${stamp}`;
 }
 
-const VoterFaces: FC<{ people: { name: string; avatar?: string }[] }> = ({ people }) => {
+const VoterFaces: FC<{ people: { name: string; avatar?: string; userId?: string }[] }> = ({ people }) => {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -70,7 +72,7 @@ const VoterFaces: FC<{ people: { name: string; avatar?: string }[] }> = ({ peopl
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
   if (!people.length) return null;
-  const shown = people.slice(0, 3);
+  const shown = people.slice(0, 3).map((person) => ({ ...person, avatar: shownAvatar(person.userId, person.name, person.avatar ?? '') }));
   const extra = people.length - shown.length;
   const stop = (event: MouseEvent) => {
     event.preventDefault();
@@ -90,12 +92,15 @@ const VoterFaces: FC<{ people: { name: string; avatar?: string }[] }> = ({ peopl
       </button>
       {open ? (
         <span className="absolute top-11 right-0 z-30 max-h-52 w-56 overflow-y-auto rounded-2xl bg-white p-1.5 text-left shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" onMouseDown={stop} onClick={stop}>
-          {people.map((person, index) => (
-            <span key={`${person.name}-${index}`} className="flex items-center gap-2 rounded-xl px-2 py-1.5">
-              {person.avatar ? <img src={person.avatar} alt="" className="h-8 w-8 rounded-full object-cover" /> : <span className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-bold text-[#4a4560]" style={{ background: faceTone(person.name) }}>{initials(person.name)}</span>}
-              <span className="min-w-0 truncate text-[13px] font-medium text-[#1f1b2e]">{person.name}</span>
-            </span>
-          ))}
+          {people.map((person, index) => {
+            const avatar = shownAvatar(person.userId, person.name, person.avatar ?? '');
+            return (
+              <span key={`${person.name}-${index}`} className="flex items-center gap-2 rounded-xl px-2 py-1.5">
+                {avatar ? <img src={avatar} alt="" className="h-8 w-8 rounded-full object-cover" /> : <span className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-bold text-[#4a4560]" style={{ background: faceTone(person.name) }}>{initials(person.name)}</span>}
+                <span className="min-w-0 truncate text-[13px] font-medium text-[#1f1b2e]">{person.name}</span>
+              </span>
+            );
+          })}
         </span>
       ) : null}
     </span>
@@ -103,6 +108,8 @@ const VoterFaces: FC<{ people: { name: string; avatar?: string }[] }> = ({ peopl
 };
 
 export const PollPost: FC<{ post: SocialPost; onVote: (optionId: string) => void | Promise<unknown>; expandId?: string; optionsOnly?: boolean }> = ({ post, onVote, expandId, optionsOnly = false }) => {
+  useLivePhoto();
+  useTeamDirectory();
   const busy = useRef(false);
   const [votesOpen, setVotesOpen] = useState(false);
   function choose(optionId: string) {

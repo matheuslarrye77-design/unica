@@ -1067,11 +1067,6 @@ export function extraApi(): Connect.NextHandleFunction {
     fs.writeFileSync(file, JSON.stringify(store, null, 2));
   }
 
-  function avatarFor(userId: string, stored?: string) {
-    if (stored) return stored;
-    return accounts.find((item) => item.id === userId)?.avatar ?? '';
-  }
-
   function rememberVoter(post: FeedPost, user: Account, active: boolean) {
     post.voteNames = post.voteNames ?? {};
     post.voteAvatars = post.voteAvatars ?? {};
@@ -1086,16 +1081,22 @@ export function extraApi(): Connect.NextHandleFunction {
     post.voteOrder.push(user.id);
   }
 
-  function voterRows(post: FeedPost) {
+  function voterRows(post: FeedPost, photos: Record<string, string> = {}) {
     const names = post.voteNames ?? {};
     const avatars = post.voteAvatars ?? {};
     const rows: { optionId: string; name: string; avatar: string; userId: string }[] = [];
     if (post.pollMultiple) {
       for (const [userId, picked] of Object.entries(post.voteSets ?? {})) {
-        for (const optionId of picked) rows.push({ optionId, userId, name: names[userId] || 'Alguém', avatar: avatarFor(userId, avatars[userId]) });
+        for (const optionId of picked) {
+          const stored = avatars[userId] || accounts.find((item) => item.id === userId)?.avatar || '';
+          rows.push({ optionId, userId, name: names[userId] || 'Alguém', avatar: liveAvatar(photos, userId, stored) });
+        }
       }
     } else {
-      for (const [userId, optionId] of Object.entries(post.votes ?? {})) rows.push({ optionId, userId, name: names[userId] || 'Alguém', avatar: avatarFor(userId, avatars[userId]) });
+      for (const [userId, optionId] of Object.entries(post.votes ?? {})) {
+        const stored = avatars[userId] || accounts.find((item) => item.id === userId)?.avatar || '';
+        rows.push({ optionId, userId, name: names[userId] || 'Alguém', avatar: liveAvatar(photos, userId, stored) });
+      }
     }
     const order = post.voteOrder ?? [];
     rows.sort((a, b) => {
@@ -1103,7 +1104,7 @@ export function extraApi(): Connect.NextHandleFunction {
       const right = order.indexOf(b.userId);
       return (left < 0 ? 0 : left) - (right < 0 ? 0 : right);
     });
-    return rows.map(({ optionId, name, avatar }) => ({ optionId, name, avatar }));
+    return rows.map(({ optionId, name, avatar, userId }) => ({ optionId, name, avatar, userId }));
   }
 
   function publicPost(post: FeedPost, user: Account, savedIds: string[], photos = readProfilePhotos(dir)) {
@@ -1161,7 +1162,7 @@ export function extraApi(): Connect.NextHandleFunction {
       poll: post.poll,
       pollMultiple: Boolean(post.pollMultiple),
       pollShowVoters: Boolean(post.pollShowVoters),
-      pollVoters: post.pollShowVoters ? voterRows(post) : undefined,
+      pollVoters: post.pollShowVoters ? voterRows(post, photos) : undefined,
       pollClosesAt: post.pollClosesAt,
       pollClosed: Boolean(post.pollClosesAt && Date.parse(post.pollClosesAt) <= Date.now()),
       votedId: post.votes?.[userId] ?? null,
@@ -2372,7 +2373,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const visible = feed.posts.filter((post) => canSeePost(post, user));
         const visibleIds = new Set(visible.map((post) => post.id));
         const saved = (feed.saved?.[user.id] ?? []).filter((id) => visibleIds.has(id));
-        const photos = readProfilePhotos(dir);
+        const photos = await hydrateProfilePhotos(dir);
         send(res, 200, {
           posts: visible.map((post) => publicPost(post, user, saved, photos)),
           reposts: feed.reposts.filter((item) => visibleIds.has(item.originalId)),
@@ -2615,7 +2616,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (result.missing || !result.post) return send(res, 404, { error: 'missing' });
         if (result.badOption) return send(res, 400, { error: 'option' });
         if (result.closed) return send(res, 409, { error: 'closed' });
-        send(res, 200, { post: publicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
+        send(res, 200, { post: publicPost(result.post, user, result.store.saved?.[user.id] ?? [], await hydrateProfilePhotos(dir)) });
         return;
       }
 
@@ -3003,7 +3004,7 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'GET' && url === '/api/colleagues') {
         const auth = loadAuth();
-        const photos = readProfilePhotos(dir);
+        const photos = await hydrateProfilePhotos(dir);
         const colleagues = (auth.colleagues ?? []).map((item) => ({ ...item, avatar: liveAvatar(photos, item.id, item.avatar) }));
         const patches = { ...(auth.rosterPatches ?? {}) };
         for (const [id, photo] of Object.entries(photos)) {

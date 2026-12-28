@@ -14,6 +14,10 @@ export function statUploadFile(id: string): Promise<{ size: number; mime: string
 export function readUploadSlice(id: string, start: number, end: number): Promise<Buffer | null>;
 export function saveUploadSession(id: string, meta: { name?: string; mime?: string; size?: number; received?: number; ownerId?: string; parts?: number[] }): Promise<boolean>;
 export function loadUploadSession(id: string): Promise<{ id: string; name: string; mime: string; size: number; received: number; ownerId: string; done: boolean; parts: number[] } | null>;
+export function saveChunkedUpload(id: string, meta: { name?: string; mime?: string; size?: number; ownerId?: string; parts?: number[] }): Promise<boolean>;
+export function loadChunkedUpload(id: string): Promise<{ name: string; mime: string; size: number; ownerId: string; parts: number[] } | null>;
+export function readChunkedSlice(id: string, start: number, end: number): Promise<Buffer | null>;
+export function resetMemoryStore(): void;
 export function saveUploadChunk(id: string, offset: number, bytes: Buffer): Promise<boolean>;
 export function readUploadChunk(id: string, offset: number): Promise<Buffer | null>;
 export function deleteUploadPieces(id: string, offsets: number[]): Promise<void>;

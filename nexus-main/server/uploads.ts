@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-import { deleteUploadPieces, loadUploadSession, readUploadChunk, readUploadSlice, saveUploadChunk, saveUploadSession, statUploadFile, writeUploadFile } from './durable.mjs';
+import { loadChunkedUpload, loadUploadSession, readUploadChunk, readUploadSlice, saveChunkedUpload, saveUploadChunk, saveUploadSession, statUploadFile, writeUploadFile } from './durable.mjs';
 
 const CHUNK = 1536 * 1024;
 
@@ -97,6 +97,14 @@ function mimeFromName(name: string) {
   if (lower.endsWith('.png')) return 'image/png';
   if (lower.endsWith('.webp')) return 'image/webp';
   if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) return 'video/mp4';
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  if (lower.endsWith('.webm')) return 'video/webm';
+  if (lower.endsWith('.mkv')) return 'video/x-matroska';
+  if (lower.endsWith('.3gp')) return 'video/3gpp';
+  if (lower.endsWith('.avi')) return 'video/x-msvideo';
+  if (lower.endsWith('.mpeg') || lower.endsWith('.mpg')) return 'video/mpeg';
+  if (lower.endsWith('.wmv') || lower.endsWith('.asf')) return 'video/x-ms-wmv';
   return '';
 }
 
@@ -176,8 +184,31 @@ async function finishUpload(meta: Meta, dataFile: string, metaFile: string) {
   fs.writeFileSync(metaFile, JSON.stringify(meta));
   const bytes = fs.readFileSync(dataFile);
   const stored = await writeUploadFile(meta.id, bytes, meta.mime, { name: meta.name, ownerId: meta.ownerId });
-  const localReady = fs.existsSync(dataFile) && fs.statSync(dataFile).size === bytes.length;
-  if (!stored && !localReady) {
+  if (!stored) {
+    console.error('[unica] media write', 'upload');
+    return { error: 'storage' as const };
+  }
+  return { url: `/api/uploads/${meta.id}`, name: meta.name, mime: meta.mime };
+}
+
+async function finishChunkedUpload(meta: Meta, metaFile: string) {
+  const parts = meta.parts ?? [];
+  if (!parts.length || parts[0] !== 0) return { error: 'storage' as const };
+  const first = await readUploadChunk(meta.id, 0);
+  if (!first?.length) return { error: 'storage' as const };
+  const lastOffset = parts[parts.length - 1] ?? 0;
+  const last = lastOffset === 0 ? first : await readUploadChunk(meta.id, lastOffset);
+  if (!last?.length || lastOffset + last.length !== meta.size) return { error: 'storage' as const };
+  meta.mime = normalizeMime(meta.mime);
+  const detected = imageMimeFromBytes(first);
+  if (detected) meta.mime = detected;
+  else if (!sniff(first, meta.mime)) {
+    fs.rmSync(metaFile, { force: true });
+    return { error: 'type' as const, bytes: first.length };
+  }
+  meta.done = true;
+  fs.writeFileSync(metaFile, JSON.stringify(meta));
+  if (!await saveChunkedUpload(meta.id, meta)) {
     console.error('[unica] media write', 'upload');
     return { error: 'storage' as const };
   }
@@ -381,15 +412,6 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
   let meta = readMeta(metaFile);
 
   if (req.method === 'GET') {
-    if (meta?.done && fs.existsSync(dataFile)) {
-      const size = fs.statSync(dataFile).size;
-      const sample = Buffer.alloc(Math.min(size, 64));
-      const fd = fs.openSync(dataFile, 'r');
-      fs.readSync(fd, sample, 0, sample.length, 0);
-      fs.closeSync(fd);
-      await sendMedia(req, res, playableMime(sample, meta.mime), meta.name, size, (start, end) => fs.createReadStream(dataFile, { start, end }));
-      return;
-    }
     const stored = await statUploadFile(id);
     if (!stored?.size) {
       send(res, 404, { error: 'missing' });
@@ -399,12 +421,20 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
     return;
   }
 
-  if (!meta && (req.method === 'PUT' || req.method === 'POST')) {
+  if (req.method === 'PUT' || req.method === 'POST') {
     const remote = await loadUploadSession(id);
     if (remote) {
-      meta = remote;
+      meta = { ...remote, done: Boolean(meta?.done) };
       fs.writeFileSync(metaFile, JSON.stringify(meta));
       if (!fs.existsSync(dataFile)) fs.writeFileSync(dataFile, Buffer.alloc(0));
+    }
+  }
+
+  if (!meta && req.method === 'POST') {
+    const saved = await loadChunkedUpload(id);
+    if (saved) {
+      send(res, 200, { url: `/api/uploads/${id}`, name: saved.name, mime: saved.mime });
+      return;
     }
   }
 
@@ -441,30 +471,6 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
         return;
       }
       fs.writeFileSync(metaFile, JSON.stringify(meta));
-      if (meta.received === meta.size) {
-        if (process.env.VERCEL) {
-          const parts: Buffer[] = [];
-          for (const partOffset of meta.parts) {
-            const chunk = await readUploadChunk(id, partOffset);
-            if (!chunk?.length) {
-              send(res, 503, { error: 'storage' });
-              return;
-            }
-            parts.push(chunk);
-          }
-          const joined = Buffer.concat(parts);
-          if (joined.length !== meta.size) {
-            send(res, 503, { error: 'storage' });
-            return;
-          }
-          fs.writeFileSync(dataFile, joined);
-        }
-        const done = sendFinished(res, await finishUpload(meta, dataFile, metaFile));
-        if (!done) return;
-        await deleteUploadPieces(id, meta.parts ?? []);
-        send(res, 200, { received: meta.received, ...done });
-        return;
-      }
       send(res, 200, { received: meta.received });
     } catch {
       send(res, 400, { error: 'chunk' });
@@ -481,7 +487,7 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
       send(res, 409, { error: 'incomplete', received: meta.received });
       return;
     }
-    const done = sendFinished(res, await finishUpload(meta, dataFile, metaFile));
+    const done = sendFinished(res, await finishChunkedUpload(meta, metaFile));
     if (!done) return;
     send(res, 200, done);
     return;
@@ -490,26 +496,14 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, ur
   send(res, 405, { error: 'method' });
 }
 
-export async function handlePhoto(req: IncomingMessage, res: ServerResponse, url: string, dir: string) {
+export async function handlePhoto(req: IncomingMessage, res: ServerResponse, url: string, dir?: string) {
+  void dir;
   const match = /^\/api\/photos\/(up-[a-f0-9]{16})$/.exec(url);
   if (!match || req.method !== 'GET') {
     send(res, req.method === 'GET' ? 404 : 405, { error: req.method === 'GET' ? 'missing' : 'method' });
     return;
   }
   const id = match[1];
-  const root = path.join(dir, 'uploads');
-  const metaFile = path.join(root, `${id}.json`);
-  const dataFile = path.join(root, id);
-  const meta = readMeta(metaFile);
-  if (fs.existsSync(dataFile) && fs.statSync(dataFile).size > 0) {
-    const size = fs.statSync(dataFile).size;
-    const sample = Buffer.alloc(Math.min(size, 64));
-    const fd = fs.openSync(dataFile, 'r');
-    fs.readSync(fd, sample, 0, sample.length, 0);
-    fs.closeSync(fd);
-    await sendMedia(req, res, playableMime(sample, meta?.mime || ''), meta?.name || 'foto', size, (start, end) => fs.createReadStream(dataFile, { start, end }));
-    return;
-  }
   const stored = await statUploadFile(id);
   if (!stored?.size) {
     send(res, 404, { error: 'missing' });

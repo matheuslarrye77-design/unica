@@ -90,7 +90,7 @@ export type SocialPost = {
   poll?: PollOption[];
   pollMultiple?: boolean;
   pollShowVoters?: boolean;
-  pollVoters?: { optionId: string; name: string; avatar?: string }[];
+  pollVoters?: { optionId: string; name: string; avatar?: string; userId?: string }[];
   pollClosesAt?: string;
   pollClosed?: boolean;
   votedId?: string | null;

@@ -75,11 +75,19 @@ function fileMime(file: File) {
 
 async function confirmStored(result: { url: string; name: string; mime: string }) {
   if (!result?.url || !result.url.startsWith('/api/uploads/up-')) throw new Error('storage');
-  const response = await fetch(result.url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-1' } });
-  if (!response.ok && response.status !== 206) throw new Error('storage');
-  const bytes = await response.arrayBuffer();
-  if (!bytes.byteLength) throw new Error('storage');
-  return result;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const response = await fetch(result.url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-1' } });
+      if (response.ok || response.status === 206) {
+        const bytes = await response.arrayBuffer();
+        if (bytes.byteLength) return result;
+      }
+    } catch {
+      /* o arquivo pode ainda estar ficando disponível */
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 250 * (attempt + 1)));
+  }
+  throw new Error('storage');
 }
 
 export async function uploadMedia(file: File, onProgress?: (ratio: number) => void) {
@@ -165,6 +173,12 @@ async function uploadOnce(file: File, onProgress?: (ratio: number) => void) {
     const body = await sendChunk(started.id, slice, offset, (loaded) => {
       onProgress?.(prepared.size === 0 ? 1 : (offset + loaded) / prepared.size);
     });
+    if (body.conflict) {
+      if (body.received == null || body.received <= offset) throw new Error('409');
+      offset = body.received;
+      onProgress?.(prepared.size === 0 ? 1 : offset / prepared.size);
+      continue;
+    }
     offset += slice.size;
     onProgress?.(prepared.size === 0 ? 1 : offset / prepared.size);
     if (body.url) finished = { url: body.url, name: body.name || prepared.name, mime: body.mime || mime };
@@ -199,7 +213,7 @@ function sendDirect(file: File, mime: string, onProgress?: (ratio: number) => vo
 }
 
 function sendChunk(id: string, blob: Blob, offset: number, onProgress?: (loaded: number) => void) {
-  return new Promise<{ url?: string; name?: string; mime?: string }>((resolve, reject) => {
+  return new Promise<{ url?: string; name?: string; mime?: string; received?: number; conflict?: boolean }>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', `/api/uploads/${id}`);
     xhr.withCredentials = true;
@@ -210,11 +224,21 @@ function sendChunk(id: string, blob: Blob, offset: number, onProgress?: (loaded:
       if (event.lengthComputable) onProgress?.(event.loaded);
     };
     xhr.onload = () => {
+      let data: { url?: string; name?: string; mime?: string; received?: number } = {};
+      try {
+        data = JSON.parse(xhr.responseText || '{}') as { url?: string; name?: string; mime?: string; received?: number };
+      } catch {
+        data = {};
+      }
+      if (xhr.status === 409 && Number.isFinite(Number(data.received))) {
+        resolve({ conflict: true, received: Number(data.received) });
+        return;
+      }
       if (xhr.status < 200 || xhr.status >= 300) {
         reject(new Error(String(xhr.status)));
         return;
       }
-      resolve(JSON.parse(xhr.responseText || '{}') as { url?: string; name?: string; mime?: string });
+      resolve(data);
     };
     xhr.onerror = () => reject(new Error('network'));
     xhr.send(blob);
