@@ -57,10 +57,12 @@ test('a senha guardada no cookie entra de novo quando o banco esquece', () => {
 
 test('a senha pessoal fica no registro do e-mail depois de sumir o arquivo local', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unica-vault-'));
+  process.env.UNICA_MEMORY_STORE = '1';
+  const { resetMemoryStore } = await import('../durable.mjs');
+  resetMemoryStore();
   assert.equal(await savePasswordRecord(dir, 'matheus.larrie@unica.local', 'MinhaSenha1'), true);
-  const saved = fs.readFileSync(path.join(dir, 'account-passwords.json'), 'utf8');
+  fs.writeFileSync(path.join(dir, 'account-passwords.json'), '{}');
   fs.rmSync(path.join(dir, 'account-passwords.json'));
-  fs.writeFileSync(path.join(dir, 'account-passwords.json'), saved);
   assert.equal(await passwordRecordMatches(dir, 'matheus', 'MinhaSenha1'), true);
   assert.equal(await passwordRecordMatches(dir, 'matheus.larrie@unica.local', 'Senha123@'), false);
 });

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { hashPassword } from './credentials.mjs';
+import { hashPassword, normalizeLoginId } from './credentials.mjs';
 import { fallbackLogin } from './fallbackLogin.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './flow.mjs';
 import { signSession } from './signedSession.mjs';
@@ -59,6 +59,11 @@ function cookieOf(result) {
   return /unica_session=([^;]+)/.exec(result.cookie)?.[1] ?? '';
 }
 
+test('normaliza usuario desenvolvedor para o e-mail da conta', () => {
+  assert.equal(normalizeLoginId('Desenvolvedor'), 'matheuslarrye77@gmail.com');
+  assert.equal(normalizeLoginId('  DESENVOLVEDOR  '), 'matheuslarrye77@gmail.com');
+});
+
 test('login válido, inválido e e-mail normalizado', async () => {
   const { file, auth } = fixture();
   const store = createLocalStore(file, [user]);
@@ -87,8 +92,11 @@ test('redefine a senha quando a atual confere', async () => {
   const store = createLocalStore(file, [user]);
   const wrong = await performPasswordChange(store, { current: 'errada', next: 'nova-senha', email: user.email });
   assert.equal(wrong.status, 401);
+  const before = await performLogin(store, { email: user.email, password: '1234' });
   const changed = await performPasswordChange(store, { current: '1234', next: 'nova-senha', email: user.email });
   assert.equal(changed.status, 200);
+  const stale = await performSession(store, before.cookie);
+  assert.equal(stale.status, 401);
   const oldLogin = await performLogin(store, { email: user.email, password: '1234' });
   assert.equal(oldLogin.status, 401);
   const login = await performLogin(store, { email: user.email, password: 'nova-senha' });
@@ -126,7 +134,8 @@ test('cabeçalho do navegador não concede acesso', () => {
   assert.equal(found, null);
   assert.equal(guardLeader(null).status, 401);
   assert.equal(guardLeader({ role: 'Colaborador', department: 'Financeiro' }).status, 403);
-  assert.equal(guardLeader(user).status, 200);
+  assert.equal(guardLeader({ ...user, role: 'Líder' }).status, 200);
+  assert.equal(guardLeader(user).status, 403);
 });
 
 test('ausência de configuração do banco', () => {
@@ -248,8 +257,7 @@ test('login de reserva entra com a conta da equipe quando o banco falha', async 
     const denied = fallbackLogin(dir, { email: 'alexandra.mitchell@company.com', password: 'errada' });
     assert.equal(denied, null);
     const login = fallbackLogin(dir, { email: 'alexandra.mitchell@company.com', password: 'Senha123@' });
-    assert.equal(login.status, 200);
-    assert.equal(login.body.user.email, 'alexandra.mitchell@company.com');
+    assert.equal(login, null);
     const store = {
       async getSession() {
         throw new Error('unavailable');
@@ -258,15 +266,16 @@ test('login de reserva entra com a conta da equipe quando o banco falha', async 
         throw new Error('unavailable');
       },
     };
-    const current = await performSession(store, login.cookie);
-    assert.equal(current.status, 200);
-    assert.equal(current.body.user.email, 'alexandra.mitchell@company.com');
+    const user = { id: 'tm-1', name: 'Alexandra Mitchell', role: 'Líder', department: 'Atendimento', avatar: '', email: 'alexandra.mitchell@company.com' };
+    const token = signSession(user);
+    const current = await performSession(store, `unica_session=${token}`);
+    assert.equal(current.status, 401);
+    assert.equal(current.body.user, undefined);
     const tampered = await performSession(store, 'unica_session=v1.abc.def');
-    assert.equal(tampered.status, 503);
-    const loggedOut = await performLogout(store, login.cookie);
+    assert.equal(tampered.status, 401);
+    const loggedOut = await performLogout(store, `unica_session=${token}`);
     assert.equal(loggedOut.status, 200);
     assert.match(loggedOut.cookie, /Max-Age=0/);
-    const token = signSession(login.body.user);
     assert.match(token, /^v1\./);
   } finally {
     if (previous === undefined) delete process.env.SUPABASE_SECRET_KEY;

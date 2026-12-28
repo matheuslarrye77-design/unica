@@ -4,7 +4,7 @@ import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { readPasswordToken, rememberPasswordToken } from '@/lib/passwordMemory';
 import { useSyncExternalStore } from 'react';
 
-let rosterAvatar = (_authorId: string | undefined, _author: string) => '';
+let rosterAvatar: (authorId: string | undefined, author: string) => string = () => '';
 
 export function setRosterAvatarLookup(lookup: (authorId: string | undefined, author: string) => string) {
   rosterAvatar = lookup;
@@ -164,6 +164,13 @@ export async function logout() {
   await fetch('/api/logout', { method: 'POST', credentials: 'include', headers: authHeaders() }).catch(() => undefined);
   localStorage.removeItem(TOKEN);
   localStorage.removeItem(USER);
+  try {
+    sessionStorage.removeItem('unica-suggestions');
+    for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith('unica-suggestions:')) sessionStorage.removeItem(key);
+    }
+  } catch { /* a próxima conta não reaproveita a lista */ }
 }
 
 export async function restoreSession() {

@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { classifyFile, commentFeedPost, createFeedPost, deleteFeedComment, deleteFeedPost, likeFeedComment, likeFeedPost, loadFeed, readCachedFeed, saveFeedPost, shareFeedPost, updateFeedPost, uploadMedia, voteFeedPost, type Repost } from '@/lib/feed';
 import { actor, useDemoProfile } from '@/lib/session';
 import { isLeader, refreshMoods, useInstitution } from '@/lib/institution';
-import { usePageSearch } from '@/lib/pageSearch';
+import { usePageSearch } from '@/lib/pageSearchContext';
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { AudioTrim } from './AudioTrim';
 import { CreatePost, type NewPostDraft } from './CreatePost';
@@ -12,7 +12,7 @@ import { articleCover, articleSummary, getJournalArticles } from '@/data/journal
 import { useSearchParams } from 'react-router-dom';
 import { ExpandProvider } from './ReadMore';
 import { FeedPreview } from './FeedPreview';
-import { previewVote, sameVote } from './PollPost';
+import { previewVote, sameVote } from '@/lib/pollVote';
 import { PostCard } from './PostCard';
 import type { CommentSlot } from './Comments';
 import { SharePostDialog } from './SharePostDialog';
@@ -23,7 +23,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
   const demo = useDemoProfile();
   const user = actor();
   const [params, setParams] = useSearchParams();
-  const { isLeader: gestao } = useInstitution();
+  const { isLeader: gestao, canRecognize } = useInstitution();
   const cached = readCachedFeed();
   const [posts, setPosts] = useState<SocialPost[]>(() => cached?.posts ?? []);
   const [reposts, setReposts] = useState<Repost[]>(() => cached?.reposts ?? []);
@@ -151,7 +151,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
       });
     };
     refresh();
-    const timer = window.setInterval(refresh, 8000);
+    const timer = window.setInterval(refresh, 20000);
     window.addEventListener('unica-feed-refresh', refresh);
     window.addEventListener('focus', refresh);
     return () => {
@@ -175,8 +175,8 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
       reaction: same ? null : kind,
       myReactions: same ? [] : [kind],
       reactors: same
-        ? (post.reactors ?? []).filter((item) => item.name !== user.name)
-        : [...(post.reactors ?? []).filter((item) => item.name !== user.name), { name: user.name, kind }],
+        ? (post.reactors ?? []).filter((item) => (item.userId ? item.userId !== user.id : item.name !== user.name))
+        : [...(post.reactors ?? []).filter((item) => (item.userId ? item.userId !== user.id : item.name !== user.name)), { name: user.name, kind, userId: user.id }],
     };
     likeHold.current.set(post.id, optimistic);
     holdFeed();
@@ -215,10 +215,11 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
       });
       if (draft.mood && draft.shareMood !== false) await refreshMoods().catch(() => undefined);
       holdFeed();
-      setPosts((current) => [result.post, ...current]);
+      setPosts((current) => [result.post, ...current.filter((item) => item.id !== result.post.id)]);
       toast.success('Publicação enviada.');
-    } catch {
-      toast.error('Não foi possível salvar. A publicação não foi gravada.');
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      toast.error(code === 'length' ? 'Cada texto pode ter até 4000 caracteres.' : code === 'blocks' ? 'A publicação pode ter até 20 blocos.' : 'Não foi possível salvar. A publicação não foi gravada.');
       throw new Error('publish');
     }
   }
@@ -251,8 +252,12 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     return sameAuthor(comment.authorId, comment.author) || sameAuthor(post.authorId, post.author) || isLeader(user);
   }
 
-  function matchesQuery(post: SocialPost) {
-    const needle = query.trim().toLowerCase();
+  function foldQuery(value: string) {
+    return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+
+  function matchesQuery(post: SocialPost, extra = '') {
+    const needle = foldQuery(query.trim());
     if (!needle || mode !== 'mural') return true;
     const texts = [
       post.body,
@@ -260,14 +265,15 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
       post.bannerTitle ?? '',
       post.recognizedName ?? '',
       post.recognizedBy ?? '',
+      extra,
       ...(post.poll ?? []).map((option) => option.label),
       ...(post.comments ?? []).map((comment) => `${comment.author}\n${comment.body}`),
       ...(post.blocks ?? []).flatMap((block) => (block.type === 'text' ? [block.text] : block.type === 'document' || block.type === 'video' || block.type === 'audio' ? [block.name] : [])),
     ];
-    return texts.join('\n').toLowerCase().includes(needle);
+    return foldQuery(texts.join('\n')).includes(needle);
   }
 
-  const visiblePosts = (mode === 'recognition' ? posts.filter((post) => post.kind === 'recognition') : posts).filter((post) => (!savedOnly || post.saved) && matchesQuery(post) && (post.kind !== 'recognition' || gestao || sameAuthor(post.authorId, post.author) || foldName(post.recognizedName) === foldName(user.name)));
+  const visiblePosts = (mode === 'recognition' ? posts.filter((post) => post.kind === 'recognition') : posts).filter((post) => (!savedOnly || post.saved) && matchesQuery(post) && (post.kind !== 'recognition' || gestao || sameAuthor(post.authorId, post.author) || (post.recognizedId ? post.recognizedId === user.id : foldName(post.recognizedName) === foldName(user.name))));
   function canRemove(post: SocialPost) {
     if (post.kind === 'recognition') return gestao;
     return sameAuthor(post.authorId, post.author) || gestao;
@@ -281,7 +287,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     ...visiblePosts.map((post) => ({ at: Date.parse(post.createdAt ?? '') || 0, key: post.id, post, repost: undefined as Repost | undefined })),
     ...visibleReposts.flatMap((repost) => {
       const original = posts.find((post) => post.id === repost.originalId);
-      if (!original || !matchesQuery(original)) return [];
+      if (!original || !matchesQuery(original, `${repost.note}\n${repost.userName}`)) return [];
       return [{ at: Date.parse(repost.createdAt) || 0, key: `repost-${repost.id}`, post: original, repost }];
     }),
   ].sort((a, b) => b.at - a.at);
@@ -318,11 +324,16 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
               return false;
             }
             if (!text && media.length === 0) return false;
+            if (text.length > 2000) {
+              toast.error('O comentário pode ter até 2000 caracteres.');
+              return false;
+            }
             holdFeed();
             return commentFeedPost(post.id, text, media, replyTo, draft?.blocks).then((result) => {
               replace({ ...result.post, commentsOpen: true });
-            }).catch(() => {
-              toast.error('Não foi possível comentar.');
+            }).catch((error) => {
+              const code = error instanceof Error ? error.message : '';
+              toast.error(code === 'body' || code === 'length' ? 'O comentário pode ter até 2000 caracteres.' : 'Não foi possível comentar.');
               return false;
             });
           }}
@@ -396,7 +407,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
     <div className="flex w-full flex-col gap-6">
       {mode === 'recognition' ? null : <MuralTop />}
 
-      {mode === 'recognition' ? (gestao ? <RecognitionComposer onCreated={() => window.dispatchEvent(new Event('unica-feed-refresh'))} /> : null) : <CreatePost onPublish={publish} journal={journalShare} onClearJournal={() => setParams({}, { replace: true })} />}
+      {mode === 'recognition' ? (canRecognize ? <RecognitionComposer onCreated={() => window.dispatchEvent(new Event('unica-feed-refresh'))} /> : null) : <CreatePost onPublish={publish} journal={journalShare} onClearJournal={() => setParams({}, { replace: true })} />}
 
       {mode === 'mural' ? (
         <div className="flex justify-end">
@@ -421,7 +432,7 @@ export const SocialFeed: FC<{ mode?: 'mural' | 'recognition'; preview?: boolean 
       <SharePostDialog
         post={sharePost}
         onClose={() => setSharePost(null)}
-        onShared={(id) => { void shareFeedPost(id).then((result) => replace(result.post)).catch(() => undefined); }}
+        onShared={(id) => { void shareFeedPost(id).then((result) => replace(result.post)).catch(() => toast.error('Não foi possível registrar o compartilhamento.')); }}
       />
       {commentCrops[0] ? (
         <ImageCrop

@@ -262,5 +262,5 @@ const LeaderboardPodium = React.forwardRef<
 )
 LeaderboardPodium.displayName = "LeaderboardPodium"
 
-export { LeaderboardPodium, podiumVariants, PODIUM_CONFIG }
+export { LeaderboardPodium }
 export type { LeaderboardPodiumProps, LeaderboardRanking }

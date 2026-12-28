@@ -22,7 +22,7 @@ function demoHeaders(): Record<string, string> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { ...init, credentials: 'include', headers: { ...authHeaders(), ...demoHeaders(), ...init?.headers } });
   if (!response.ok) {
-    const data = await response.json().catch(() => null) as { error?: unknown } | null;
+    const data = await response.json().catch(() => null) as { error?: unknown; message?: unknown } | null;
     const code = typeof data?.error === 'string' && data.error.trim() ? data.error.trim() : String(response.status);
     throw new Error(code);
   }
@@ -350,7 +350,7 @@ export function loadFeed() {
   return feedInflight;
 }
 
-export function createFeedPost(body: { body: string; image?: string; images?: string[]; blocks?: SocialPost['blocks']; attachment?: SocialPost['attachment']; attachments?: SocialPost['attachments']; poll?: SocialPost['poll']; pollMultiple?: boolean; pollShowVoters?: boolean; pollClosesAt?: string; kind?: 'recognition' | 'announcement'; recognizedName?: string; recognizedBy?: string; receivedRecognition?: boolean; tag?: string; audience?: 'team' | 'management'; mood?: string; moodAudience?: 'team' | 'management' | 'self'; shareMood?: boolean; bannerTitle?: string; journalHref?: string; journalCategory?: string; journalExcerpt?: string; caption?: string; comment?: string; nonce?: string }) {
+export function createFeedPost(body: { body: string; image?: string; images?: string[]; blocks?: SocialPost['blocks']; attachment?: SocialPost['attachment']; attachments?: SocialPost['attachments']; poll?: SocialPost['poll']; pollMultiple?: boolean; pollShowVoters?: boolean; pollClosesAt?: string; kind?: 'recognition' | 'announcement'; recognizedName?: string; recognizedId?: string; recognizedBy?: string; receivedRecognition?: boolean; tag?: string; audience?: 'team' | 'management'; mood?: string; moodAudience?: 'team' | 'management' | 'self'; shareMood?: boolean; bannerTitle?: string; journalHref?: string; journalCategory?: string; journalExcerpt?: string; caption?: string; comment?: string; nonce?: string }) {
   return request<{ post: SocialPost }>('/api/feed', { method: 'POST', body: JSON.stringify(body) });
 }
 

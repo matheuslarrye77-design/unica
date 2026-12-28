@@ -72,7 +72,7 @@ const PostFlow: FC<{ blocks: PostBlock[]; domId: string; post: SocialPost; onVot
     }
     if (block.type === 'document') {
       pieces.push(
-        <a key={`${postId}-arquivo-${index}`} href={block.url} download={block.name} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm text-foreground">
+        <a key={`${postId}-arquivo-${index}`} href={photoSrc(block.url)} download={block.name} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm text-foreground">
           <FileText className="h-4 w-4 text-primary" />
           {block.name}
         </a>,
@@ -238,7 +238,7 @@ export const PostCard: FC<{
           {item.type === 'audio' && item.url ? <div className="mt-3"><WaveAudio url={item.url} start={item.start ?? 0} duration={item.duration} /></div> : null}
           {item.type === 'document' ? (
             item.url ? (
-              <a href={item.url} download={item.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm text-foreground">
+              <a href={photoSrc(item.url)} download={item.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm text-foreground">
                 <FileText className="h-4 w-4 text-primary" />
                 {item.name}
               </a>

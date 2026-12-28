@@ -1,6 +1,6 @@
 import { isLeader } from './auth/permissions.mjs';
 import { commitTemplate, interpretCriteria, normalizeProposal } from './criteria.mjs';
-import { attachBankPodiums, interpretGoalsCenter, saveGoalsCenter, saveManualPodium } from './goalsCenter.mjs';
+import { attachBankPodiums, clearManualPodiums, interpretGoalsCenter, saveGoalsCenter, saveManualPodium } from './goalsCenter.mjs';
 import { interpretGoalsTurn } from './goalsTurn.mjs';
 import { applyGoalsReview, applyLedgerRanking, clearReportBank, ingestReport, proposeFromLedger, saveGoalNotes } from './ledger.mjs';
 import { applyCriterion, buildApproval, emptyStore, fold, goalState, INDICATORS, looksLikeReport, overallScore, parseReport, publicStore, readCriterion, relinkLedger, runAssistant } from './goals.mjs';
@@ -119,7 +119,13 @@ export async function handleGoals(req, res, user, dir, colleagues, teamRoster, s
   const people = directory(colleagues, store.aliases, teamRoster);
   const labels = redactLabels(colleagues, store.aliases, teamRoster);
   if (req.method === 'GET' && url === '/api/goals') {
-    send(res, 200, { ...publicView(store, user, people), storage: loaded.error ? 'unavailable' : 'ok', updatedAt: loaded.version || '' });
+    send(res, 200, {
+      ...publicView(store, user, people),
+      storage: loaded.error ? 'unavailable' : 'ok',
+      kind: loaded.error ? 'storage' : undefined,
+      reply: loaded.error ? STORAGE_REPLY : undefined,
+      updatedAt: loaded.version || '',
+    });
     return true;
   }
   if (loaded.error) {
@@ -201,7 +207,9 @@ export async function handleGoals(req, res, user, dir, colleagues, teamRoster, s
     }
     if (req.method === 'POST' && url === '/api/goals/manual') {
       const result = await commit((current) => {
-        const saved = saveManualPodium(current, body, people, new Date());
+        const saved = body.action === 'clear'
+          ? clearManualPodiums(current, String(body.periodKey ?? ''), people, new Date())
+          : saveManualPodium(current, body, people, new Date());
         if (saved.error) return { skip: true, error: saved.error };
         return { store: saved.store };
       });

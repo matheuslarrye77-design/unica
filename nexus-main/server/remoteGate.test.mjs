@@ -8,19 +8,19 @@ test('a hung remote call fails within the timeout', async () => {
   assert.ok(Date.now() - started < 500);
 });
 
-test('a supabase timeout pauses further remote reads', () => {
+test('a supabase timeout does not hide later remote reads', () => {
   resetRemoteGate();
   assert.equal(supabaseAvailable(), true);
   noteSupabaseFailure('timeout');
-  assert.equal(supabaseAvailable(), false);
+  assert.equal(supabaseAvailable(), true);
   resetRemoteGate();
   assert.equal(supabaseAvailable(), true);
 });
 
-test('a blocked blob store pauses further blob reads', () => {
+test('a blocked blob store does not hide later blob reads', () => {
   resetRemoteGate();
   noteBlobFailure('403');
-  assert.equal(blobAvailable(), false);
+  assert.equal(blobAvailable(), true);
   resetRemoteGate();
   assert.equal(blobAvailable(), true);
 });

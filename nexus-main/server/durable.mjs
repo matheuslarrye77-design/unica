@@ -21,6 +21,64 @@ const FILES = [
   ['notifications', 'notifications.json'],
 ];
 
+const MEMORY = new Map();
+let lastStampMs = 0;
+
+function nextStamp() {
+  const now = Date.now();
+  lastStampMs = now > lastStampMs ? now : lastStampMs + 1;
+  return new Date(lastStampMs).toISOString();
+}
+const COLLECTION_KEYS = ['posts', 'items', 'articles', 'documents', 'activities', 'messages', 'events', 'colleagues', 'feedback', 'reposts'];
+
+function useMemoryStore() {
+  return process.env.UNICA_MEMORY_STORE === '1' || process.argv.includes('--test');
+}
+
+function storeForcedFailure() {
+  return process.env.UNICA_STORE_FAIL === '1';
+}
+
+function collectionIds(payload) {
+  if (!payload || typeof payload !== 'object') return [];
+  const ids = [];
+  for (const key of COLLECTION_KEYS) {
+    if (!Array.isArray(payload[key])) continue;
+    for (const item of payload[key]) {
+      const id = item && typeof item === 'object' ? String(item.id ?? '') : '';
+      if (id) ids.push(`${key}:${id}`);
+    }
+  }
+  return ids;
+}
+
+function deletedSet(payload) {
+  const ids = [
+    ...(Array.isArray(payload?.deletedIds) ? payload.deletedIds : []),
+    ...(Array.isArray(payload?.deletedFeedbackIds) ? payload.deletedFeedbackIds : []),
+    ...(Array.isArray(payload?.deletedRepostIds) ? payload.deletedRepostIds : []),
+  ];
+  return new Set(ids.map((id) => String(id)));
+}
+
+export function refusesIncompleteOverwrite(current, next) {
+  if (!current || typeof current !== 'object') return false;
+  const currentIds = collectionIds(current);
+  const nextIds = new Set(collectionIds(next));
+  const deleted = deletedSet(next);
+  if (currentIds.length) {
+    const missing = currentIds.filter((entry) => {
+      const id = entry.slice(entry.indexOf(':') + 1);
+      return !nextIds.has(entry) && !deleted.has(id);
+    });
+    if (missing.length) return true;
+  }
+  const currentPeople = current.people && typeof current.people === 'object' ? Object.keys(current.people) : [];
+  const nextPeople = next?.people && typeof next.people === 'object' ? Object.keys(next.people) : [];
+  if (currentPeople.length && nextPeople.length === 0) return true;
+  return false;
+}
+
 function blobToken() {
   return String(process.env.BLOB_READ_WRITE_TOKEN || '').trim();
 }
@@ -218,41 +276,31 @@ function supabaseClient() {
   });
 }
 
-const MEMORY = new Map();
-
-function useMemoryStore() {
-  return process.env.UNICA_MEMORY_STORE === '1' || process.argv.includes('--test');
-}
-
-export function resetMemoryStore() {
-  MEMORY.clear();
-}
-
 async function readSupabaseDocument(id, { force = false } = {}) {
+  if (storeForcedFailure()) return { ok: false, payload: null, version: '' };
   if (useMemoryStore()) {
     const row = MEMORY.get(id);
-    return { ok: true, payload: row?.payload ?? null };
+    return { ok: true, payload: row?.payload ?? null, version: row?.updated_at ?? '' };
   }
-  if (!process.env.SUPABASE_URL || !serverSecretKey()) return { ok: false, payload: null };
-  if (!force && !supabaseAvailable()) return { ok: false, payload: null };
+  if (!process.env.SUPABASE_URL || !serverSecretKey()) return { ok: false, payload: null, version: '' };
   try {
     const { data, error } = await withTimeout(
-      supabaseClient().from('unica_documents').select('payload').eq('id', id).maybeSingle(),
+      supabaseClient().from('unica_documents').select('payload, updated_at').eq('id', id).maybeSingle(),
       force ? 12000 : supabaseTimeoutMs(),
     );
     if (error) {
       const code = error.code || 'unknown';
       console.error('[unica] document read', code);
       noteSupabaseFailure(code);
-      return { ok: false, payload: null };
+      return { ok: false, payload: null, version: '' };
     }
     noteSupabaseSuccess();
-    return { ok: true, payload: data?.payload ?? null };
+    return { ok: true, payload: data?.payload ?? null, version: data?.updated_at ?? '' };
   } catch (error) {
     const code = error?.code === 'timeout' ? 'timeout' : 'network';
     console.error('[unica] document read', code);
     noteSupabaseFailure(code);
-    return { ok: false, payload: null };
+    return { ok: false, payload: null, version: '' };
   }
 }
 
@@ -409,45 +457,7 @@ export function mergeRoster(left, right) {
 }
 
 export async function readDocument(id) {
-  const [backup, blob] = await Promise.all([
-    readSupabaseDocument(id),
-    blobToken() ? readBlob(id) : Promise.resolve({ ok: true, payload: null }),
-  ]);
-  if (id === 'feed') {
-    if (backup.payload && blob.payload) return { ok: true, payload: mergeFeed(blob.payload, backup.payload) };
-    if (backup.ok && backup.payload) return { ok: true, payload: backup.payload };
-    if (blob.ok && blob.payload) return blob;
-    return backup.ok ? backup : blob;
-  }
-  if (id === 'institution') {
-    const merged = mergeInstitution(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
-    if (merged) return { ok: true, payload: merged };
-    if (backup.ok) return backup;
-    return blob;
-  }
-  if (id === 'recognition') {
-    const merged = mergeRecognition(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
-    if (merged) return { ok: true, payload: merged };
-    if (backup.ok) return backup;
-    return blob;
-  }
-  if (id === 'library' || id === 'events' || id === 'activities') {
-    const merge = id === 'library' ? mergeLibrary : id === 'events' ? mergeEvents : mergeActivities;
-    const merged = merge(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
-    if (merged) return { ok: true, payload: merged };
-    if (backup.ok) return backup;
-    return blob;
-  }
-  if (id === 'roster') {
-    const merged = mergeRoster(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
-    if (merged) return { ok: true, payload: merged };
-    if (backup.ok) return backup;
-    return blob;
-  }
-  const payload = preferDurablePayload(backup.ok ? backup.payload : null, blob.ok ? blob.payload : null);
-  if (payload) return { ok: true, payload };
-  if (backup.ok) return backup;
-  return blob;
+  return readSupabaseDocument(id, { force: true });
 }
 
 async function readBlob(id) {
@@ -462,24 +472,47 @@ async function readBlob(id) {
   }
 }
 
-async function writeSupabaseDocument(id, payload, { force = false } = {}) {
+async function writeSupabaseDocument(id, payload, version, { force = false } = {}) {
+  if (storeForcedFailure()) return false;
   if (useMemoryStore()) {
-    MEMORY.set(id, { payload, updated_at: new Date().toISOString() });
+    const current = MEMORY.get(id);
+    if (current && (!version || current.updated_at !== version)) return false;
+    if (!current && version) return false;
+    if (current && refusesIncompleteOverwrite(current.payload, payload)) return false;
+    const stamp = nextStamp();
+    MEMORY.set(id, { payload, updated_at: stamp });
     return true;
   }
   if (supabaseConfigError()) return false;
-  if (!force && !supabaseAvailable()) return false;
   try {
-    const { error } = await withTimeout(
-      supabaseClient().from('unica_documents').upsert({ id, payload, updated_at: new Date().toISOString() }),
+    const stamp = nextStamp();
+    const db = supabaseClient();
+    if (!version) {
+      const inserted = await withTimeout(
+        db.from('unica_documents').insert({ id, payload, updated_at: stamp }).select('id'),
+        force ? 12000 : supabaseTimeoutMs(),
+      );
+      if (inserted.error && (inserted.error.code === '23505' || /duplicate/i.test(inserted.error.message || ''))) return false;
+      if (inserted.error) {
+        const code = inserted.error.code || 'unknown';
+        console.error('[unica] document write', code);
+        noteSupabaseFailure(code);
+        return false;
+      }
+      noteSupabaseSuccess();
+      return true;
+    }
+    const updated = await withTimeout(
+      db.from('unica_documents').update({ payload, updated_at: stamp }).eq('id', id).eq('updated_at', version).select('id'),
       force ? 12000 : supabaseTimeoutMs(),
     );
-    if (error) {
-      const code = error.code || 'unknown';
+    if (updated.error) {
+      const code = updated.error.code || 'unknown';
       console.error('[unica] document write', code);
       noteSupabaseFailure(code);
       return false;
     }
+    if (!updated.data?.length) return false;
     noteSupabaseSuccess();
     return true;
   } catch (error) {
@@ -491,16 +524,32 @@ async function writeSupabaseDocument(id, payload, { force = false } = {}) {
 }
 
 async function writeDocument(id, payload) {
-  const stamped = payload && typeof payload === 'object' ? { ...payload, updatedAt: new Date().toISOString() } : payload;
-  const supabaseOk = await writeSupabaseDocument(id, stamped);
-  const blobOk = blobToken() ? await writeBlob(id, stamped) : false;
-  if (!supabaseConfigError()) return supabaseOk;
-  return blobOk;
+  const current = await readSupabaseDocument(id, { force: true });
+  if (!current.ok) return false;
+  if (current.payload && refusesIncompleteOverwrite(current.payload, payload)) {
+    console.error('[unica] document write', 'incomplete');
+    return false;
+  }
+  const stamped = payload && typeof payload === 'object' ? { ...payload, updatedAt: nextStamp() } : payload;
+  return writeSupabaseDocument(id, stamped, current.version || '', { force: true });
 }
 
 export async function commitDocument(id, payload) {
-  if (!blobToken() && supabaseConfigError()) return false;
+  if (!useMemoryStore() && supabaseConfigError()) return false;
   return writeDocument(id, payload);
+}
+
+export async function commitDocumentAtVersion(id, payload, version) {
+  if (storeForcedFailure()) return false;
+  if (!useMemoryStore() && supabaseConfigError()) return false;
+  const current = await readSupabaseDocument(id, { force: true });
+  if (!current.ok) return false;
+  if (current.payload && refusesIncompleteOverwrite(current.payload, payload)) return false;
+  return writeSupabaseDocument(id, payload, version || '', { force: true });
+}
+
+export function resetMemoryStore() {
+  MEMORY.clear();
 }
 
 function keepAcrossUpdates(id) {
@@ -508,21 +557,11 @@ function keepAcrossUpdates(id) {
 }
 
 export async function readDurableDocument(id) {
-  const supabase = await readSupabaseDocument(id, { force: keepAcrossUpdates(id) });
-  if (supabase.ok && supabase.payload) return supabase;
   return readDocument(id);
 }
 
 export async function writeDurableDocument(id, payload) {
-  const stamped = payload && typeof payload === 'object' ? { ...payload, updatedAt: new Date().toISOString() } : payload;
-  const force = keepAcrossUpdates(id);
-  if (!supabaseConfigError()) {
-    const supabaseOk = await writeSupabaseDocument(id, stamped, { force });
-    if (blobToken()) await writeBlob(id, stamped);
-    return supabaseOk;
-  }
-  if (blobToken()) return writeBlob(id, stamped);
-  return true;
+  return commitDocument(id, payload);
 }
 
 async function writeRaw(pathname, body, contentType) {
@@ -584,17 +623,18 @@ function mergeStickerRows(left, right, key) {
 }
 
 export async function readStickerLibrary() {
-  if (!blobToken() && supabaseConfigError()) return { mode: 'local', ok: true, items: null, gifs: null };
-  const supabase = await readSupabaseDocument('stickers');
-  const blob = blobToken() ? await readBlob('stickers') : { ok: true, payload: null };
-  if (!supabase.ok && !blob.ok) return { mode: 'blob', ok: false, items: [], gifs: [] };
-  const items = mergeStickerRows(stickerRows(supabase.payload, 'items'), stickerRows(blob.payload, 'items'), 'items');
-  const gifs = mergeStickerRows(stickerRows(supabase.payload, 'gifs'), stickerRows(blob.payload, 'gifs'), 'gifs');
-  return { mode: 'blob', ok: true, items, gifs };
+  if (supabaseConfigError()) return { mode: 'blob', ok: false, items: [], gifs: [] };
+  const supabase = await readDocument('stickers');
+  if (!supabase.ok) return { mode: 'blob', ok: false, items: [], gifs: [] };
+  return {
+    mode: 'blob',
+    ok: true,
+    items: stickerRows(supabase.payload, 'items'),
+    gifs: stickerRows(supabase.payload, 'gifs'),
+  };
 }
 
 export async function writeStickerLibrary(items, gifs = []) {
-  if (!blobToken() && supabaseConfigError()) return { mode: 'local', ok: true };
   return { mode: 'blob', ok: await writeDurableDocument('stickers', { items, gifs }) };
 }
 
@@ -615,7 +655,7 @@ function mediaBytes(bytes) {
 }
 
 async function writeSupabaseSticker(id, bytes, contentType) {
-  if (!STICKER_FILE.test(id) || supabaseConfigError() || !supabaseAvailable()) return false;
+  if (!STICKER_FILE.test(id) || supabaseConfigError()) return false;
   try {
     const file = await withTimeout(
       supabaseClient().storage.from(MURAL_BUCKET).upload(`stickers/${id}`, mediaBytes(bytes), { contentType, upsert: true }),
@@ -637,7 +677,7 @@ async function writeSupabaseSticker(id, bytes, contentType) {
 }
 
 async function readSupabaseSticker(id) {
-  if (!STICKER_FILE.test(id) || supabaseConfigError() || !supabaseAvailable()) return null;
+  if (!STICKER_FILE.test(id) || supabaseConfigError()) return null;
   try {
     const file = await withTimeout(
       supabaseClient().storage.from(MURAL_BUCKET).download(`stickers/${id}`),
@@ -653,17 +693,17 @@ async function readSupabaseSticker(id) {
 
 export async function readStickerFile(id) {
   if (!STICKER_FILE.test(id)) return { ok: false, bytes: null, type: '' };
-  const options = [];
+  const stored = await readSupabaseSticker(id);
+  if (stored?.bytes?.length && looksLikeImage(stored.bytes)) {
+    return { mode: 'supabase', ok: true, bytes: stored.bytes, type: stored.type || '' };
+  }
   if (blobToken()) {
     const file = await getPrivate(`unica/stickers/${id}`);
-    if (file?.bytes?.length && looksLikeImage(file.bytes)) options.push(file);
+    if (file?.bytes?.length && looksLikeImage(file.bytes)) {
+      return { mode: 'blob', ok: true, bytes: file.bytes, type: file.type || '' };
+    }
   }
-  const stored = await readSupabaseSticker(id);
-  if (stored?.bytes?.length && looksLikeImage(stored.bytes)) options.push({ bytes: stored.bytes, type: stored.type || '' });
-  options.sort((a, b) => b.bytes.length - a.bytes.length);
-  const best = options[0];
-  if (!best) return { mode: 'local', ok: false, bytes: null, type: '' };
-  return { mode: 'blob', ok: true, bytes: best.bytes, type: best.type || '' };
+  return { mode: 'local', ok: false, bytes: null, type: '' };
 }
 
 const PRIVATE_FILE = /^unica\/(?:stickers\/stk-[a-f0-9]{16}|uploads\/up-[a-f0-9]{16}(?:\.json)?)$/;
@@ -682,10 +722,7 @@ async function getPrivate(pathname) {
 
 export async function writeStickerFile(id, bytes, contentType) {
   if (!STICKER_FILE.test(id)) return false;
-  const stored = await writeSupabaseSticker(id, bytes, contentType);
-  if (!blobToken()) return stored;
-  const file = await putPrivate(`unica/stickers/${id}`, bytes, contentType);
-  return Boolean(file || stored);
+  return writeSupabaseSticker(id, bytes, contentType);
 }
 
 const UPLOAD_FILE = /^up-[a-f0-9]{16}$/;
@@ -820,7 +857,6 @@ async function writeSupabaseUpload(id, bytes, contentType, meta) {
 }
 
 async function readSupabaseUpload(id) {
-  if (useMemoryStore()) return null;
   if (!UPLOAD_FILE.test(id) || supabaseConfigError()) return null;
   try {
     const db = supabaseClient();
@@ -857,24 +893,13 @@ function ownerFromMeta(meta) {
 }
 
 export async function writeUploadFile(id, bytes, contentType, meta) {
-  if (!UPLOAD_FILE.test(id)) return false;
-  if (useMemoryStore()) return writeSupabaseDocument(`media-${id}`, uploadRecord(id, Buffer.from(bytes), contentType, meta));
-  const hasSupabase = !supabaseConfigError();
-  const hasBlob = Boolean(blobToken());
-  if (!hasSupabase && !hasBlob) return !process.env.VERCEL;
+  if (!UPLOAD_FILE.test(id) || storeForcedFailure()) return false;
   const payload = Buffer.from(bytes);
-  const stored = hasSupabase ? await writeSupabaseUpload(id, payload, contentType, meta) : false;
-  const file = hasBlob ? await putPrivate(`unica/uploads/${id}`, payload, contentType) : false;
-  if (file) {
-    await putPrivate(`unica/uploads/${id}.json`, Buffer.from(JSON.stringify({ name: String(meta?.name || 'arquivo').slice(0, 180), mime: contentType, size: payload.length, ownerId: String(meta?.ownerId || '') })), 'application/json');
-    return true;
-  }
-  if (stored) return true;
+  if (useMemoryStore()) return commitDocument(`media-${id}`, uploadRecord(id, payload, contentType, meta));
+  if (supabaseConfigError()) return false;
+  if (await writeSupabaseUpload(id, payload, contentType, meta)) return true;
   if (payload.length > 5_500_000) return false;
-  const record = uploadRecord(id, payload, contentType, meta);
-  if (hasBlob && await writeRaw(`unica/media/${id}.json`, JSON.stringify(record), 'application/json')) return true;
-  if (hasSupabase && await writeSupabaseDocument(`media-${id}`, record)) return true;
-  return !process.env.VERCEL;
+  return commitDocument(`media-${id}`, uploadRecord(id, payload, contentType, meta));
 }
 
 function sessionPayload(meta) {
@@ -889,116 +914,20 @@ function sessionPayload(meta) {
 }
 
 async function writePiece(id, payload) {
-  if (useMemoryStore()) return writeSupabaseDocument(id, payload);
-  if (!supabaseConfigError() && await writeSupabaseDocument(id, payload)) return true;
-  if (blobToken() && await writeRaw(`unica/pieces/${id}.json`, JSON.stringify(payload), 'application/json')) return true;
-  return !process.env.VERCEL;
+  if (supabaseConfigError() && !useMemoryStore()) return false;
+  return commitDocument(id, payload);
 }
 
 async function readPiece(id) {
-  if (useMemoryStore() || !supabaseConfigError()) {
-    const doc = await readSupabaseDocument(id);
-    if (doc.ok && doc.payload && typeof doc.payload === 'object') return doc.payload;
-  }
-  if (useMemoryStore()) return null;
-  if (!blobToken()) return null;
-  const packed = await fetchBlob(`unica/pieces/${id}.json`);
-  if (!packed.ok || !packed.bytes?.length) return null;
-  try {
-    const payload = JSON.parse(packed.bytes.toString('utf8'));
-    return payload && typeof payload === 'object' ? payload : null;
-  } catch {
-    return null;
-  }
+  if (!useMemoryStore() && supabaseConfigError()) return null;
+  const doc = await readSupabaseDocument(id, { force: true });
+  if (doc.ok && doc.payload && typeof doc.payload === 'object') return doc.payload;
+  return null;
 }
 
 export async function saveUploadSession(id, meta) {
   if (!UPLOAD_FILE.test(id)) return false;
   return writePiece(`upload-session-${id}`, sessionPayload(meta));
-}
-
-function chunkedRecord(id, meta) {
-  return {
-    name: String(meta?.name || 'arquivo').slice(0, 180),
-    mime: String(meta?.mime || ''),
-    size: Number(meta?.size || 0),
-    ownerId: String(meta?.ownerId || ''),
-    parts: Array.isArray(meta?.parts) ? meta.parts.filter((part) => Number.isInteger(part) && part >= 0).slice(0, 400) : [],
-    chunked: true,
-  };
-}
-
-export async function saveChunkedUpload(id, meta) {
-  if (!UPLOAD_FILE.test(id)) return false;
-  const payload = chunkedRecord(id, meta);
-  if (!payload.size || !payload.parts.length) return false;
-  if (useMemoryStore() || supabaseConfigError()) return writePiece(`upload-file-${id}`, payload);
-  try {
-    const result = await uploadStorageBytes(`uploads/${id}.json`, Buffer.from(JSON.stringify(payload)), 'application/json');
-    if (result.ok && !result.duplicate) {
-      noteSupabaseSuccess();
-      return true;
-    }
-    if (result.duplicate) {
-      const existing = await loadChunkedUpload(id);
-      if (existing?.size === payload.size && existing.parts.length === payload.parts.length) return true;
-    }
-    console.error('[unica] media write', result.error?.message || 'meta');
-  } catch (error) {
-    console.error('[unica] media write', error?.code === 'timeout' ? 'timeout' : 'meta');
-  }
-  return writePiece(`upload-file-${id}`, payload);
-}
-
-export async function loadChunkedUpload(id) {
-  if (!UPLOAD_FILE.test(id)) return null;
-  if (!useMemoryStore() && !supabaseConfigError()) {
-    try {
-      const info = await supabaseClient().storage.from(MURAL_BUCKET).download(`uploads/${id}.json`);
-      if (!info.error && info.data) {
-        const meta = JSON.parse(await info.data.text());
-        if (meta?.chunked && Number(meta.size) > 0 && Array.isArray(meta.parts) && meta.parts.length) {
-          return {
-            name: String(meta.name || 'arquivo'),
-            mime: String(meta.mime || ''),
-            size: Number(meta.size),
-            ownerId: String(meta.ownerId || ''),
-            parts: meta.parts.filter((part) => Number.isInteger(part) && part >= 0),
-          };
-        }
-      }
-    } catch {
-      /* o registro compacto ainda pode ter o arquivo em pedaços */
-    }
-  }
-  const payload = await readPiece(`upload-file-${id}`);
-  if (!payload?.chunked || !Number(payload.size) || !Array.isArray(payload.parts) || !payload.parts.length) return null;
-  return {
-    name: String(payload.name || 'arquivo'),
-    mime: String(payload.mime || ''),
-    size: Number(payload.size),
-    ownerId: String(payload.ownerId || ''),
-    parts: payload.parts.filter((part) => Number.isInteger(part) && part >= 0),
-  };
-}
-
-export async function readChunkedSlice(id, start, end) {
-  const meta = await loadChunkedUpload(id);
-  if (!meta) return null;
-  const pieces = [];
-  for (let index = 0; index < meta.parts.length; index += 1) {
-    const offset = meta.parts[index];
-    if (offset > end) break;
-    const next = meta.parts[index + 1];
-    if (Number.isInteger(next) && next - 1 < start) continue;
-    const chunk = await readUploadChunk(id, offset);
-    if (!chunk?.length) return null;
-    const chunkEnd = offset + chunk.length - 1;
-    if (chunkEnd < start) continue;
-    pieces.push(chunk.subarray(Math.max(0, start - offset), Math.min(chunk.length, end - offset + 1)));
-  }
-  if (!pieces.length) return null;
-  return Buffer.concat(pieces);
 }
 
 export async function readUploadOwner(id) {
@@ -1049,6 +978,90 @@ export async function readUploadOwner(id) {
   }
 }
 
+function chunkedRecord(id, meta) {
+  return {
+    name: String(meta?.name || 'arquivo').slice(0, 180),
+    mime: String(meta?.mime || ''),
+    size: Number(meta?.size || 0),
+    ownerId: String(meta?.ownerId || ''),
+    parts: Array.isArray(meta?.parts) ? meta.parts.filter((part) => Number.isInteger(part) && part >= 0).slice(0, 400) : [],
+    chunked: true,
+  };
+}
+
+export async function saveChunkedUpload(id, meta) {
+  if (!UPLOAD_FILE.test(id)) return false;
+  const payload = chunkedRecord(id, meta);
+  if (!payload.size || !payload.parts.length) return false;
+  if (useMemoryStore() || supabaseConfigError()) return writePiece(`upload-file-${id}`, payload);
+  try {
+    const result = await uploadStorageBytes(`uploads/${id}.json`, Buffer.from(JSON.stringify(payload)), 'application/json');
+    if (result.ok && !result.duplicate) {
+      noteSupabaseSuccess();
+      return true;
+    }
+    if (result.duplicate) {
+      const existing = await loadChunkedUpload(id);
+      if (existing?.size === payload.size && existing.parts.length === payload.parts.length) return true;
+    }
+    console.error('[unica] media write', result.error?.message || 'meta');
+  } catch (error) {
+    console.error('[unica] media write', error?.code === 'timeout' ? 'timeout' : 'meta');
+  }
+  return writePiece(`upload-file-${id}`, payload);
+}
+
+export async function loadChunkedUpload(id) {
+  if (!UPLOAD_FILE.test(id)) return null;
+  if (!supabaseConfigError()) {
+    try {
+      const info = await supabaseClient().storage.from(MURAL_BUCKET).download(`uploads/${id}.json`);
+      if (!info.error && info.data) {
+        const meta = JSON.parse(await info.data.text());
+        if (meta?.chunked && Number(meta.size) > 0 && Array.isArray(meta.parts) && meta.parts.length) {
+          return {
+            name: String(meta.name || 'arquivo'),
+            mime: String(meta.mime || ''),
+            size: Number(meta.size),
+            ownerId: String(meta.ownerId || ''),
+            parts: meta.parts.filter((part) => Number.isInteger(part) && part >= 0),
+          };
+        }
+      }
+    } catch {
+      /* o registro compacto ainda pode ter o arquivo em pedaços */
+    }
+  }
+  const payload = await readPiece(`upload-file-${id}`);
+  if (!payload?.chunked || !Number(payload.size) || !Array.isArray(payload.parts) || !payload.parts.length) return null;
+  return {
+    name: String(payload.name || 'arquivo'),
+    mime: String(payload.mime || ''),
+    size: Number(payload.size),
+    ownerId: String(payload.ownerId || ''),
+    parts: payload.parts.filter((part) => Number.isInteger(part) && part >= 0),
+  };
+}
+
+export async function readChunkedSlice(id, start, end) {
+  const meta = await loadChunkedUpload(id);
+  if (!meta) return null;
+  const pieces = [];
+  for (let index = 0; index < meta.parts.length; index += 1) {
+    const offset = meta.parts[index];
+    if (offset > end) break;
+    const next = meta.parts[index + 1];
+    if (Number.isInteger(next) && next - 1 < start) continue;
+    const chunk = await readUploadChunk(id, offset);
+    if (!chunk?.length) return null;
+    const chunkEnd = offset + chunk.length - 1;
+    if (chunkEnd < start) continue;
+    pieces.push(chunk.subarray(Math.max(0, start - offset), Math.min(chunk.length, end - offset + 1)));
+  }
+  if (!pieces.length) return null;
+  return Buffer.concat(pieces);
+}
+
 export async function loadUploadSession(id) {
   if (!UPLOAD_FILE.test(id)) return null;
   const payload = await readPiece(`upload-session-${id}`);
@@ -1074,7 +1087,7 @@ function chunkPieceId(id, offset) {
 }
 
 async function readStorageChunk(id, offset) {
-  if (useMemoryStore() || !UPLOAD_FILE.test(id) || supabaseConfigError()) return null;
+  if (!UPLOAD_FILE.test(id) || supabaseConfigError()) return null;
   try {
     const file = await supabaseClient().storage.from(MURAL_BUCKET).download(chunkStoragePath(id, offset));
     if (file.error || !file.data) return null;
@@ -1121,11 +1134,17 @@ export async function readUploadChunk(id, offset) {
 
 export async function deleteUploadPieces(id, offsets) {
   if (!UPLOAD_FILE.test(id) || supabaseConfigError()) return;
-  const ids = [`upload-session-${id}`, ...(Array.isArray(offsets) ? offsets : []).filter((offset) => Number.isInteger(offset) && offset >= 0).map((offset) => `upload-chunk-${id}-${offset}`)];
+  const parts = (Array.isArray(offsets) ? offsets : []).filter((offset) => Number.isInteger(offset) && offset >= 0);
+  const ids = [`upload-session-${id}`, ...parts.map((offset) => `upload-chunk-${id}-${offset}`)];
   try {
     await supabaseClient().from('unica_documents').delete().in('id', ids);
   } catch {
     /* the photo is already stored */
+  }
+  try {
+    if (parts.length) await supabaseClient().storage.from(MURAL_BUCKET).remove(parts.map((offset) => chunkStoragePath(id, offset)));
+  } catch {
+    /* the video is already stored */
   }
 }
 
@@ -1271,7 +1290,7 @@ function rememberUpload(id, file) {
 }
 
 async function signedStorageUrl(pathname) {
-  if (useMemoryStore() || supabaseConfigError()) return '';
+  if (supabaseConfigError()) return '';
   try {
     const signed = await supabaseClient().storage.from(MURAL_BUCKET).createSignedUrl(pathname, 120);
     return signed.error || !signed.data?.signedUrl ? '' : signed.data.signedUrl;
@@ -1298,7 +1317,6 @@ async function fetchUrlRange(url, start, end, headers = {}) {
 }
 
 async function remoteUploadHead(id) {
-  if (useMemoryStore()) return null;
   const cached = uploadHeadMemo.get(id);
   if (cached) return cached;
   const paths = [`uploads/${id}`, `uploads/${id}.mp4`, `media/${id}`, id];
@@ -1399,31 +1417,6 @@ export async function readUploadSlice(id, start, end) {
 export async function readUploadFile(id) {
   if (!UPLOAD_FILE.test(id)) return null;
   let found = await readSupabaseUpload(id);
-  if (blobToken()) {
-    const info = await getPrivate(`unica/uploads/${id}.json`);
-    const file = await getPrivate(`unica/uploads/${id}`);
-    if (file?.bytes?.length) {
-      let mime = file.type || 'application/octet-stream';
-      let name = 'arquivo';
-      if (info?.bytes?.length) {
-        try {
-          const meta = JSON.parse(info.bytes.toString('utf8'));
-          mime = String(meta.mime || mime);
-          name = String(meta.name || name);
-        } catch {
-          /* the file bytes are enough to show the photo */
-        }
-      }
-      found = largerUpload(found, { bytes: file.bytes, mime, name });
-    }
-    found = largerUpload(found, await readPackedBlob(`unica/media/${id}.json`));
-    found = largerUpload(found, await readBlobUpload(`unica/uploads/${id}.jpg`));
-    found = largerUpload(found, await readBlobUpload(`unica/uploads/${id}.png`));
-    found = largerUpload(found, await readBlobUpload(`unica/uploads/${id}.webp`));
-    found = largerUpload(found, await readBlobUpload(`unica/uploads/${id}.gif`));
-    found = largerUpload(found, await readBlobUpload(`unica/${id}`));
-    if (!found) found = await readListedBlob(id);
-  }
   found = largerUpload(found, await readDocumentUpload(id));
   if (!found) found = await readListedSupabase(id);
   const extras = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
@@ -1438,71 +1431,75 @@ export async function readUploadFile(id) {
   if (!found) found = await downloadSupabasePath(`media/${id}`);
   if (!found) found = await downloadSupabasePath(id);
   if (!found) found = await readChunkedUpload(id);
+  if (found) return found;
+  if (!blobToken()) return null;
+  const info = await getPrivate(`unica/uploads/${id}.json`);
+  const file = await getPrivate(`unica/uploads/${id}`);
+  if (file?.bytes?.length) {
+    let mime = file.type || 'application/octet-stream';
+    let name = 'arquivo';
+    if (info?.bytes?.length) {
+      try {
+        const meta = JSON.parse(info.bytes.toString('utf8'));
+        mime = String(meta.mime || mime);
+        name = String(meta.name || name);
+      } catch {
+        /* the file bytes are enough to show the photo */
+      }
+    }
+    found = { bytes: file.bytes, mime, name };
+  }
+  if (!found) found = await readPackedBlob(`unica/media/${id}.json`);
+  if (!found) found = await readBlobUpload(`unica/uploads/${id}.jpg`);
+  if (!found) found = await readBlobUpload(`unica/uploads/${id}.png`);
+  if (!found) found = await readBlobUpload(`unica/uploads/${id}.webp`);
+  if (!found) found = await readBlobUpload(`unica/uploads/${id}.gif`);
+  if (!found) found = await readBlobUpload(`unica/${id}`);
+  if (!found) found = await readListedBlob(id);
   return found;
 }
 
-export async function openDocuments(dir) {
-  const ready = new Set();
-  const missing = new Set();
-  const snapshot = new Map();
-  if (!blobToken() && supabaseConfigError()) {
-    return { async flush() {} };
-  }
-  if (!supabaseAvailable() && !blobAvailable()) {
-    return { async flush() {} };
-  }
-  await Promise.all(FILES.map(async ([id, file]) => {
-    const remote = await readDocument(id);
-    if (!remote.ok) return;
-    if (!remote.payload) {
-      missing.add(id);
-      return;
+export async function openDocuments() {
+  return { async flush() {} };
+}
+
+export async function writeWallpaper(bytes, contentType = 'image/jpeg') {
+  if (supabaseConfigError() || !bytes?.length) return false;
+  try {
+    const file = await withTimeout(
+      supabaseClient().storage.from(MURAL_BUCKET).upload('settings/calendar-wallpaper', mediaBytes(bytes), { contentType, upsert: true }),
+      supabaseTimeoutMs(),
+    );
+    if (file.error) {
+      console.error('[unica] wallpaper write', file.error.message || 'supabase');
+      noteSupabaseFailure(file.error.message || 'unknown');
+      return false;
     }
-    const local = readJson(path.join(dir, file));
-    const payload = id === 'feed'
-      ? mergeFeed({
-        ...(local && typeof local === 'object' ? local : {}),
-        deletedIds: [],
-        deletedRepostIds: [],
-      }, remote.payload)
-      : remote.payload;
-    fs.mkdirSync(dir, { recursive: true });
-    const full = path.join(dir, file);
-    fs.writeFileSync(full, JSON.stringify(payload));
-    ready.add(id);
-  }));
-  for (const [id, file] of FILES) {
-    const full = path.join(dir, file);
-    snapshot.set(id, fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '');
+    noteSupabaseSuccess();
+    return true;
+  } catch (error) {
+    noteSupabaseFailure(error?.code === 'timeout' ? 'timeout' : 'network');
+    return false;
   }
-  return {
-    async flush() {
-      await Promise.all(FILES.map(async ([id, file]) => {
-        const full = path.join(dir, file);
-        if (!fs.existsSync(full)) return;
-        const text = fs.readFileSync(full, 'utf8');
-        if (text === snapshot.get(id) && !missing.has(id)) return;
-        const local = readJson(full);
-        if (!local) return;
-        const remote = await readDocument(id);
-        if (!remote.ok) return;
-        if (id !== 'feed' && remote.payload && !ready.has(id)) return;
-        let payload = id === 'feed' ? mergeFeed(local, remote.payload) : id === 'roster' ? mergeRoster(local, remote.payload) : local;
-        let saved = await writeDocument(id, payload);
-        if (saved && id === 'feed') {
-          const again = await readDocument(id);
-          if (again.ok && again.payload) {
-            const joined = mergeFeed(payload, again.payload);
-            const before = new Set(payload.posts.map((post) => post.id));
-            const after = joined.posts.map((post) => post.id);
-            if (before.size !== after.length || after.some((postId) => !before.has(postId)) || joined.deletedIds.length !== payload.deletedIds.length) {
-              payload = joined;
-              saved = await writeDocument(id, payload);
-            }
-          }
-          if (saved) fs.writeFileSync(full, JSON.stringify(payload));
-        }
-      }));
-    },
-  };
+}
+
+export async function readWallpaper() {
+  if (supabaseConfigError()) return null;
+  try {
+    const file = await supabaseClient().storage.from(MURAL_BUCKET).download('settings/calendar-wallpaper');
+    if (file.error || !file.data) return null;
+    return Buffer.from(await file.data.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteWallpaper() {
+  if (supabaseConfigError()) return false;
+  try {
+    const removed = await supabaseClient().storage.from(MURAL_BUCKET).remove(['settings/calendar-wallpaper']);
+    return !removed.error;
+  } catch {
+    return false;
+  }
 }

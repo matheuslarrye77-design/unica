@@ -1,3 +1,5 @@
+import { PersonFace } from '@/components/social/PersonFace';
+import { shownAvatar, useLivePhoto } from '@/lib/session';
 import { foldTeam } from '@/lib/teamDirectory';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { cn } from '@/lib/utils';
@@ -51,10 +53,6 @@ function metricApplies(id: string, funcao: string, channel = '') {
   if (category === 'Ligação') return CALL_METRICS.has(id);
   if (category === 'Chat' || category === 'E-mail') return DESK_METRICS.has(id);
   return !CALL_METRICS.has(id);
-}
-
-function face(name: string, roster: { name: string; avatar: string }[]) {
-  return roster.find((person) => foldTeam(person.name) === foldTeam(name))?.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
 }
 
 function monthTitle() {
@@ -133,6 +131,7 @@ const PodiumTip: FC<{ anchor: HTMLElement; children: ReactNode }> = ({ anchor, c
 
 const PersonCard: FC<{ person: Ranking; mode: string; channel?: string }> = ({ person, mode, channel = '' }) => {
   const roster = useTeamDirectory();
+  useLivePhoto();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const place = (person.place === 2 || person.place === 3 ? person.place : 1) as 1 | 2 | 3;
@@ -166,7 +165,9 @@ const PersonCard: FC<{ person: Ranking; mode: string; channel?: string }> = ({ p
   return (
     <div className="relative z-10 flex min-w-0 flex-col items-center overflow-visible text-center">
       <div className="relative mb-2" aria-hidden="true">
-        <img src={member?.avatar || face(person.name, roster)} alt="" className={cn('rounded-full bg-white object-cover', tone.avatar)} style={{ boxShadow: `0 0 0 3px #fff, 0 0 0 5px ${tone.strong}` }} />
+        <span className={cn('block overflow-hidden rounded-full', tone.avatar)} style={{ boxShadow: `0 0 0 3px #fff, 0 0 0 5px ${tone.strong}` }}>
+          <PersonFace src={shownAvatar(member?.id || person.userId, shownName, member?.avatar?.trim() ?? '')} className="h-full w-full rounded-full object-cover" iconClassName={place === 1 ? 'h-8 w-8' : 'h-6 w-6'} />
+        </span>
         <div
           className={cn('absolute flex items-center justify-center rounded-full bg-white', place === 1 ? '-top-3.5 left-1/2 h-7 w-7 -translate-x-1/2' : '-right-1 -bottom-1 h-6 w-6')}
           style={{ boxShadow: `0 0 0 2px ${tone.strong}` }}

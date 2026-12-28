@@ -1,5 +1,8 @@
 import { NoticeHoneycomb } from '@/components/NoticeHoneycomb';
+import { askComputerNotices } from '@/lib/computerNotices';
 import { loadNotifications, noticeWhen, readNotifications, type NoticeItem } from '@/lib/notifications';
+import { shownAvatar, useLivePhoto } from '@/lib/session';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { AtSign, Image, Lightbulb, MessageSquare, Smile, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FC } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -28,17 +31,6 @@ async function ensureWorker() {
     await navigator.serviceWorker.register('/sw-notifications.js');
   } catch {
     /* o aviso do navegador ainda pode sair sem o worker */
-  }
-}
-
-export async function askComputerNotices() {
-  if (!('Notification' in window)) return false;
-  if (Notification.permission === 'granted') return true;
-  if (Notification.permission === 'denied') return false;
-  try {
-    return (await Notification.requestPermission()) === 'granted';
-  } catch {
-    return false;
   }
 }
 
@@ -78,6 +70,8 @@ async function showComputerNotice(item: NoticeItem) {
 
 export const NotificationHost: FC = () => {
   const navigate = useNavigate();
+  useLivePhoto();
+  useTeamDirectory();
   const [stack, setStack] = useState<NoticeItem[]>([]);
   const known = useRef<Set<string> | null>(null);
   const soundLock = useRef(0);
@@ -120,7 +114,7 @@ export const NotificationHost: FC = () => {
       }
     };
     void pull();
-    const timer = window.setInterval(() => { void pull(); }, 8000);
+    const timer = window.setInterval(() => { void pull(); }, 20000);
     const onVisible = () => { void pull(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
@@ -157,7 +151,7 @@ export const NotificationHost: FC = () => {
             </div>
             <div className="flex items-center gap-3.5">
               <div className="relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full bg-[#ede9fe] text-[13px] font-semibold text-[#4f00ff]">
-                {item.actorAvatar ? <img src={item.actorAvatar} alt="" className="h-full w-full object-cover" /> : initials(item.actorName)}
+                {shownAvatar(item.actorId, item.actorName, item.actorAvatar) ? <img src={shownAvatar(item.actorId, item.actorName, item.actorAvatar)} alt="" className="h-full w-full object-cover" /> : initials(item.actorName)}
                 <i className="absolute -right-1 -bottom-1 grid h-[23px] w-[23px] place-items-center rounded-full border-2 border-white text-white" style={{ background: COLORS[item.kind] }}>
                   <KindIcon kind={item.kind} />
                 </i>

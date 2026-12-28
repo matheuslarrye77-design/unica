@@ -26,6 +26,7 @@ export function emptyStore() {
     overallReviews: [],
     evaluations: [],
     podiums: [],
+    deletedIds: [],
   };
 }
 
@@ -47,7 +48,7 @@ export function applyCriterion(store, value, periodKey) {
 
 export function subsetorOf(person) {
   const funcao = String(person?.funcao ?? '');
-  return SERVICE_FUNCOES.includes(funcao) ? funcao : '';
+  return SERVICE_FUNCOES.includes(funcao) || funcao === 'Atendimento' ? funcao : '';
 }
 
 export function fold(value) {
@@ -579,6 +580,9 @@ function applyPhrase(values, phrase) {
     if (callPhrase) break;
     if (values.resolvidosCount == null && /\btickets?\b/.test(whole)) values.resolvidosCount = count;
     else if (values.transferidos == null && /transferid/.test(whole)) values.transferidos = count;
+  }
+  if (!callPhrase && values.resolvidos != null && values.transferidos == null && unlabeled.counts.length === 1) {
+    values.transferidos = unlabeled.counts[0];
   }
 }
 

@@ -1,22 +1,5 @@
 import type { FC } from 'react';
 
-export const ORNAMENTS: { id: string; label: string; themes: string[] }[] = [
-  { id: 'bombom', label: 'Bombom', themes: ['bolo'] },
-  { id: 'vela', label: 'Vela', themes: ['bolo'] },
-  { id: 'flor', label: 'Flor', themes: ['bolo', 'namorados', 'pascoa', 'maes', 'pais', 'extra'] },
-  { id: 'coracao', label: 'Coração', themes: ['bolo', 'namorados', 'maes', 'pais', 'extra'] },
-  { id: 'estrela', label: 'Estrela', themes: ['bolo', 'natal', 'anonovo', 'halloween', 'trabalhador', 'extra'] },
-  { id: 'bolinha', label: 'Bola', themes: ['bolo', 'natal', 'extra'] },
-  { id: 'presente', label: 'Presente', themes: ['bolo', 'natal', 'maes', 'pais', 'trabalhador', 'extra'] },
-  { id: 'bandeira', label: 'Bandeirinha', themes: ['bolo', 'carnaval', 'extra'] },
-  { id: 'plaquinha', label: 'Plaquinha', themes: ['bolo', 'namorados', 'trabalhador', 'extra'] },
-  { id: 'bexiga', label: 'Balão', themes: ['bolo', 'natal', 'carnaval', 'extra'] },
-  { id: 'mascara', label: 'Máscara', themes: ['carnaval', 'extra'] },
-  { id: 'abobora', label: 'Abóbora', themes: ['halloween', 'extra'] },
-  { id: 'ovo', label: 'Ovo', themes: ['pascoa', 'extra'] },
-  { id: 'fogos', label: 'Fogos', themes: ['anonovo', 'extra'] },
-];
-
 export const OrnamentArt: FC<{ kind: string }> = ({ kind }) => {
   if (kind === 'bombom') {
     return (

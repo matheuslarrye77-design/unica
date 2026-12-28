@@ -1,12 +1,11 @@
 import '../server/net.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { accountForLogin, fallbackLogin, localPersonalLogin, rememberedPasswordLogin, signedAccountLogin } from '../server/auth/fallbackLogin.mjs';
-import { keepPersonalPasswordCookie, passwordCookie, passwordCookieMatches, passwordToken, passwordTokenMatches, refreshAccessCookie } from '../server/auth/rememberedAccess.mjs';
+import { keepPersonalPasswordCookie, passwordCookie, passwordToken, refreshAccessCookie } from '../server/auth/rememberedAccess.mjs';
 import { applyAuthResult, readRequestBody } from '../server/auth/http.mjs';
-import { normalizeLoginId, passwordMatches } from '../server/auth/credentials.mjs';
+import { performLogin } from '../server/auth/flow.mjs';
 import { supabaseAuthStore, supabaseConfigError } from '../server/auth/supabaseStore.mjs';
 import { INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD } from '../server/auth/teamAccounts.mjs';
-import { dataDir } from '../server/dataDir.mjs';
+import { readDocument } from '../server/durable.mjs';
 import type { AuthResult } from '../server/auth/flow.mjs';
 
 const TEAM_PASSWORDS = [INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD];
@@ -27,8 +26,13 @@ function rememberLogin(result: AuthResult, password: string, cookieHeader?: stri
   return cookies.length ? { ...result, body, cookies } : { ...result, body };
 }
 
-function sessionFor(user: AuthResult['body']['user'] | null) {
-  return signedAccountLogin(user ?? null);
+async function accountHidden(userId: string) {
+  const roster = await readDocument('roster');
+  if (!roster.ok) return true;
+  const hidden = Array.isArray((roster.payload as { hidden?: unknown } | null)?.hidden)
+    ? ((roster.payload as { hidden: unknown[] }).hidden).map((id) => String(id))
+    : [];
+  return hidden.includes(userId);
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
@@ -48,53 +52,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     applyAuthResult(res, { status: 400, body: { error: 'fields' } });
     return;
   }
-  const loginId = normalizeLoginId(body.email ?? '');
-  const password = String(body.password ?? '');
-  const remember = String(body.remember ?? '');
-  if (!loginId || !password) {
-    applyAuthResult(res, { status: 400, body: { error: 'fields' } });
+  const result = await performLogin(supabaseAuthStore(), body);
+  if (result.status === 200 && result.body.user?.id && await accountHidden(result.body.user.id)) {
+    applyAuthResult(res, { status: 401, body: { error: 'invalid' } });
     return;
   }
-  const dir = dataDir();
-  const cookieHeader = req.headers.cookie;
-  const remembered = passwordCookieMatches(cookieHeader, loginId, password) || passwordTokenMatches(remember, loginId, password);
-  const local = Boolean(localPersonalLogin(dir, { email: loginId, password }));
-  let credential: { user: NonNullable<AuthResult['body']['user']>; passwordSalt: string; passwordHash: string } | null = null;
-  let databaseDown = false;
-  if (!remembered && !local) {
-    try {
-      credential = await supabaseAuthStore().findCredential(loginId);
-    } catch {
-      databaseDown = true;
-    }
-  }
-  const stored = Boolean(credential && passwordMatches(password, credential.passwordSalt, credential.passwordHash));
-  if (stored || remembered || local) {
-    const user = credential?.user ?? rememberedPasswordLogin(dir, body, cookieHeader)?.body.user ?? localPersonalLogin(dir, body)?.body.user ?? accountForLogin(dir, loginId);
-    const session = sessionFor(user);
-    if (!session) {
-      applyAuthResult(res, { status: 503, body: { error: 'unavailable' } });
-      return;
-    }
-    applyAuthResult(res, rememberLogin(session, password, cookieHeader));
-    return;
-  }
-  if (databaseDown) {
-    const fallback = fallbackLogin(dir, body, cookieHeader);
-    if (fallback) {
-      applyAuthResult(res, rememberLogin(fallback, password, cookieHeader));
-      return;
-    }
-    applyAuthResult(res, { status: 503, body: { error: 'unavailable' } });
-    return;
-  }
-  if (!credential && TEAM_PASSWORDS.includes(password)) {
-    const user = accountForLogin(dir, loginId);
-    const session = sessionFor(user);
-    if (session) {
-      applyAuthResult(res, rememberLogin(session, password, cookieHeader));
-      return;
-    }
-  }
-  applyAuthResult(res, { status: 401, body: { error: 'invalid' } });
+  applyAuthResult(res, rememberLogin(result, String(body.password ?? ''), req.headers.cookie));
 }

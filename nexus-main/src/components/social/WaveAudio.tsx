@@ -1,8 +1,23 @@
 import { useEffect, useRef, useState, type FC, type MouseEvent as ReactMouseEvent } from 'react';
 import { photoSrc } from '@/lib/photoSrc';
-import { nextRate, rateLabel } from './AudioSpeed';
+import { nextRate, rateLabel } from '@/lib/audioRate';
 
 const playing = new Set<HTMLAudioElement>();
+let currentAudio: HTMLAudioElement | null = null;
+let playGeneration = 0;
+
+function claimAudio(audio: HTMLAudioElement) {
+  playGeneration += 1;
+  currentAudio = audio;
+  playing.forEach((other) => {
+    if (other !== audio) other.pause();
+  });
+  return playGeneration;
+}
+
+function releaseAudio(audio: HTMLAudioElement) {
+  if (currentAudio === audio) currentAudio = null;
+}
 
 function clock(seconds: number) {
   const total = Math.max(0, Math.round(seconds || 0));
@@ -64,8 +79,22 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
       }
       setAt(audio.currentTime);
     };
-    const onPlay = () => setActive(true);
-    const onPause = () => setActive(false);
+    const onPlay = () => {
+      if (currentAudio && currentAudio !== audio) {
+        audio.pause();
+        setActive(false);
+        return;
+      }
+      currentAudio = audio;
+      playing.forEach((other) => {
+        if (other !== audio) other.pause();
+      });
+      setActive(true);
+    };
+    const onPause = () => {
+      releaseAudio(audio);
+      setActive(false);
+    };
     const onEnded = () => {
       audio.currentTime = start;
       setAt(start);
@@ -91,6 +120,7 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
     playing.add(audio);
     return () => {
       audio.pause();
+      releaseAudio(audio);
       playing.delete(audio);
       audio.removeEventListener('loadedmetadata', onMeta);
       audio.removeEventListener('durationchange', remember);
@@ -141,13 +171,21 @@ export const WaveAudio: FC<{ url: string; start?: number; duration?: number; onR
       setActive(false);
       return;
     }
-    playing.forEach((other) => { if (other !== audio && !other.paused) other.pause(); });
+    const token = claimAudio(audio);
     const span = length();
     const lost = !Number.isFinite(audio.currentTime) || audio.currentTime > 1e6;
     const needsRewind = lost || audio.currentTime < start || (span > 0 && audio.currentTime >= start + span - 0.05);
     const begin = () => {
+      if (token !== playGeneration || currentAudio !== audio) return;
       audio.playbackRate = rateRef.current;
-      void audio.play().then(() => setActive(true)).catch(() => setActive(false));
+      void audio.play().then(() => {
+        if (token !== playGeneration || currentAudio !== audio) {
+          audio.pause();
+          setActive(false);
+          return;
+        }
+        setActive(true);
+      }).catch(() => setActive(false));
     };
     if (needsRewind && Math.abs(audio.currentTime - start) > 0.05) {
       const go = () => {

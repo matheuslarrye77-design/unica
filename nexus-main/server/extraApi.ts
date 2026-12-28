@@ -10,14 +10,12 @@ import { LOGIN_REQUIRED } from '../src/lib/loginGate.js';
 import { builtinAccounts } from './auth/accounts.js';
 import { loginAccounts } from './auth/ghostAccounts.mjs';
 import { resolveRequestUser } from './auth/requestUser.mjs';
-import { hashPassword, normalizeLoginId } from './auth/credentials.mjs';
 import { performLogin, performLogout, performPasswordChange, performSession } from './auth/flow.mjs';
 import { applyAuthResult } from './auth/http.mjs';
-import { createLocalStore, hasLocalPassword, localPasswordMatches, setLocalPassword } from './auth/localStore.mjs';
 import { persistAccountPassword } from './auth/persistPassword.mjs';
 import { supabaseAuthStore, supabaseConfigError } from './auth/supabaseStore.mjs';
-import { findTeamAccount, INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD, withTeamAccounts } from './auth/teamAccounts.mjs';
-import { respondFirstAccess } from './firstAccess.mjs';
+import { withTeamAccounts } from './auth/teamAccounts.mjs';
+import { passwordOk, respondFirstAccess } from './firstAccess.mjs';
 import { readFirstAccessPeople, saveFirstAccessPerson } from './firstAccessStore.mjs';
 import { hasPasswordRecord } from './passwordVault.mjs';
 import { isLeader } from './auth/permissions.mjs';
@@ -27,7 +25,8 @@ import { gifMediaUrl, searchGifs } from './giphy.mjs';
 import { handleStickerRequest, stickerMediaUrl } from './stickers.mjs';
 import { dataDir } from './dataDir.mjs';
 import { commitDocument, loadUploadSession, readDocument, readUploadOwner } from './durable.mjs';
-import { hydrateProfilePhotos, liveAvatar, readProfilePhotos, saveProfilePhoto } from './profilePhotos.mjs';
+import { hydrateProfilePhotos, liveAvatar, saveProfilePhoto } from './profilePhotos.mjs';
+import { pollCloseChangedToPast, pollCloseInPast } from './pollClose.mjs';
 import { handlePhoto, handleUpload } from './uploads.js';
 import { handleGoals } from './goalsApi.mjs';
 import { canSeeMood, canSeePost, cleanAudience, cleanMood, cleanMoodAudience } from './postPrivacy.mjs';
@@ -89,6 +88,7 @@ type FeedPost = {
   comments: Comment[];
   bannerTitle?: string;
   recognizedName?: string;
+  recognizedId?: string;
   recognizedBy?: string;
   receivedRecognition?: boolean;
   caption?: string;
@@ -177,8 +177,17 @@ type AgendaEvent = {
   ownerId?: string;
 };
 
-function canRecognize(user: { id: string; role: string; department?: string }) {
-  return isLeader(user);
+function recognitionPolicyOf(value: unknown) {
+  const row = value && typeof value === 'object' ? value as { mode?: unknown; userIds?: unknown } : {};
+  const mode = row.mode === 'selected' || row.mode === 'leadership' ? row.mode : 'everyone';
+  const userIds = Array.isArray(row.userIds) ? row.userIds.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+  return { mode, userIds };
+}
+
+function allowsRecognition(user: { id: string; role: string; department?: string }, policy: { mode: string; userIds: string[] }) {
+  if (isLeader(user) || policy.mode === 'everyone') return true;
+  if (policy.mode === 'selected') return policy.userIds.includes(user.id);
+  return false;
 }
 
 function foldPerson(value: string) {
@@ -230,14 +239,17 @@ function cleanAttachments(value: unknown) {
   }).slice(0, 12);
 }
 
-function cleanBlocks(value: unknown, limit = 4000): FeedPost['blocks'] {
-  if (!Array.isArray(value)) return [];
+function inspectFeedBlocks(value: unknown, maxText = 4000): { ok: true; blocks: NonNullable<FeedPost['blocks']> } | { ok: false; error: 'blocks' | 'length' } {
+  if (value == null) return { ok: true, blocks: [] };
+  if (!Array.isArray(value)) return { ok: true, blocks: [] };
+  if (value.length > 20) return { ok: false, error: 'blocks' };
   const blocks: NonNullable<FeedPost['blocks']> = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object') continue;
     const block = entry as { type?: string; text?: string; url?: string; display?: string; frame?: string };
     if (block.type === 'text') {
-      const raw = String(block.text ?? '').slice(0, limit);
+      const raw = String(block.text ?? '');
+      if (raw.length > maxText) return { ok: false, error: 'length' };
       const text = raw.replace(/^[ \t]+|[ \t]+$/g, '');
       if (text.trim()) blocks.push({ type: 'text', text });
       else if (text.includes('\n')) blocks.push({ type: 'text', text });
@@ -253,9 +265,9 @@ function cleanBlocks(value: unknown, limit = 4000): FeedPost['blocks'] {
       if (file?.url) blocks.push({ type: file.type, url: file.url, name: file.name, ...(file.start !== undefined ? { start: file.start, duration: file.duration } : {}) });
     }
     if (block.type === 'poll') blocks.push({ type: 'poll' });
-    if (blocks.length >= 20) break;
   }
-  return blocks;
+  if (blocks.length > 20) return { ok: false, error: 'blocks' };
+  return { ok: true, blocks };
 }
 
 function fileBlocks(blocks: FeedPost['blocks']) {
@@ -274,13 +286,16 @@ function clearPostPoll(post: FeedPost) {
   post.voteSets = {};
 }
 
-function applyPollUpdate(post: FeedPost, labels: string[], multiple: boolean, showVoters: boolean, closes?: string) {
+function applyPollUpdate(post: FeedPost, incoming: { id?: string; label: string }[], multiple: boolean, showVoters: boolean, closes?: string) {
   const previous = post.poll ?? [];
   const used = new Set<string>();
-  const poll = labels.map((label, index) => {
-    const match = previous.find((item) => !used.has(item.id) && item.label.toLowerCase() === label.toLowerCase());
+  const poll = incoming.map((item, index) => {
+    const byId = item.id ? previous.find((option) => !used.has(option.id) && option.id === item.id) : undefined;
+    const byLabel = previous.find((option) => !used.has(option.id) && option.label.toLowerCase() === item.label.toLowerCase());
+    const byIndex = previous[index] && !used.has(previous[index].id) ? previous[index] : undefined;
+    const match = byId ?? byLabel ?? byIndex;
     if (match) used.add(match.id);
-    return { id: match?.id ?? `opt-${Date.now()}-${index + 1}`, label, votes: 0 };
+    return { id: match?.id ?? `opt-${Date.now()}-${index + 1}`, label: item.label, votes: match?.votes ?? 0 };
   });
   const allowed = new Set(poll.map((item) => item.id));
   const voteSets: Record<string, string[]> = {};
@@ -353,7 +368,7 @@ function cleanCommentBlocks(value: unknown) {
 
 function wroteIt(authorId: string | undefined, authorName: string | undefined, userId: string, userName: string) {
   if (authorId) return authorId === userId;
-  return Boolean(authorName) && authorName === userName;
+  return Boolean(authorName) && Boolean(userName) && authorName === userName;
 }
 
 function reactionsOf(post: FeedPost): Reaction[] {
@@ -385,9 +400,7 @@ function send(res: ServerResponse, status: number, body: unknown) {
 export function extraApi(): Connect.NextHandleFunction {
   const dir = dataDir();
   const authFile = path.join(dir, 'auth.json');
-  const rosterFile = path.join(dir, 'roster.json');
-  const eventsFile = path.join(dir, 'events.json');
-  const mural = createFeedStore({ dir, bundledFallback: true });
+  const mural = createFeedStore({ dir, bundledFallback: false });
 
   function storageFailed(result: { error?: string; kind?: string } | null | undefined) {
     return Boolean(result && (result.error === 'storage' || result.kind === 'storage'));
@@ -401,57 +414,44 @@ export function extraApi(): Connect.NextHandleFunction {
     return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 80) : [];
   }
 
-  function loadEventStore() {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(eventsFile, 'utf8')) as { events?: AgendaEvent[]; deletedIds?: unknown };
-      return {
-        events: Array.isArray(parsed.events) ? parsed.events : [],
-        deletedIds: readDeletedIds(parsed.deletedIds),
-      };
-    } catch {
-      return { events: [] as AgendaEvent[], deletedIds: [] as string[] };
-    }
+  function storageError() {
+    return Object.assign(new Error('storage'), { code: 'storage' });
   }
 
-  function loadEvents(): AgendaEvent[] {
-    const store = loadEventStore();
+  async function requireDocument(id: string) {
+    const remote = await readDocument(id);
+    if (!remote?.ok) throw storageError();
+    return remote.payload && typeof remote.payload === 'object' ? remote.payload as Record<string, unknown> : null;
+  }
+
+  async function persistDocument(id: string, payload: unknown) {
+    const saved = await commitDocument(id, payload);
+    if (!saved) throw storageError();
+  }
+
+  async function loadEventStore() {
+    const payload = await requireDocument('events');
+    return {
+      events: Array.isArray(payload?.events) ? payload.events as AgendaEvent[] : [],
+      deletedIds: readDeletedIds(payload?.deletedIds),
+    };
+  }
+
+  async function loadEvents(): Promise<AgendaEvent[]> {
+    const store = await loadEventStore();
     const blocked = new Set(store.deletedIds);
     return store.events.filter((item) => item?.id && !blocked.has(item.id));
   }
 
-  function writeEventsFile(events: AgendaEvent[], deletedIds = loadEventStore().deletedIds) {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(eventsFile, JSON.stringify({ events, deletedIds: [...new Set(deletedIds)], initialized: true }, null, 2));
-  }
-
-  function saveEvents(events: AgendaEvent[], deletedIds = loadEventStore().deletedIds) {
-    writeEventsFile(events, deletedIds);
-    void commitDocument('events', { events, deletedIds: [...new Set(deletedIds)], initialized: true }).catch(() => {
-      console.error('[unica] events write', 'failed');
-    });
+  async function saveEvents(events: AgendaEvent[], deletedIds?: string[]) {
+    const current = deletedIds ?? (await loadEventStore()).deletedIds;
+    await persistDocument('events', { events, deletedIds: [...new Set(current)], initialized: true });
   }
 
   async function loadEventsDurable() {
-    try {
-      const remote = await readDocument('events');
-      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { events?: AgendaEvent[]; deletedIds?: unknown } }).payload : null;
-      if (payload && typeof payload === 'object' && Array.isArray(payload.events)) {
-        const local = loadEventStore();
-        const deletedIds = [...new Set([...local.deletedIds, ...readDeletedIds(payload.deletedIds)])];
-        const blocked = new Set(deletedIds);
-        const byId = new Map<string, AgendaEvent>();
-        for (const item of [...local.events, ...payload.events]) {
-          if (item?.id && !blocked.has(item.id)) byId.set(item.id, item);
-        }
-        writeEventsFile([...byId.values()], deletedIds);
-      }
-    } catch {
-      /* o arquivo local segue valendo */
-    }
     return loadEventStore();
   }
 
-  const journalFile = path.join(dir, 'journal.json');
   const retiredDrafts = ['j-rascunho'];
 
   function readSavedMap(value: unknown) {
@@ -463,20 +463,24 @@ export function extraApi(): Connect.NextHandleFunction {
     }));
   }
 
-  function loadJournal() {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(journalFile, 'utf8')) as { initialized?: boolean; articles?: unknown; deletedIds?: unknown; saved?: unknown; documentSaved?: unknown; covers?: unknown };
-      return {
-        initialized: Boolean(parsed.initialized),
-        articles: Array.isArray(parsed.articles) ? parsed.articles : [],
-        deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds.filter((id): id is string => typeof id === 'string') : [],
-        saved: readSavedMap(parsed.saved),
-        documentSaved: readSavedMap(parsed.documentSaved),
-        covers: readCovers(parsed.covers),
-      };
-    } catch {
-      return { initialized: false, articles: [] as unknown[], deletedIds: [] as string[], saved: {} as Record<string, string[]>, documentSaved: {} as Record<string, string[]>, covers: [] as { id: string; url: string; createdAt: string }[] };
-    }
+  function emptyJournal() {
+    return { initialized: false, articles: [] as unknown[], deletedIds: [] as string[], saved: {} as Record<string, string[]>, documentSaved: {} as Record<string, string[]>, covers: [] as { id: string; url: string; createdAt: string }[] };
+  }
+
+  function journalFrom(payload: Record<string, unknown> | null) {
+    if (!payload) return emptyJournal();
+    return {
+      initialized: Boolean(payload.initialized) || (Array.isArray(payload.articles) && payload.articles.length > 0),
+      articles: Array.isArray(payload.articles) ? payload.articles : [],
+      deletedIds: Array.isArray(payload.deletedIds) ? payload.deletedIds.filter((id): id is string => typeof id === 'string') : [],
+      saved: readSavedMap(payload.saved),
+      documentSaved: readSavedMap(payload.documentSaved),
+      covers: readCovers(payload.covers),
+    };
+  }
+
+  async function loadJournal() {
+    return journalFrom(await requireDocument('journal'));
   }
 
   function readCovers(value: unknown) {
@@ -493,46 +497,15 @@ export function extraApi(): Connect.NextHandleFunction {
     }).slice(0, 40);
   }
 
-  function keptCovers() {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(journalFile, 'utf8')) as { covers?: unknown };
-      return readCovers(parsed.covers);
-    } catch {
-      return [] as { id: string; url: string; createdAt: string }[];
-    }
-  }
-
-  function saveJournal(store: { initialized: boolean; articles: unknown[]; deletedIds: string[]; saved?: Record<string, string[]>; documentSaved?: Record<string, string[]>; covers?: { id: string; url: string; createdAt: string }[] }) {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(journalFile, JSON.stringify({ ...store, covers: store.covers ?? keptCovers(), saved: store.saved ?? {}, documentSaved: store.documentSaved ?? {} }));
+  async function keptCovers() {
+    return (await loadJournal()).covers;
   }
 
   async function keepJournal(store: { initialized: boolean; articles: unknown[]; deletedIds: string[]; saved?: Record<string, string[]>; documentSaved?: Record<string, string[]>; covers?: { id: string; url: string; createdAt: string }[] }) {
-    saveJournal(store);
-    try {
-      await commitDocument('journal', { ...store, covers: store.covers ?? keptCovers(), saved: store.saved ?? {}, documentSaved: store.documentSaved ?? {} });
-    } catch {
-      console.error('[unica] journal write', 'failed');
-    }
+    await persistDocument('journal', { ...store, covers: store.covers ?? await keptCovers(), saved: store.saved ?? {}, documentSaved: store.documentSaved ?? {} });
   }
 
   async function loadJournalDurable() {
-    try {
-      const remote = await readDocument('journal');
-      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { initialized?: boolean; articles?: unknown; deletedIds?: unknown; saved?: unknown; documentSaved?: unknown; covers?: unknown } }).payload : null;
-      if (payload && typeof payload === 'object' && (payload.initialized || Array.isArray(payload.articles))) {
-        saveJournal({
-          initialized: Boolean(payload.initialized) || (Array.isArray(payload.articles) && payload.articles.length > 0),
-          articles: Array.isArray(payload.articles) ? payload.articles : [],
-          deletedIds: Array.isArray(payload.deletedIds) ? payload.deletedIds.filter((id): id is string => typeof id === 'string') : [],
-          saved: readSavedMap(payload.saved),
-          documentSaved: readSavedMap(payload.documentSaved),
-          covers: readCovers(payload.covers),
-        });
-      }
-    } catch {
-      /* o arquivo local segue valendo */
-    }
     return loadJournal();
   }
 
@@ -617,6 +590,8 @@ export function extraApi(): Connect.NextHandleFunction {
         ...(replyTo ? { replyTo } : {}),
         likes: Math.max(0, Number(row.likes) || 0),
         likedBy: Array.isArray(row.likedBy) ? row.likedBy.filter((name): name is string => typeof name === 'string').slice(0, 500) : [],
+        ...(typeof row.authorId === 'string' && row.authorId.trim() ? { authorId: clip(row.authorId, 80).trim() } : {}),
+        ...(Array.isArray(row.likedByIds) ? { likedByIds: row.likedByIds.filter((id): id is string => typeof id === 'string').slice(0, 500) } : {}),
         ...(media.length ? { media } : {}),
         ...(blocks.length ? { blocks } : {}),
       }];
@@ -637,7 +612,77 @@ export function extraApi(): Connect.NextHandleFunction {
       comments,
       reactions: Math.max(0, Number(item.reactions) || 0),
       reactedBy: Array.isArray(item.reactedBy) ? item.reactedBy.filter((name): name is string => typeof name === 'string').slice(0, 500) : [],
+      ...(Array.isArray(item.reactedByIds) ? { reactedByIds: item.reactedByIds.filter((id): id is string => typeof id === 'string').slice(0, 500) } : {}),
     };
+  }
+
+  function journalUserLiked(comment: { likedBy?: unknown; likedByIds?: unknown }, user: { id: string; name: string }) {
+    const ids = Array.isArray(comment.likedByIds) ? comment.likedByIds : [];
+    if (ids.includes(user.id)) return true;
+    const names = Array.isArray(comment.likedBy) ? comment.likedBy : [];
+    return names.includes(user.name);
+  }
+
+  function journalUserReacted(article: { reactedBy?: unknown; reactedByIds?: unknown }, user: { id: string; name: string }) {
+    const ids = Array.isArray(article.reactedByIds) ? article.reactedByIds : [];
+    if (ids.includes(user.id)) return true;
+    const names = Array.isArray(article.reactedBy) ? article.reactedBy : [];
+    return names.includes(user.name);
+  }
+
+  function mergeJournalCommentLikes(old: Record<string, unknown>, next: Record<string, unknown> | undefined, user: { id: string; name: string }) {
+    const was = journalUserLiked(old, user);
+    const now = next ? journalUserLiked(next, user) : was;
+    let likes = Math.max(0, Number(old.likes) || 0);
+    if (!was && now) likes += 1;
+    if (was && !now) likes = Math.max(0, likes - 1);
+    const likedBy = [...new Set([...(Array.isArray(old.likedBy) ? old.likedBy.filter((name): name is string => typeof name === 'string' && name !== user.name) : []), ...(now ? [user.name] : [])])].slice(0, 500);
+    const likedByIds = [...new Set([...(Array.isArray(old.likedByIds) ? old.likedByIds.filter((id): id is string => typeof id === 'string' && id !== user.id) : []), ...(now ? [user.id] : [])])].slice(0, 500);
+    return { ...old, likes, likedBy, likedByIds };
+  }
+
+  function mergeJournalComments(current: unknown, incoming: unknown, user: { id: string; name: string }) {
+    const oldList = Array.isArray(current) ? current.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string') : [];
+    const nextList = Array.isArray(incoming) ? incoming.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string') : [];
+    const nextById = new Map(nextList.map((comment) => [String(comment.id), comment]));
+    const oldIds = new Set(oldList.map((comment) => String(comment.id)));
+    const merged: Record<string, unknown>[] = [];
+    for (const old of oldList) {
+      const next = nextById.get(String(old.id));
+      const mine = wroteIt(typeof old.authorId === 'string' ? old.authorId : undefined, typeof old.author === 'string' ? old.author : undefined, user.id, user.name);
+      if (!next) {
+        if (mine) continue;
+        merged.push(old);
+        continue;
+      }
+      merged.push(mergeJournalCommentLikes(old, next, user));
+    }
+    for (const next of nextList) {
+      if (oldIds.has(String(next.id))) continue;
+      const text = String(next.text ?? '').trim();
+      if (text.length > 2000) continue;
+      merged.push({
+        ...next,
+        author: user.name,
+        authorId: user.id,
+        likes: 0,
+        likedBy: [],
+        likedByIds: [],
+      });
+    }
+    const ids = new Set(merged.map((comment) => String(comment.id)));
+    return merged.filter((comment) => !comment.replyTo || ids.has(String(comment.replyTo))).slice(0, 200);
+  }
+
+  function mergeJournalReactions(article: Record<string, unknown>, next: { reactions?: unknown; reactedBy?: unknown; reactedByIds?: unknown }, user: { id: string; name: string }) {
+    const was = journalUserReacted(article, user);
+    const now = journalUserReacted(next, user);
+    let reactions = Math.max(0, Number(article.reactions) || 0);
+    if (!was && now) reactions += 1;
+    if (was && !now) reactions = Math.max(0, reactions - 1);
+    const reactedBy = [...new Set([...(Array.isArray(article.reactedBy) ? article.reactedBy.filter((name): name is string => typeof name === 'string' && name !== user.name) : []), ...(now ? [user.name] : [])])].slice(0, 500);
+    const reactedByIds = [...new Set([...(Array.isArray(article.reactedByIds) ? article.reactedByIds.filter((id): id is string => typeof id === 'string' && id !== user.id) : []), ...(now ? [user.id] : [])])].slice(0, 500);
+    return { reactions, reactedBy, reactedByIds };
   }
 
   function realDay(value: string) {
@@ -681,8 +726,8 @@ export function extraApi(): Connect.NextHandleFunction {
       endTime,
       place: String(body.place ?? current?.place ?? '').trim(),
       description: String(body.description ?? current?.description ?? '').trim(),
-      everyone: Boolean(body.everyone ?? current?.everyone),
-      participantIds: Boolean(body.everyone ?? current?.everyone) ? [] : (Array.isArray(body.participantIds) ? body.participantIds.map(String) : current?.participantIds ?? []),
+      everyone: (body.everyone ?? current?.everyone) === true,
+      participantIds: (body.everyone ?? current?.everyone) === true ? [] : (Array.isArray(body.participantIds) ? body.participantIds.map(String) : current?.participantIds ?? []),
       personId: String(body.personId ?? current?.personId ?? ''),
       personName,
       avatar: String(body.avatar ?? current?.avatar ?? ''),
@@ -702,38 +747,26 @@ export function extraApi(): Connect.NextHandleFunction {
     return { ...event, everyone: false, participantIds: [], ownerId: user.id, type: event.type === 'aniversario' ? 'reuniao' : event.type, personId: '', personName: '', avatar: '' };
   }
 
-  function readRoster(): { colleagues: Colleague[]; patches: Record<string, Partial<Colleague>>; hidden: string[] } | null {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(rosterFile, 'utf8')) as { colleagues?: Colleague[]; patches?: Record<string, Partial<Colleague>>; hidden?: unknown };
-      if (!parsed || typeof parsed !== 'object') return null;
-      return {
-        colleagues: Array.isArray(parsed.colleagues) ? parsed.colleagues : [],
-        patches: parsed.patches && typeof parsed.patches === 'object' ? parsed.patches : {},
-        hidden: Array.isArray(parsed.hidden) ? parsed.hidden.filter((id): id is string => typeof id === 'string') : [],
-      };
-    } catch {
-      return null;
-    }
+  async function readRoster(): Promise<{ colleagues: Colleague[]; patches: Record<string, Partial<Colleague>>; hidden: string[] } | null> {
+    const payload = await requireDocument('roster');
+    if (!payload) return null;
+    return {
+      colleagues: Array.isArray(payload.colleagues) ? payload.colleagues as Colleague[] : [],
+      patches: payload.patches && typeof payload.patches === 'object' ? payload.patches as Record<string, Partial<Colleague>> : {},
+      hidden: Array.isArray(payload.hidden) ? payload.hidden.filter((id): id is string => typeof id === 'string') : [],
+    };
   }
 
-  function loadAuth(): AuthStore {
-    let store: AuthStore;
-    try {
-      store = JSON.parse(fs.readFileSync(authFile, 'utf8')) as AuthStore;
-    } catch {
-      const salt = randomBytes(16).toString('hex');
-      store = {
-        salt,
-        passwordHash: hashPassword('1234', salt),
-        sessions: {},
-        favorites: {},
-        colleagues: [],
-        passwords: {},
-      };
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(authFile, JSON.stringify(store, null, 2));
-    }
-    const roster = readRoster();
+  async function loadAuth(): Promise<AuthStore> {
+    const store: AuthStore = {
+      salt: '',
+      passwordHash: '',
+      sessions: {},
+      favorites: {},
+      colleagues: [],
+      passwords: {},
+    };
+    const roster = await readRoster();
     if (roster) {
       store.colleagues = roster.colleagues;
       store.rosterPatches = roster.patches;
@@ -742,14 +775,11 @@ export function extraApi(): Connect.NextHandleFunction {
     return store;
   }
 
-  function saveAuth(store: AuthStore) {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(authFile, JSON.stringify(store, null, 2));
+  async function saveAuth(store: AuthStore) {
     const patches = store.rosterPatches ?? {};
     const hidden = store.rosterHidden ?? [];
     const colleagues = Array.isArray(store.colleagues) ? store.colleagues : [];
-    if (!fs.existsSync(rosterFile) && colleagues.length === 0 && hidden.length === 0 && Object.keys(patches).length === 0) return;
-    fs.writeFileSync(rosterFile, JSON.stringify({ colleagues, patches, hidden }, null, 2));
+    await persistDocument('roster', { colleagues, patches, hidden, updatedAt: new Date().toISOString() });
   }
 
   function directoryAccounts() {
@@ -884,7 +914,7 @@ export function extraApi(): Connect.NextHandleFunction {
   async function notifyChatDiff(before: { id: number; authorId: string; text: string; media?: unknown; blocks?: unknown; rx?: Record<string, string[]>; rep?: { id: string; authorId: string; text: string; media?: unknown; blocks?: unknown; rx?: Record<string, string[]>; kids?: unknown[] }[] }[], after: typeof before, actor: Account) {
     const people = noticePeople();
     const previous = new Map(before.map((item) => [item.id, item]));
-    const walkReplies = (replies: { id: string; authorId: string; text: string; media?: unknown; rx?: Record<string, string[]>; kids?: unknown[] }[] | undefined, oldReplies: typeof replies, messageId: number, parentAuthorId: string) => {
+    const walkReplies = (replies: { id: string; authorId: string; text: string; media?: unknown; blocks?: unknown; rx?: Record<string, string[]>; kids?: unknown[] }[] | undefined, oldReplies: typeof replies, messageId: number, parentAuthorId: string) => {
       const oldMap = new Map((oldReplies ?? []).map((reply) => [reply.id, reply]));
       for (const reply of replies ?? []) {
         const prior = oldMap.get(reply.id);
@@ -892,12 +922,12 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!prior && reply.authorId === actor.id) {
           const shown = commentPreview(chatNoticeText(reply), chatNoticeMedia(reply));
           if (parentAuthorId) {
-            void notifyMention(dir, {
+            void notifyComment(dir, {
               userId: parentAuthorId,
               actorId: actor.id,
               actorName: actor.name,
               actorAvatar: actor.avatar,
-              action: 'respondeu seu post em Feedbacks',
+              action: 'respondeu sua mensagem em Feedbacks',
               preview: shown.preview,
               media: shown.media,
               href,
@@ -945,18 +975,12 @@ export function extraApi(): Connect.NextHandleFunction {
     }
   }
 
-  function knownLoginEmail(email: string) {
-    const loginId = String(email ?? '').trim().toLowerCase();
-    return accounts.some((item) => item.email.toLowerCase() === loginId);
-  }
-
-  async function ensureColleagueLogin(colleague: Account, fresh: boolean) {
+  async function ensureColleagueLogin(colleague: Account, fresh: boolean, password = '') {
     if (!supabaseConfigError()) {
-      const result = await supabaseAuthStore().createUser(colleague, INITIAL_TEAM_PASSWORD);
+      const secret = passwordOk(password) ? password : '';
+      if (fresh && !secret) return false;
+      const result = await supabaseAuthStore().createUser(colleague, secret || randomBytes(18).toString('base64url'));
       if (fresh && result.exists && !result.created) return false;
-    }
-    if (!knownLoginEmail(colleague.email) && (fresh || !hasLocalPassword(authFile, colleague.email))) {
-      setLocalPassword(authFile, colleague.email, INITIAL_TEAM_PASSWORD);
     }
     return true;
   }
@@ -969,12 +993,12 @@ export function extraApi(): Connect.NextHandleFunction {
     const from = String(previousEmail ?? '').trim().toLowerCase();
     const to = String(colleague.email ?? '').trim().toLowerCase();
     if (from && to && from !== to) {
-      const auth = loadAuth();
+      const auth = await loadAuth();
       const current = auth.passwords?.[from];
       if (current) {
         auth.passwords = { ...(auth.passwords ?? {}), [to]: current };
         delete auth.passwords[from];
-        saveAuth(auth);
+        await saveAuth(auth);
       }
     }
     if (!supabaseConfigError()) {
@@ -983,25 +1007,21 @@ export function extraApi(): Connect.NextHandleFunction {
     }
   }
 
-  function dropBirthday(id: string, name: string) {
+  async function dropBirthday(id: string, name: string) {
     const label = name.trim().toLowerCase();
-    const events = loadEvents().filter((item) => {
+    const events = (await loadEvents()).filter((item) => {
       if (item.type !== 'aniversario') return true;
       if (item.personId === id) return false;
       return !label || item.personName.trim().toLowerCase() !== label;
     });
-    saveEvents(events);
-    try {
-      const file = path.join(dir, 'institution.json');
-      const store = JSON.parse(fs.readFileSync(file, 'utf8')) as { people?: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }> };
-      const person = store.people?.[id];
-      if (!person?.birthDate) return;
-      delete person.birthDate;
-      if (!person.ramal && !person.onboarded) delete store.people?.[id];
-      fs.writeFileSync(file, JSON.stringify(store));
-    } catch {
-      /* a instituição ainda não tem essa pessoa */
-    }
+    await saveEvents(events);
+    const payload = await requireDocument('institution');
+    const store = payload && typeof payload === 'object' ? payload as { people?: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }> } : null;
+    const person = store?.people?.[id];
+    if (!store || !person?.birthDate) return;
+    delete person.birthDate;
+    if (!person.ramal && !person.onboarded) delete store.people?.[id];
+    await persistDocument('institution', store);
   }
 
   type FeedChange = {
@@ -1015,6 +1035,9 @@ export function extraApi(): Connect.NextHandleFunction {
     badOption?: boolean;
     closed?: boolean;
     badBody?: boolean;
+    tooLong?: boolean;
+    tooMany?: boolean;
+    badClose?: boolean;
     saved?: string[];
     repost?: Repost;
     added?: boolean;
@@ -1039,14 +1062,9 @@ export function extraApi(): Connect.NextHandleFunction {
     return post && canSeePost(post, user) ? post : null;
   }
 
-  function applySharedMood(userId: string, emoji: string, visibility: 'team' | 'management' | 'self', postId: string) {
-    const file = path.join(dir, 'institution.json');
-    let store: { moods?: Record<string, unknown> } = {};
-    try {
-      store = JSON.parse(fs.readFileSync(file, 'utf8')) as { moods?: Record<string, unknown> };
-    } catch {
-      store = {};
-    }
+  async function applySharedMood(userId: string, emoji: string, visibility: 'team' | 'management' | 'self', postId: string) {
+    const payload = await requireDocument('institution');
+    const store: { moods?: Record<string, unknown> } = payload && typeof payload === 'object' ? payload as { moods?: Record<string, unknown> } : {};
     const moods = store.moods ?? {};
     const current = moods[userId];
     if (current && typeof current === 'object' && (current as { postId?: string }).postId === postId) return;
@@ -1063,8 +1081,7 @@ export function extraApi(): Connect.NextHandleFunction {
       postId,
     };
     store.moods = moods;
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(store, null, 2));
+    await persistDocument('institution', store);
   }
 
   function rememberVoter(post: FeedPost, user: Account, active: boolean) {
@@ -1107,7 +1124,7 @@ export function extraApi(): Connect.NextHandleFunction {
     return rows.map(({ optionId, name, avatar, userId }) => ({ optionId, name, avatar, userId }));
   }
 
-  function publicPost(post: FeedPost, user: Account, savedIds: string[], photos = readProfilePhotos(dir)) {
+  function publicPost(post: FeedPost, user: Account, savedIds: string[], photos: Record<string, string> = {}) {
     const userId = user.id;
     const reactions = reactionsOf(post);
     const mine = reactions.find((item) => item.userId === userId);
@@ -1127,11 +1144,11 @@ export function extraApi(): Connect.NextHandleFunction {
       blocks: post.blocks,
       attachment: post.attachment,
       attachments: post.attachments?.length ? post.attachments : (post.attachment ? [post.attachment] : undefined),
-      likes: typeof post.likes === 'number' ? post.likes : reactions.length,
+      likes: reactions.length,
       liked: reactions.some((item) => item.userId === userId && item.kind === 'like'),
       reaction: mine?.kind ?? null,
       myReactions: [...new Set(reactions.filter((item) => item.userId === userId).map((item) => item.kind))],
-      reactors: reactions.map((item) => ({ name: item.name, kind: item.kind })),
+      reactors: reactions.map((item) => ({ name: item.name, kind: item.kind, userId: item.userId })),
       shares: post.shares,
       shared: false,
       commentsOpen: false,
@@ -1154,6 +1171,7 @@ export function extraApi(): Connect.NextHandleFunction {
       journalCategory: post.journalCategory,
       journalExcerpt: post.journalExcerpt,
       recognizedName: post.recognizedName,
+      recognizedId: post.recognizedId,
       recognizedBy: post.recognizedBy,
       receivedRecognition: post.receivedRecognition,
       caption: post.caption,
@@ -1178,6 +1196,10 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
+  async function livePublicPost(post: FeedPost, user: Account, savedIds: string[]) {
+    return publicPost(post, user, savedIds, await hydrateProfilePhotos());
+  }
+
   async function muralUser(req: IncomingMessage) {
     if (!LOGIN_REQUIRED) {
       const demo = String(req.headers['x-unica-demo'] ?? '');
@@ -1186,8 +1208,6 @@ export function extraApi(): Connect.NextHandleFunction {
     }
     return accountFrom(req);
   }
-
-  const feedbackFile = path.join(dir, 'feedbacks.json');
 
   type ChatMedia = { kind: 'img' | 'vid' | 'aud'; url: string; dur?: number };
   type ChatGif = { titulo: string; cores?: string; url?: string };
@@ -1231,6 +1251,7 @@ export function extraApi(): Connect.NextHandleFunction {
     pollMultiple?: boolean;
     pollShowVoters?: boolean;
     pollClosesAt?: string;
+    createdAt?: string;
   };
   type ChatAnnouncement = { on: boolean; days: number[]; dates: string[]; msg: string };
 
@@ -1330,7 +1351,11 @@ export function extraApi(): Connect.NextHandleFunction {
   }
 
   function attachPoll<T extends ChatMessage | ChatReply>(base: T, source: { poll?: ChatPoll; pollMultiple?: boolean; pollShowVoters?: boolean; pollClosesAt?: string }): T {
-    const { poll: _poll, pollMultiple: _multiple, pollShowVoters: _show, pollClosesAt: _closes, ...rest } = base;
+    const rest = { ...base };
+    delete rest.poll;
+    delete rest.pollMultiple;
+    delete rest.pollShowVoters;
+    delete rest.pollClosesAt;
     return {
       ...(rest as T),
       ...(source.poll ? { poll: source.poll } : {}),
@@ -1405,6 +1430,18 @@ export function extraApi(): Connect.NextHandleFunction {
     return Number.isFinite(time) && time <= Date.now();
   }
 
+  function chatPollCloseBlocked(item: { id?: string | number; poll?: unknown; pollClosesAt?: string; rep?: unknown[]; kids?: unknown[] }, old?: { pollClosesAt?: string; rep?: unknown[]; kids?: unknown[] } | null): boolean {
+    if (item.poll && item.pollClosesAt) {
+      if (!old) {
+        if (pollCloseInPast(item.pollClosesAt)) return true;
+      } else if (pollCloseChangedToPast(item.pollClosesAt, old.pollClosesAt)) return true;
+    }
+    const nextKids = ((item.rep || item.kids || []) as { id?: string | number; poll?: unknown; pollClosesAt?: string; rep?: unknown[]; kids?: unknown[] }[]);
+    const oldKids = (((old && (old.rep || old.kids)) || []) as { id?: string | number; pollClosesAt?: string; rep?: unknown[]; kids?: unknown[] }[]);
+    const oldMap = new Map(oldKids.map((kid) => [String(kid.id ?? ''), kid]));
+    return nextKids.some((kid) => chatPollCloseBlocked(kid, oldMap.get(String(kid.id ?? '')) || null));
+  }
+
   function mergePoll(incoming: ChatPoll | undefined, stored: ChatPoll | undefined, userName: string, owner: boolean): ChatPoll | undefined {
     if (owner) {
       if (!incoming) return undefined;
@@ -1432,11 +1469,12 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
-  function cleanMessage(value: unknown, user: Account, index: number): ChatMessage | null {
+  function cleanMessage(value: unknown, user: Account, _index: number): ChatMessage | null {
     if (!value || typeof value !== 'object') return null;
     const row = value as Record<string, unknown>;
     const rawId = Number(row.id);
-    const id = Number.isInteger(rawId) && rawId > 0 && rawId < 1_000_000_000 ? rawId : index + 1;
+    if (!Number.isInteger(rawId) || rawId <= 0 || rawId >= 1_000_000_000) return null;
+    const id = rawId;
     const text = clip(row.text, 1500);
     const media = cleanChatMedia(row.media);
     const rep = Array.isArray(row.rep) ? row.rep.slice(0, 80).flatMap((item, replyIndex) => {
@@ -1448,6 +1486,7 @@ export function extraApi(): Connect.NextHandleFunction {
     const poll = cleanPoll(row.poll);
     const blocks = cleanChatBlocks(row.blocks);
     if (!text.trim() && !media.length && !rep.length && !sticker && !gif && !poll && !blocks.length) return null;
+    const createdAt = cleanCreatedAt(row.createdAt);
     return {
       id,
       authorId: clip(row.authorId, 80).trim() || user.id,
@@ -1461,7 +1500,15 @@ export function extraApi(): Connect.NextHandleFunction {
       ...(gif ? { gif } : {}),
       ...(blocks.length ? { blocks } : {}),
       ...(poll ? { poll, ...cleanFlags(row) } : {}),
+      ...(createdAt ? { createdAt } : {}),
     };
+  }
+
+  function cleanCreatedAt(value: unknown) {
+    const text = clip(value, 40).trim();
+    const time = Date.parse(text);
+    if (!Number.isFinite(time)) return '';
+    return new Date(time).toISOString();
   }
 
   function mergeReactions(incoming: Record<string, string[]>, stored: Record<string, string[]> | undefined, userName: string) {
@@ -1476,34 +1523,49 @@ export function extraApi(): Connect.NextHandleFunction {
     return out;
   }
 
-  function mergeReplyList(incoming: ChatReply[], stored: ChatReply[], user: Account, removed: Set<string>, leader = false): ChatReply[] {
+  function mergeReplyList(incoming: ChatReply[], stored: ChatReply[], user: Account, removed: Set<string>, leader = false, blocked: Set<string> = removed): ChatReply[] {
     const previous = new Map(stored.map((item) => [item.id, item]));
     const seen = new Set<string>();
-    const merged: ChatReply[] = incoming.map((item): ChatReply => {
+    const merged: ChatReply[] = incoming.flatMap((item): ChatReply[] => {
+      if (blocked.has(item.id) || (removed.has(item.id) && ((previous.get(item.id)?.authorId === user.id) || leader || !previous.get(item.id)))) return [];
       seen.add(item.id);
       const old = previous.get(item.id);
       const rx = mergeReactions(item.rx, old?.rx, user.name);
-      if (!old) return { ...item, authorId: user.id, a: user.name, rx };
+      if (!old) return [{ ...item, authorId: user.id, a: user.name, rx }];
       if (old.authorId !== user.id) {
         const closed = pollIsClosed(old.pollClosesAt);
         const poll = closed ? old.poll : mergePoll(item.poll, old.poll, user.name, false);
-        return attachPoll(
-          { ...old, rx, kids: mergeReplyList(item.kids, old.kids, user, removed, leader) },
+        return [attachPoll(
+          { ...old, rx, kids: mergeReplyList(item.kids, old.kids, user, removed, leader, blocked) },
           { poll, pollMultiple: old.pollMultiple, pollShowVoters: old.pollShowVoters, pollClosesAt: old.pollClosesAt },
-        );
+        )];
       }
       const poll = mergePoll(item.poll, old.poll, user.name, true);
-      return attachPoll(
-        { ...item, authorId: old.authorId, a: old.a, rx, kids: mergeReplyList(item.kids, old.kids, user, removed, leader) },
+      return [attachPoll(
+        { ...item, authorId: old.authorId, a: old.a, rx, kids: mergeReplyList(item.kids, old.kids, user, removed, leader, blocked) },
         { poll, pollMultiple: item.pollMultiple, pollShowVoters: item.pollShowVoters, pollClosesAt: item.pollClosesAt },
-      );
+      )];
     });
     for (const item of stored) {
-      if (seen.has(item.id)) continue;
+      if (seen.has(item.id) || blocked.has(item.id)) continue;
       if (removed.has(item.id) && (item.authorId === user.id || leader)) continue;
       merged.push(item);
     }
     return merged.slice(0, 80);
+  }
+
+  function walkChatReplies(replies: ChatReply[] | undefined, visit: (reply: ChatReply) => void) {
+    for (const reply of replies ?? []) {
+      visit(reply);
+      walkChatReplies(reply.kids, visit);
+    }
+  }
+
+  function stripDeletedReplies(replies: ChatReply[] | undefined, blocked: Set<string>): ChatReply[] {
+    return (replies ?? []).flatMap((reply) => {
+      if (blocked.has(String(reply.id))) return [];
+      return [{ ...reply, kids: stripDeletedReplies(reply.kids, blocked) }];
+    });
   }
 
   function emptyAnnouncement(): ChatAnnouncement {
@@ -1530,217 +1592,21 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
-  function picture(title: string, from: string, to: string) {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="560"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="900" height="560" fill="url(#g)"/><circle cx="740" cy="120" r="120" fill="#fff" fill-opacity=".18"/><text x="48" y="300" font-family="sans-serif" font-size="52" font-weight="800" fill="#fff">${title}</text></svg>`;
-    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-  }
-
-  function exampleMessages(): ChatMessage[] {
-    return [
-      {
-        id: 1,
-        authorId: 'ex-camila',
-        a: 'Camila Souza',
-        text: 'Quero agradecer o pessoal do atendimento. O curso mudou a forma como eu organizo o dia.',
-        media: [],
-        rx: { '💜': ['Helena Duarte', 'Lucas Pereira'], '👏': ['Bruno Almeida'] },
-        rep: [
-          {
-            id: 'r1',
-            authorId: 'ex-helena',
-            a: 'Helena Duarte',
-            time: '09:12',
-            text: 'Que bom ler isso, Camila. Obrigada pelo carinho.',
-            media: [],
-            rx: { '❤️': ['Camila Souza'] },
-            kids: [{
-              id: 'r1a',
-              authorId: 'ex-camila',
-              a: 'Camila Souza',
-              time: '09:20',
-              text: '@Helena sempre!',
-              media: [],
-              rx: {},
-              kids: [],
-            }],
-          },
-        ],
-      },
-      {
-        id: 2,
-        authorId: 'ex-lucas',
-        a: 'Lucas Pereira',
-        text: 'Olha o resultado do projeto final da turma.',
-        media: [{ kind: 'img', url: picture('Projeto final', '#7c5cf5', '#ec6fb0') }],
-        rx: { '🤩': ['Camila Souza', 'Felipe Costa'] },
-        rep: [{
-          id: 'r2',
-          authorId: 'ex-helena',
-          a: 'Helena Duarte',
-          time: '11:04',
-          text: '',
-          sticker: '👏',
-          media: [],
-          rx: {},
-          kids: [],
-        }],
-      },
-      {
-        id: 3,
-        authorId: 'ex-beatriz',
-        a: 'Beatriz Nunes',
-        text: 'A campanha desta semana ficou com essa cara.',
-        media: [],
-        gif: { titulo: 'Arrasou', cores: '#7c5cf5,#ec6fb0' },
-        rx: { '🔥': ['Thiago Martins'] },
-        rep: [{
-          id: 'r3',
-          authorId: 'ex-larissa',
-          a: 'Larissa Rocha',
-          time: '15:41',
-          text: 'Ficou lindo.',
-          gif: { titulo: 'Palmas', cores: '#3b82f6,#7c5cf5' },
-          media: [],
-          rx: {},
-          kids: [],
-        }],
-      },
-      {
-        id: 4,
-        authorId: 'ex-juliana',
-        a: 'Juliana Fernandes',
-        text: 'Antes de fechar a próxima conversa da equipe, escolham um horário.',
-        media: [],
-        rx: {},
-        rep: [],
-        poll: {
-          q: 'Qual horário funciona melhor?',
-          options: [
-            { id: 'h9', label: '09h', votes: ['Camila Souza', 'Lucas Pereira'] },
-            { id: 'h14', label: '14h', votes: ['Helena Duarte'] },
-            { id: 'h16', label: '16h', votes: ['Bruno Almeida', 'Felipe Costa', 'Larissa Rocha'] },
-          ],
-        },
-      },
-    ];
-  }
-
-  function relabelReply(reply: ChatReply, id: string, used: Set<string>): ChatReply {
-    let next = id;
-    while (used.has(next)) next = `${next}x`;
-    used.add(next);
-    return {
-      ...reply,
-      id: next,
-      kids: (reply.kids ?? []).map((kid, index) => relabelReply(kid, `${next}.${index + 1}`, used)),
-    };
-  }
-
-  function placeExamples(messages: ChatMessage[]) {
-    const authors = new Set(messages.map((item) => item.authorId));
-    const missing = exampleMessages().filter((item) => !authors.has(item.authorId));
-    if (!missing.length) return messages;
-    let nextId = messages.reduce((max, item) => Math.max(max, item.id), 0);
-    const used = new Set<string>();
-    const collect = (list: ChatReply[] | undefined) => {
-      for (const reply of list ?? []) {
-        used.add(reply.id);
-        collect(reply.kids);
-      }
-    };
-    for (const message of messages) collect(message.rep);
-    const added = missing.map((message) => {
-      nextId += 1;
-      return {
-        ...message,
-        id: nextId,
-        rep: message.rep.map((reply, index) => relabelReply(reply, `ex${nextId}.${index + 1}`, used)),
-      };
-    });
-    return [...messages, ...added];
-  }
-
-  function readLocalFeedbackChat() {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(feedbackFile, 'utf8')) as { messages?: unknown; announcement?: unknown; seeded?: unknown; examples?: unknown; deletedIds?: unknown };
-      return {
-        messages: Array.isArray(parsed.messages) ? parsed.messages as ChatMessage[] : [],
-        announcement: parsed.announcement,
-        seeded: parsed.seeded === true,
-        examples: parsed.examples === true,
-        deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds.map((id) => String(id)).filter(Boolean) : [],
-      };
-    } catch {
-      return { messages: [] as ChatMessage[], announcement: null as unknown, seeded: false, examples: false, deletedIds: [] as string[] };
-    }
-  }
-
-  function feedbackRichness(message: ChatMessage) {
-    const replies = message.rep?.length ?? 0;
-    const blocks = message.blocks?.length ?? 0;
-    return replies * 10 + blocks + (message.text?.length ?? 0);
-  }
-
   async function loadFeedbackChat() {
-    const local = readLocalFeedbackChat();
-    let remoteMessages: ChatMessage[] = [];
-    let remoteAnnouncement: unknown = null;
-    let remoteExamples = false;
-    let remoteSeeded = false;
-    let remoteDeleted: string[] = [];
-    let remoteReady = false;
-    try {
-      const remote = await readDocument('feedbacks');
-      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { messages?: unknown; announcement?: unknown; examples?: unknown; seeded?: unknown; deletedIds?: unknown } }).payload : null;
-      if (payload && typeof payload === 'object') {
-        remoteReady = true;
-        remoteMessages = Array.isArray(payload.messages) ? payload.messages as ChatMessage[] : [];
-        remoteAnnouncement = payload.announcement ?? null;
-        remoteExamples = payload.examples === true;
-        remoteSeeded = payload.seeded === true;
-        remoteDeleted = Array.isArray(payload.deletedIds) ? payload.deletedIds.map((id) => String(id)).filter(Boolean) : [];
-      }
-    } catch {
-      /* o arquivo local segue valendo */
-    }
-    const deletedIds = [...new Set([...(remoteReady ? remoteDeleted : []), ...local.deletedIds])];
+    const payload = await requireDocument('feedbacks');
+    const deletedIds = Array.isArray(payload?.deletedIds) ? payload.deletedIds.map((id) => String(id)).filter(Boolean) : [];
     const blocked = new Set(deletedIds);
-    const localById = new Map<number, ChatMessage>();
-    for (const message of local.messages) {
-      if (message && typeof message.id === 'number') localById.set(message.id, message);
-    }
-    const messages: ChatMessage[] = [];
-    const seen = new Set<number>();
-    const source = remoteReady ? remoteMessages : local.messages;
-    for (const message of source) {
-      if (!message || typeof message.id !== 'number' || seen.has(message.id) || blocked.has(String(message.id))) continue;
-      const localMessage = localById.get(message.id);
-      messages.push(!remoteReady && localMessage && feedbackRichness(localMessage) > feedbackRichness(message) ? localMessage : message);
-      seen.add(message.id);
-    }
-    if (remoteReady) {
-      for (const message of local.messages) {
-        if (!message || typeof message.id !== 'number' || seen.has(message.id) || blocked.has(String(message.id))) continue;
-        messages.push(message);
-        seen.add(message.id);
-      }
-    }
+    const messages = (Array.isArray(payload?.messages) ? payload.messages as ChatMessage[] : [])
+      .filter((message) => message && typeof message.id === 'number' && !blocked.has(String(message.id)))
+      .map((message) => ({ ...message, rep: stripDeletedReplies(message.rep, blocked) }));
     return {
       messages,
-      announcement: remoteAnnouncement ?? local.announcement,
-      seeded: remoteReady || remoteSeeded || local.seeded || messages.length > 0,
-      examples: remoteReady || remoteExamples || local.examples,
+      announcement: payload?.announcement ?? null,
+      seeded: payload?.seeded === true || messages.length > 0,
+      examples: payload?.examples === true,
       deletedIds,
     };
   }
-
-  function saveFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean; deletedIds?: string[] }) {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(feedbackFile, JSON.stringify({ ...store, seeded: store.seeded === true, examples: store.examples === true, deletedIds: store.deletedIds ?? [] }));
-  }
-
-  const recognitionFile = path.join(dir, 'recognition.json');
-  const recognitionLikesFile = path.join(dir, 'recognition-likes.json');
 
   type RecognitionItem = {
     id: string;
@@ -1765,11 +1631,24 @@ export function extraApi(): Connect.NextHandleFunction {
     fromId?: string;
   };
 
+  function recognitionWhen(value: unknown, stamp = false) {
+    const raw = clip(value, 40).trim();
+    if (raw && raw !== 'agora') return raw;
+    if (!stamp) return raw || 'agora';
+    return new Date().toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
   function canSeeRecognitionItem(item: RecognitionItem, user: Account) {
     if (isLeader(user)) return true;
     if (item.toId === user.id || item.fromId === user.id) return true;
     if (item.toId && item.fromId) return false;
     return samePerson(item.to, user.name) || samePerson(item.from, user.name);
+  }
+
+  async function loadRecognitionPolicy() {
+    const payload = await requireDocument('institution');
+    const settings = payload && typeof payload === 'object' ? (payload as { settings?: { recognition?: unknown } }).settings : undefined;
+    return recognitionPolicyOf(settings?.recognition);
   }
 
   function cleanRecognitionItem(value: unknown): RecognitionItem | null {
@@ -1781,28 +1660,32 @@ export function extraApi(): Connect.NextHandleFunction {
     const to = clip(row.to, 80).trim();
     if (!id || !quote || !from || !to) return null;
     const photos = Array.isArray(row.photos) ? row.photos.filter((url): url is string => typeof url === 'string' && url.length > 0 && url.length <= 2000).slice(0, 8) : [];
-    const poll = Array.isArray(row.poll) ? row.poll.flatMap((option, index) => {
-      if (!option || typeof option !== 'object') return [];
-      const item = option as Record<string, unknown>;
-      const label = clip(item.label, 80).trim();
-      if (!label) return [];
-      const optionId = clip(item.id, 40).trim() || `opt-${index + 1}`;
-      return [{ id: optionId, label, votes: Math.max(0, Math.min(9999, Number(item.votes) || 0)) }];
-    }).slice(0, 8) : [];
+    const inspected = inspectFeedBlocks(row.blocks, 10000);
     return {
       id,
       from,
       to,
       area: clip(row.area, 40).trim() || 'Gestão',
       quote,
-      when: clip(row.when, 40).trim() || 'agora',
+      when: recognitionWhen(row.when),
       likes: Math.max(0, Math.min(9999, Number(row.likes) || 0)),
       received: row.received === true,
       caption: clip(row.caption, 10000).trim() || undefined,
       comment: clip(row.comment, 2000).trim() || undefined,
       photos: photos.length ? photos : undefined,
-      blocks: Array.isArray(row.blocks) ? row.blocks.slice(0, 24) : undefined,
-      poll: poll.length >= 2 ? poll : undefined,
+      blocks: inspected.ok && inspected.blocks.length ? inspected.blocks : undefined,
+      poll: (() => {
+        if (!Array.isArray(row.poll)) return undefined;
+        const poll = row.poll.flatMap((option, index) => {
+          if (!option || typeof option !== 'object') return [];
+          const item = option as Record<string, unknown>;
+          const label = clip(item.label, 80).trim();
+          if (!label) return [];
+          const id = clip(item.id, 40).trim() || `opt-${index + 1}`;
+          return [{ id, label, votes: Math.max(0, Math.min(9999, Number(item.votes) || 0)) }];
+        }).slice(0, 8);
+        return poll.length >= 2 ? poll : undefined;
+      })(),
       pollMultiple: row.pollMultiple === true,
       pollShowVoters: row.pollShowVoters === true,
       pollClosesAt: typeof row.pollClosesAt === 'string' && Number.isFinite(pollCloseTime(row.pollClosesAt)) ? row.pollClosesAt : undefined,
@@ -1813,96 +1696,23 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
-  function readLocalRecognitionBoard() {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(recognitionFile, 'utf8')) as { items?: unknown; deletedIds?: unknown };
-      return {
-        items: (Array.isArray(parsed.items) ? parsed.items : []).flatMap((item) => {
-          const clean = cleanRecognitionItem(item);
-          return clean ? [clean] : [];
-        }),
-        deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds.filter((id): id is string => typeof id === 'string' && id.length > 0) : [],
-      };
-    } catch {
-      return { items: [] as RecognitionItem[], deletedIds: [] as string[] };
-    }
-  }
-
   async function loadRecognitionBoard() {
-    const local = readLocalRecognitionBoard();
-    try {
-      const remote = await readDocument('recognition');
-      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { items?: unknown; deletedIds?: unknown; initialized?: unknown } }).payload : null;
-      if (payload && typeof payload === 'object') {
-        const deletedIds = [...new Set([
-          ...local.deletedIds,
-          ...(Array.isArray(payload.deletedIds) ? payload.deletedIds.filter((id): id is string => typeof id === 'string' && id.length > 0) : []),
-        ])];
-        const blocked = new Set(deletedIds);
-        const byId = new Map<string, RecognitionItem>();
-        for (const item of local.items) {
-          if (!blocked.has(item.id)) byId.set(item.id, item);
-        }
-        for (const item of Array.isArray(payload.items) ? payload.items : []) {
-          const clean = cleanRecognitionItem(item);
-          if (clean && !blocked.has(clean.id)) byId.set(clean.id, clean);
-        }
-        const items = [...byId.values()];
-        const next = {
-          items,
-          deletedIds,
-          initialized: payload.initialized === true || items.length > 0 || deletedIds.length > 0,
-        };
-        fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(recognitionFile, JSON.stringify(next));
-        return next;
-      }
-    } catch {
-      /* o arquivo local segue valendo */
-    }
-    const blocked = new Set(local.deletedIds);
+    const payload = await requireDocument('recognition');
+    const deletedIds = Array.isArray(payload?.deletedIds) ? payload.deletedIds.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+    const blocked = new Set(deletedIds);
+    const items = (Array.isArray(payload?.items) ? payload.items : []).flatMap((item) => {
+      const clean = cleanRecognitionItem(item);
+      return clean && !blocked.has(clean.id) ? [clean] : [];
+    });
     return {
-      items: local.items.filter((item) => !blocked.has(item.id)),
-      deletedIds: local.deletedIds,
-      initialized: local.items.length > 0 || local.deletedIds.length > 0,
+      items,
+      deletedIds,
+      initialized: payload?.initialized === true || items.length > 0 || deletedIds.length > 0,
     };
   }
 
   async function saveRecognitionBoard(store: { items: RecognitionItem[]; deletedIds: string[]; initialized?: boolean }) {
-    const next = { items: store.items, deletedIds: store.deletedIds, initialized: true };
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(recognitionFile, JSON.stringify(next));
-    try {
-      await commitDocument('recognition', next);
-    } catch {
-      console.error('[unica] recognition write', 'failed');
-    }
-  }
-
-  async function rememberRecognitionPost(post: { id?: string; kind?: string; body?: string; caption?: string; comment?: string; recognizedName?: string; recognizedBy?: string; author?: string; receivedRecognition?: boolean; images?: string[]; blocks?: unknown[] }) {
-    if (post.kind !== 'recognition' || !post.id) return;
-    const quote = String(post.body || post.caption || '').trim();
-    const from = String(post.recognizedBy || post.author || '').trim();
-    const to = String(post.recognizedName || '').trim();
-    const item = cleanRecognitionItem({
-      id: post.id,
-      from,
-      to,
-      area: 'Gestão',
-      quote,
-      when: 'agora',
-      likes: 0,
-      received: post.receivedRecognition === true,
-      caption: post.caption,
-      comment: post.comment,
-      photos: post.images,
-      blocks: post.blocks,
-    });
-    if (!item) return;
-    const current = await loadRecognitionBoard();
-    if (current.deletedIds.includes(item.id)) return;
-    const items = [item, ...current.items.filter((entry) => entry.id !== item.id)].slice(0, 400);
-    await saveRecognitionBoard({ items, deletedIds: current.deletedIds, initialized: true });
+    await persistDocument('recognition', { items: store.items, deletedIds: store.deletedIds, initialized: true });
   }
 
   function cleanRecognitionLikes(value: unknown) {
@@ -1917,44 +1727,13 @@ export function extraApi(): Connect.NextHandleFunction {
     return likes;
   }
 
-  function readLocalRecognitionLikes() {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(recognitionLikesFile, 'utf8')) as { likes?: unknown };
-      return cleanRecognitionLikes(parsed.likes);
-    } catch {
-      return {};
-    }
-  }
-
-  function mergeRecognitionLikes(local: Record<string, string[]>, remote: Record<string, string[]>) {
-    const likes = { ...remote };
-    for (const [id, people] of Object.entries(local)) {
-      likes[id] = [...new Set([...(likes[id] ?? []), ...people])].slice(0, 500);
-    }
-    return likes;
-  }
-
   async function loadRecognitionLikes() {
-    const local = readLocalRecognitionLikes();
-    try {
-      const remote = await readDocument('recognition-likes');
-      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { likes?: unknown } }).payload : null;
-      if (payload && typeof payload === 'object') return mergeRecognitionLikes(local, cleanRecognitionLikes(payload.likes));
-    } catch {
-      /* o arquivo local segue valendo */
-    }
-    return local;
+    const payload = await requireDocument('recognition-likes');
+    return cleanRecognitionLikes(payload?.likes);
   }
 
   async function saveRecognitionLikes(likes: Record<string, string[]>) {
-    const payload = { likes };
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(recognitionLikesFile, JSON.stringify(payload));
-    try {
-      await commitDocument('recognition-likes', payload);
-    } catch {
-      console.error('[unica] recognition likes write', 'failed');
-    }
+    await persistDocument('recognition-likes', { likes });
   }
 
   type LibraryDocument = {
@@ -2017,56 +1796,20 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
-  function readLibraryFile() {
-    const file = path.join(dir, 'library.json');
-    try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { documents?: unknown; deletedIds?: unknown; initialized?: unknown };
-      return {
-        documents: Array.isArray(parsed.documents) ? parsed.documents.flatMap((item) => {
-          const clean = cleanLibraryDocument(item);
-          return clean ? [clean] : [];
-        }) : [],
-        deletedIds: readDeletedIds(parsed.deletedIds),
-        initialized: parsed.initialized === true,
-      };
-    } catch {
-      return { documents: [] as LibraryDocument[], deletedIds: [] as string[], initialized: false };
-    }
-  }
-
   async function loadLibraryStore() {
-    const local = readLibraryFile();
-    try {
-      const stored = await readDocument('library');
-      const payload = stored && typeof stored === 'object' && 'payload' in stored ? (stored as { payload?: { documents?: unknown; deletedIds?: unknown; initialized?: unknown } }).payload : null;
-      if (payload && typeof payload === 'object' && Array.isArray(payload.documents)) {
-        const deletedIds = [...new Set([...local.deletedIds, ...readDeletedIds(payload.deletedIds)])];
-        const blocked = new Set(deletedIds);
-        const byId = new Map<string, LibraryDocument>();
-        for (const item of [...local.documents, ...payload.documents]) {
-          const clean = cleanLibraryDocument(item);
-          if (clean && !blocked.has(clean.id)) byId.set(clean.id, clean);
-        }
-        const documents = [...byId.values()];
-        return { documents: documents.slice(0, 200), deletedIds, initialized: payload.initialized === true || local.initialized || documents.length > 0 || deletedIds.length > 0 };
-      }
-    } catch {
-      /* o arquivo local segue valendo */
-    }
-    const blocked = new Set(local.deletedIds);
-    return { documents: local.documents.filter((item) => !blocked.has(item.id)).slice(0, 200), deletedIds: local.deletedIds, initialized: local.initialized || local.documents.length > 0 || local.deletedIds.length > 0 };
+    const payload = await requireDocument('library');
+    const deletedIds = readDeletedIds(payload?.deletedIds);
+    const blocked = new Set(deletedIds);
+    const documents = (Array.isArray(payload?.documents) ? payload.documents : []).flatMap((item) => {
+      const clean = cleanLibraryDocument(item);
+      return clean && !blocked.has(clean.id) ? [clean] : [];
+    });
+    return { documents: documents.slice(0, 200), deletedIds, initialized: payload?.initialized === true || documents.length > 0 || deletedIds.length > 0 };
   }
 
-  async function saveLibrary(documents: LibraryDocument[], deletedIds = readLibraryFile().deletedIds) {
-    const payload = { documents, deletedIds: [...new Set(deletedIds)], initialized: true };
-    const file = path.join(dir, 'library.json');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(payload));
-    try {
-      await commitDocument('library', payload);
-    } catch {
-      console.error('[unica] library write', 'failed');
-    }
+  async function saveLibrary(documents: LibraryDocument[], deletedIds?: string[]) {
+    const current = deletedIds ?? (await loadLibraryStore()).deletedIds;
+    await persistDocument('library', { documents, deletedIds: [...new Set(current)], initialized: true });
   }
 
   function cleanActivity(value: unknown) {
@@ -2103,77 +1846,29 @@ export function extraApi(): Connect.NextHandleFunction {
     };
   }
 
-  function readActivityFile() {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(dir, 'activities.json'), 'utf8')) as { activities?: unknown; categories?: unknown; deletedIds?: unknown; initialized?: unknown };
-      return {
-        activities: (Array.isArray(parsed.activities) ? parsed.activities : []).flatMap((item) => {
-          const clean = cleanActivity(item);
-          return clean ? [clean] : [];
-        }),
-        categories: Array.isArray(parsed.categories) ? parsed.categories.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 40) : [],
-        deletedIds: readDeletedIds(parsed.deletedIds),
-        initialized: parsed.initialized === true,
-      };
-    } catch {
-      return { activities: [] as NonNullable<ReturnType<typeof cleanActivity>>[], categories: [] as string[], deletedIds: [] as string[], initialized: false };
-    }
-  }
-
   async function loadActivities() {
-    const local = readActivityFile();
-    try {
-      const remote = await readDocument('activities');
-      const payload = remote && typeof remote === 'object' && 'payload' in remote ? (remote as { payload?: { activities?: unknown; categories?: unknown; deletedIds?: unknown; initialized?: unknown } }).payload : null;
-      if (payload && typeof payload === 'object' && (payload.initialized || Array.isArray(payload.activities))) {
-        const deletedIds = [...new Set([...local.deletedIds, ...readDeletedIds(payload.deletedIds)])];
-        const blocked = new Set(deletedIds);
-        const byId = new Map<string, NonNullable<ReturnType<typeof cleanActivity>>>();
-        for (const item of [...local.activities, ...(Array.isArray(payload.activities) ? payload.activities : [])]) {
-          const clean = cleanActivity(item);
-          if (!clean || blocked.has(clean.id)) continue;
-          const previous = byId.get(clean.id);
-          if (!previous || Date.parse(clean.updatedAt || '') >= Date.parse(previous.updatedAt || '')) byId.set(clean.id, clean);
-        }
-        const activities = [...byId.values()];
-        return {
-          activities,
-          categories: Array.isArray(payload.categories) ? payload.categories.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 40) : local.categories,
-          deletedIds,
-          initialized: payload.initialized === true || local.initialized || activities.length > 0 || deletedIds.length > 0,
-        };
-      }
-    } catch {
-      /* o arquivo local segue valendo */
-    }
-    const blocked = new Set(local.deletedIds);
-    return { ...local, activities: local.activities.filter((item) => !blocked.has(item.id)), initialized: local.initialized || local.activities.length > 0 || local.deletedIds.length > 0 };
+    const payload = await requireDocument('activities');
+    const deletedIds = readDeletedIds(payload?.deletedIds);
+    const blocked = new Set(deletedIds);
+    const activities = (Array.isArray(payload?.activities) ? payload.activities : []).flatMap((item) => {
+      const clean = cleanActivity(item);
+      return clean && !blocked.has(clean.id) ? [clean] : [];
+    });
+    return {
+      activities,
+      categories: Array.isArray(payload?.categories) ? payload.categories.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 40) : [],
+      deletedIds,
+      initialized: payload?.initialized === true || activities.length > 0 || deletedIds.length > 0,
+    };
   }
 
   async function saveActivities(store: { activities: unknown[]; categories: string[]; deletedIds: string[] }) {
-    const payload = { ...store, initialized: true };
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'activities.json'), JSON.stringify(payload));
-    try {
-      const saved = await commitDocument('activities', payload);
-      if (process.env.VERCEL && !saved) {
-        console.error('[unica] activities write', 'failed');
-        return false;
-      }
-      return true;
-    } catch {
-      console.error('[unica] activities write', 'failed');
-      return !process.env.VERCEL;
-    }
+    await persistDocument('activities', { ...store, initialized: true });
+    return true;
   }
 
   async function keepFeedbackChat(store: { messages: ChatMessage[]; announcement: ChatAnnouncement; seeded?: boolean; examples?: boolean; deletedIds?: string[] }) {
-    saveFeedbackChat(store);
-    try {
-      await commitDocument('feedbacks', { ...store, seeded: store.seeded === true, examples: store.examples === true, deletedIds: store.deletedIds ?? [] });
-    } catch {
-      console.error('[unica] feedbacks write', 'failed');
-    }
+    await persistDocument('feedbacks', { ...store, seeded: store.seeded === true, examples: store.examples === true, deletedIds: store.deletedIds ?? [] });
   }
 
   return async (req, res, next) => {
@@ -2218,22 +1913,40 @@ export function extraApi(): Connect.NextHandleFunction {
           applyAuthResult(res, { status: 400, body: { error: 'fields' } });
           return;
         }
-        const loginId = normalizeLoginId(body.email ?? '');
-        const member = findTeamAccount(dir, loginId);
-        if (member && !knownLoginEmail(member.email) && (!hasLocalPassword(authFile, member.email) || localPasswordMatches(authFile, member.email, PREVIOUS_TEAM_PASSWORD))) {
-          setLocalPassword(authFile, member.email, INITIAL_TEAM_PASSWORD);
+        if (supabaseConfigError()) {
+          applyAuthResult(res, { status: 503, body: { error: 'config' } });
+          return;
         }
-        applyAuthResult(res, await performLogin(createLocalStore(authFile, directoryAccounts()), body));
+        const login = await performLogin(supabaseAuthStore(), body);
+        if (login.status === 200 && login.body.user?.id) {
+          const roster = await readDocument('roster');
+          const hidden = Array.isArray((roster.payload as { hidden?: unknown } | null)?.hidden)
+            ? ((roster.payload as { hidden: unknown[] }).hidden).map((id) => String(id))
+            : [];
+          if (!roster.ok || hidden.includes(login.body.user.id)) {
+            applyAuthResult(res, { status: roster.ok ? 401 : 503, body: { error: roster.ok ? 'invalid' : 'unavailable' } });
+            return;
+          }
+        }
+        applyAuthResult(res, login);
         return;
       }
 
       if (req.method === 'GET' && url === '/api/session') {
-        applyAuthResult(res, await performSession(createLocalStore(authFile, directoryAccounts()), req.headers.cookie));
+        if (supabaseConfigError()) {
+          applyAuthResult(res, { status: 503, body: { error: 'config' } });
+          return;
+        }
+        applyAuthResult(res, await performSession(supabaseAuthStore(), req.headers.cookie));
         return;
       }
 
       if (req.method === 'POST' && url === '/api/logout') {
-        applyAuthResult(res, await performLogout(createLocalStore(authFile, directoryAccounts()), req.headers.cookie));
+        if (supabaseConfigError()) {
+          applyAuthResult(res, { status: 503, body: { error: 'config' } });
+          return;
+        }
+        applyAuthResult(res, await performLogout(supabaseAuthStore(), req.headers.cookie));
         return;
       }
 
@@ -2245,7 +1958,12 @@ export function extraApi(): Connect.NextHandleFunction {
           applyAuthResult(res, { status: 400, body: { error: 'fields' } });
           return;
         }
-        applyAuthResult(res, await performPasswordChange(createLocalStore(authFile, directoryAccounts()), body));
+        if (supabaseConfigError()) {
+          applyAuthResult(res, { status: 503, body: { error: 'config' } });
+          return;
+        }
+        const currentUser = await accountFrom(req);
+        applyAuthResult(res, await performPasswordChange(supabaseAuthStore(), { ...body, email: currentUser?.email }));
         return;
       }
 
@@ -2256,15 +1974,10 @@ export function extraApi(): Connect.NextHandleFunction {
           user,
           setPassword: async (account, password) => persistAccountPassword(account, password, dir),
           persist: async () => {
-            if (!process.env.VERCEL) return true;
-            try {
-              const payload = JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8')) as unknown;
-              if (!payload || typeof payload !== 'object') return fs.existsSync(path.join(dir, 'first-access.json'));
-              await commitDocument('institution', payload);
-              return true;
-            } catch {
-              return fs.existsSync(path.join(dir, 'institution.json')) || fs.existsSync(path.join(dir, 'first-access.json'));
-            }
+            const payload = await requireDocument('institution');
+            if (!payload) return false;
+            await persistDocument('institution', payload);
+            return true;
           },
           readDone: async (folder) => {
             const done = await readFirstAccessPeople(folder);
@@ -2293,7 +2006,7 @@ export function extraApi(): Connect.NextHandleFunction {
       const user = (feedRoute || uploadRoute || celebrationRoute || gifRoute || goalsRoute || journalRoute || birthdayRoute || feedbackChatRoute || libraryRoute || activitiesRoute || profilePhotoRoute || recognitionBoardRoute || recognitionLikeRoute || notificationRoute) ? await muralUser(req) : await accountFrom(req);
       if (goalsRoute) {
         if (!user) return send(res, 401, { error: 'unauthorized' });
-        const auth = loadAuth();
+        const auth = await loadAuth();
         await handleGoals(req, res, user, dir, liveRoster(auth), [], send, readBody);
         return;
       }
@@ -2327,8 +2040,8 @@ export function extraApi(): Connect.NextHandleFunction {
           if (event.personName) rememberBirth(celebrationId(event.personName), event.date);
         }
         try {
-          const institution = JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8')) as { people?: Record<string, { birthDate?: string }> };
-          const roster = liveRoster(loadAuth());
+          const institution = (await requireDocument('institution') ?? {}) as { people?: Record<string, { birthDate?: string }> };
+          const roster = liveRoster(await loadAuth());
           for (const [id, person] of Object.entries(institution.people ?? {})) {
             const birthDate = String(person.birthDate ?? '');
             rememberBirth(id, birthDate);
@@ -2373,7 +2086,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const visible = feed.posts.filter((post) => canSeePost(post, user));
         const visibleIds = new Set(visible.map((post) => post.id));
         const saved = (feed.saved?.[user.id] ?? []).filter((id) => visibleIds.has(id));
-        const photos = await hydrateProfilePhotos(dir);
+        const photos = await hydrateProfilePhotos();
         send(res, 200, {
           posts: visible.map((post) => publicPost(post, user, saved, photos)),
           reposts: feed.reposts.filter((item) => visibleIds.has(item.originalId)),
@@ -2384,10 +2097,13 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'POST' && url === '/api/feed') {
         try {
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<FeedPost> & { images?: unknown; blocks?: unknown; journalHref?: string; nonce?: string };
-        const blocks = cleanBlocks(body.blocks, body.kind === 'recognition' ? 10000 : 4000);
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<FeedPost> & { images?: unknown; blocks?: unknown; journalHref?: string; nonce?: string; recognizedId?: string };
+        const inspected = inspectFeedBlocks(body.blocks, body.kind === 'recognition' ? 10000 : 4000);
+        if (!inspected.ok) return send(res, 400, { error: inspected.error });
+        const blocks = inspected.blocks;
         const joined = blocks?.length ? blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n\n') : '';
         const written = String(body.body ?? '').trim();
+        if (written.length > (body.kind === 'recognition' ? 10000 : 4000)) return send(res, 400, { error: 'length' });
         const images = blocks?.length ? blocks.filter((block) => block.type === 'image').map((block) => block.url) : cleanImages(body.images ?? (body.image ? [body.image] : []));
         const listed = cleanAttachments(body.attachments);
         const attachment = cleanAttachment(body.attachment) ?? listed[0];
@@ -2398,6 +2114,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const labels = chosen.map((item) => item.label);
         const unique = new Set(labels.map((label) => label.toLowerCase()));
         if (labels.length > 0 && (labels.length < 2 || unique.size !== labels.length)) return send(res, 400, { error: 'poll' });
+        if (labels.length > 0 && typeof body.pollClosesAt === 'string' && pollCloseInPast(body.pollClosesAt)) return send(res, 400, { error: 'poll-close' });
         const usedIds = new Set<string>();
         const poll = chosen.length ? chosen.map((item, index) => {
           const given = /^opt-[A-Za-z0-9_-]{1,40}$/.test(item.id) && !usedIds.has(item.id) ? item.id : `opt-${index + 1}`;
@@ -2415,8 +2132,9 @@ export function extraApi(): Connect.NextHandleFunction {
         const moodAudience = mood ? cleanMoodAudience(body.moodAudience) : undefined;
         const shareMood = Boolean(mood) && body.shareMood !== false;
         const recognition = body.kind === 'recognition';
-        if (recognition && !canRecognize(user)) return send(res, 403, { error: 'forbidden' });
+        if (recognition && !allowsRecognition(user, await loadRecognitionPolicy())) return send(res, 403, { error: 'forbidden' });
         const recognizedName = String(body.recognizedName ?? '').trim();
+        const recognizedId = String(body.recognizedId ?? '').trim();
         if (recognition && !recognizedName) return send(res, 400, { error: 'person' });
         const recognizedBy = String(body.recognizedBy ?? '').trim();
         const receivedRecognition = Boolean(body.receivedRecognition);
@@ -2472,6 +2190,7 @@ export function extraApi(): Connect.NextHandleFunction {
             journalCategory: announcement && journalCategory ? journalCategory : undefined,
             journalExcerpt: announcement && journalExcerpt ? journalExcerpt : undefined,
             recognizedName: recognition ? recognizedName : undefined,
+            recognizedId: recognition && recognizedId ? recognizedId : undefined,
             recognizedBy: recognition && recognizedBy ? recognizedBy : undefined,
             receivedRecognition: recognition ? receivedRecognition : undefined,
             caption: caption || undefined,
@@ -2493,16 +2212,9 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!savedPost) return send(res, 500, { error: 'publish' });
         if (mood && shareMood && !result.duplicate) {
           try {
-            applySharedMood(user.id, mood, moodAudience ?? 'team', savedPost.id);
+            await applySharedMood(user.id, mood, moodAudience ?? 'team', savedPost.id);
           } catch {
             /* a publicação já foi gravada; o humor fica como estava */
-          }
-        }
-        if (savedPost.kind === 'recognition') {
-          try {
-            await rememberRecognitionPost(savedPost);
-          } catch {
-            console.error('[unica] recognition board', 'failed');
           }
         }
         if (!result.duplicate) {
@@ -2514,8 +2226,24 @@ export function extraApi(): Connect.NextHandleFunction {
             targetId: savedPost.id,
             preview: savedPost.body,
           }));
+          if (savedPost.kind === 'recognition') {
+            const targetId = savedPost.recognizedId || findPersonByName(noticePeople(), savedPost.recognizedName || '')?.id || '';
+            if (targetId) {
+              await safeNotify(() => notifyComment(dir, {
+                userId: targetId,
+                actorId: user.id,
+                actorName: user.name,
+                actorAvatar: user.avatar,
+                targetId: savedPost.id,
+                href: '/kudos',
+                action: 'reconheceu você',
+                preview: savedPost.body,
+                pref: 'reconhecimento',
+              }));
+            }
+          }
         }
-        send(res, result.duplicate ? 200 : 201, { post: publicPost(savedPost, user, result.store.saved?.[user.id] ?? []) });
+        send(res, result.duplicate ? 200 : 201, { post: await livePublicPost(savedPost, user, result.store.saved?.[user.id] ?? []) });
         } catch {
           if (!res.headersSent) send(res, 500, { error: 'publish' });
         }
@@ -2538,7 +2266,8 @@ export function extraApi(): Connect.NextHandleFunction {
             : [...before.filter((item) => item.userId !== user.id), { userId: user.id, name: user.name, kind }];
           post.reactions = next;
           post.likedBy = [...new Set(next.map((item) => item.userId))];
-          post.likes = Math.max(0, (typeof post.likes === 'number' ? post.likes : before.length) + next.length - before.length);
+          post.likes = next.length;
+          if (!Array.isArray(post.comments)) post.comments = [];
           post.updatedAt = new Date().toISOString();
           return { store: feed, post, added: !same };
         });
@@ -2556,7 +2285,7 @@ export function extraApi(): Connect.NextHandleFunction {
             action: 'reagiu à sua publicação',
           }));
         }
-        send(res, 200, { post: publicPost(likedPost, user, result.store.saved?.[user.id] ?? []) });
+        send(res, 200, { post: await livePublicPost(likedPost, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2616,7 +2345,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (result.missing || !result.post) return send(res, 404, { error: 'missing' });
         if (result.badOption) return send(res, 400, { error: 'option' });
         if (result.closed) return send(res, 409, { error: 'closed' });
-        send(res, 200, { post: publicPost(result.post, user, result.store.saved?.[user.id] ?? [], await hydrateProfilePhotos(dir)) });
+        send(res, 200, { post: await livePublicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2634,7 +2363,7 @@ export function extraApi(): Connect.NextHandleFunction {
         });
         if (!result) return;
         if (result.missing || !result.post) return send(res, 404, { error: 'missing' });
-        send(res, 200, { post: publicPost(result.post, user, result.saved ?? []), saved: result.saved ?? [] });
+        send(res, 200, { post: await livePublicPost(result.post, user, result.saved ?? []), saved: result.saved ?? [] });
         return;
       }
 
@@ -2649,7 +2378,7 @@ export function extraApi(): Connect.NextHandleFunction {
         });
         if (!result) return;
         if (result.missing || !result.post) return send(res, 404, { error: 'missing' });
-        send(res, 200, { post: publicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
+        send(res, 200, { post: await livePublicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2666,6 +2395,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const result = await applyFeed(res, (feed) => {
           const post = openPost(feed, commentMatch[1], user);
           if (!post) return { skip: true, missing: true, store: feed };
+          if (!Array.isArray(post.comments)) post.comments = [];
           let replyTo = typeof body.replyTo === 'string' ? body.replyTo : '';
           if (replyTo) {
             const target = post.comments.find((item) => item.id === replyTo);
@@ -2673,7 +2403,7 @@ export function extraApi(): Connect.NextHandleFunction {
             else if (target.replyTo) replyTo = target.replyTo;
           }
           const comment = {
-            id: `c-${Date.now()}`,
+            id: `c-${Date.now()}-${randomBytes(4).toString('hex')}`,
             author: user.name,
             authorId: user.id,
             avatar: user.avatar,
@@ -2735,7 +2465,7 @@ export function extraApi(): Connect.NextHandleFunction {
             media: savedComment?.media,
           });
         });
-        send(res, 201, { post: publicPost(commentedPost, user, result.store.saved?.[user.id] ?? []) });
+        send(res, 201, { post: await livePublicPost(commentedPost, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2743,6 +2473,7 @@ export function extraApi(): Connect.NextHandleFunction {
       if (req.method === 'POST' && commentLike) {
         const result = await applyFeed(res, (feed) => {
           const post = openPost(feed, commentLike[1], user);
+          if (post && !Array.isArray(post.comments)) post.comments = [];
           const comment = post?.comments.find((item) => item.id === commentLike[2]);
           if (!post || !comment) return { skip: true, missing: true, store: feed };
           comment.likedBy = comment.likedBy ?? [];
@@ -2767,7 +2498,7 @@ export function extraApi(): Connect.NextHandleFunction {
             action: 'reagiu ao seu comentário',
           }));
         }
-        send(res, 200, { post: publicPost(likedCommentPost, user, result.store.saved?.[user.id] ?? []) });
+        send(res, 200, { post: await livePublicPost(likedCommentPost, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2776,6 +2507,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const result = await applyFeed(res, (feed) => {
           const post = openPost(feed, deleteComment[1], user);
           if (!post) return { skip: true, missing: true, store: feed };
+          if (!Array.isArray(post.comments)) post.comments = [];
           const comment = post.comments.find((item) => item.id === deleteComment[2]);
           if (!comment) return { skip: true, missing: true, store: feed };
           const allowed = wroteIt(comment.authorId, comment.author, user.id, user.name) || wroteIt(post.authorId, post.author, user.id, user.name) || isLeader(user);
@@ -2787,7 +2519,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!result) return;
         if (result.forbidden) return send(res, 403, { error: 'forbidden' });
         if (result.missing || !result.post) return send(res, 404, { error: 'missing' });
-        send(res, 200, { post: publicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
+        send(res, 200, { post: await livePublicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2798,8 +2530,12 @@ export function extraApi(): Connect.NextHandleFunction {
           const post = openPost(feed, editPost[1], user);
           if (!post) return { skip: true, missing: true, store: feed };
           if (post.kind === 'recognition' ? !isLeader(user) : (!wroteIt(post.authorId, post.author, user.id, user.name) && !isLeader(user))) return { skip: true, forbidden: true, store: feed };
-          const incoming = body.blocks !== undefined ? cleanBlocks(body.blocks, post.kind === 'recognition' ? 10000 : 4000) : undefined;
-          const written = body.body !== undefined ? String(body.body).trim().slice(0, post.kind === 'recognition' ? 10000 : 4000) : undefined;
+          const inspected = body.blocks !== undefined ? inspectFeedBlocks(body.blocks, post.kind === 'recognition' ? 10000 : 4000) : undefined;
+          if (inspected && !inspected.ok) return { skip: true, badBody: true, tooLong: inspected.error === 'length', tooMany: inspected.error === 'blocks', store: feed };
+          const incoming = inspected?.ok ? inspected.blocks : undefined;
+          const rawWritten = body.body !== undefined ? String(body.body).trim() : undefined;
+          if (rawWritten !== undefined && rawWritten.length > (post.kind === 'recognition' ? 10000 : 4000)) return { skip: true, tooLong: true, store: feed };
+          const written = rawWritten;
           let blocks = incoming ?? post.blocks;
           const keepsLayout = Boolean(post.poll) || post.kind === 'announcement' || post.kind === 'recognition';
           if (incoming === undefined && written !== undefined && !keepsLayout && post.blocks?.length) {
@@ -2819,9 +2555,10 @@ export function extraApi(): Connect.NextHandleFunction {
             blocks = next;
           }
           const pollValue = (body as { poll?: unknown }).poll;
-          const labels = Array.isArray(pollValue)
-            ? pollValue.map((item) => String((item as { label?: string })?.label ?? '').trim()).filter(Boolean).slice(0, 12)
+          const incomingPoll = Array.isArray(pollValue)
+            ? pollValue.map((item) => ({ id: String((item as { id?: string })?.id ?? ''), label: String((item as { label?: string })?.label ?? '').trim() })).filter((item) => item.label).slice(0, 12)
             : null;
+          const labels = incomingPoll ? incomingPoll.map((item) => item.label) : null;
           if (labels && (labels.length < 2 || new Set(labels.map((label) => label.toLowerCase())).size !== labels.length)) {
             return { skip: true, badBody: true, store: feed };
           }
@@ -2833,13 +2570,36 @@ export function extraApi(): Connect.NextHandleFunction {
               : typeof closesValue === 'string' && Number.isFinite(Date.parse(closesValue))
                 ? closesValue
                 : post.pollClosesAt;
-            applyPollUpdate(post, labels, Boolean(body.pollMultiple), Boolean(body.pollShowVoters), closes);
+            if (typeof closes === 'string' && pollCloseChangedToPast(closes, post.pollClosesAt)) {
+              return { skip: true, badClose: true, store: feed };
+            }
+            applyPollUpdate(post, incomingPoll ?? [], Boolean(body.pollMultiple), Boolean(body.pollShowVoters), closes);
           }
           const hasPoll = Boolean(post.poll?.length);
           const joined = blocks?.length ? blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n\n') : '';
           const question = hasPoll ? (written ?? post.body).trim() : '';
           if (hasPoll && !question) return { skip: true, badBody: true, store: feed };
-          const text = hasPoll ? question : blocks?.length ? joined : written !== undefined ? written : post.body;
+          let text = hasPoll ? question : blocks?.length ? joined : written !== undefined ? written : post.body;
+          if (post.kind === 'recognition') {
+            const captionText = typeof (body as { caption?: unknown }).caption === 'string'
+              ? String((body as { caption?: string }).caption).trim()
+              : (written ?? '');
+            if (captionText) {
+              text = captionText;
+              if (incoming === undefined && blocks?.length) {
+                let placed = false;
+                blocks = blocks.map((block) => {
+                  if (block.type !== 'text') return block;
+                  if (placed) return { type: 'text', text: '' };
+                  placed = true;
+                  return { type: 'text', text: captionText };
+                });
+                if (!placed) blocks = [{ type: 'text', text: captionText }, ...blocks];
+              } else if (incoming === undefined) {
+                blocks = [{ type: 'text', text: captionText }];
+              }
+            }
+          }
           const images = incoming !== undefined
             ? (blocks ?? []).filter((block) => block.type === 'image').map((block) => block.url)
             : body.images !== undefined || body.image !== undefined
@@ -2853,7 +2613,8 @@ export function extraApi(): Connect.NextHandleFunction {
             return { skip: true, badBody: true, store: feed };
           }
           post.body = text;
-          if (typeof body.caption === 'string') post.caption = body.caption.trim().slice(0, post.kind === 'recognition' ? 10000 : 2000) || undefined;
+          if (typeof (body as { caption?: unknown }).caption === 'string') post.caption = String((body as { caption?: string }).caption).trim().slice(0, post.kind === 'recognition' ? 10000 : 2000) || undefined;
+          else if (post.kind === 'recognition') post.caption = String(text).trim().slice(0, 10000) || undefined;
           post.images = images;
           post.image = images[0];
           post.blocks = blocks?.length ? blocks : undefined;
@@ -2883,9 +2644,12 @@ export function extraApi(): Connect.NextHandleFunction {
         });
         if (!result) return;
         if (result.forbidden) return send(res, 403, { error: 'forbidden' });
+        if (result.badClose) return send(res, 400, { error: 'poll-close' });
+        if (result.tooLong) return send(res, 400, { error: 'length' });
+        if (result.tooMany) return send(res, 400, { error: 'blocks' });
         if (result.badBody) return send(res, 400, { error: 'body' });
         if (result.missing || !result.post) return send(res, 404, { error: 'missing' });
-        send(res, 200, { post: publicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
+        send(res, 200, { post: await livePublicPost(result.post, user, result.store.saved?.[user.id] ?? []) });
         return;
       }
 
@@ -2962,11 +2726,7 @@ export function extraApi(): Connect.NextHandleFunction {
         const current = await loadJournalDurable();
         const stored = current.documentSaved[user.id];
         if (stored) return send(res, 200, { ids: stored });
-        const legacy = loadAuth().favorites[user.id] ?? [];
-        if (legacy.length) {
-          current.documentSaved[user.id] = legacy;
-          await keepJournal(current);
-        }
+        const legacy = (await loadAuth()).favorites[user.id] ?? [];
         send(res, 200, { ids: legacy });
         return;
       }
@@ -3003,7 +2763,7 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'GET' && url === '/api/colleagues') {
-        const auth = loadAuth();
+        const auth = await loadAuth();
         const photos = await hydrateProfilePhotos(dir);
         const colleagues = (auth.colleagues ?? []).map((item) => ({ ...item, avatar: liveAvatar(photos, item.id, item.avatar) }));
         const patches = { ...(auth.rosterPatches ?? {}) };
@@ -3032,29 +2792,30 @@ export function extraApi(): Connect.NextHandleFunction {
         return liveRoster(auth).some((item) => item.id !== exceptId && item.ramal === ramal);
       }
 
-      function renameBirthday(id: string, previous: string, name: string) {
+      async function renameBirthday(id: string, previous: string, name: string) {
         if (!previous || foldTeam(previous) === foldTeam(name)) return;
         let changed = false;
-        const events = loadEvents().map((item) => {
+        const events = (await loadEvents()).map((item) => {
           if (item.type !== 'aniversario') return item;
           const same = item.personId === id || (!item.personId && foldTeam(item.personName) === foldTeam(previous));
           if (!same) return item;
           changed = true;
           return { ...item, personName: name, title: item.title === `Aniversário de ${previous}` ? `Aniversário de ${name}` : item.title };
         });
-        if (changed) saveEvents(events);
+        if (changed) await saveEvents(events);
       }
 
       if (req.method === 'POST' && url === '/api/colleagues') {
         if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<Colleague>;
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<Colleague> & { password?: string };
         const name = String(body.name ?? '').trim();
         const email = String(body.email ?? '').trim().toLowerCase();
         const funcao = String(body.funcao ?? '');
         const ramal = String(body.ramal ?? '').trim();
-        if (!name || !email || !FUNCOES.includes(funcao)) return send(res, 400, { error: 'fields' });
+        const password = String(body.password ?? '');
+        if (!name || !email || !FUNCOES.includes(funcao) || !passwordOk(password)) return send(res, 400, { error: 'fields' });
         if (ramal && !/^\d{3,4}$/.test(ramal)) return send(res, 400, { error: 'ramal' });
-        const auth = loadAuth();
+        const auth = await loadAuth();
         if (!Array.isArray(auth.colleagues)) auth.colleagues = [];
         if (mailUsed(auth, email)) return send(res, 409, { error: 'email' });
         if (ramalUsed(auth, ramal)) return send(res, 409, { error: 'ramal' });
@@ -3070,17 +2831,17 @@ export function extraApi(): Connect.NextHandleFunction {
           funcao,
         };
         auth.colleagues.unshift(colleague);
-        saveAuth(auth);
+        await saveAuth(auth);
         try {
-          const created = await ensureColleagueLogin(colleague, true);
+          const created = await ensureColleagueLogin(colleague, true, password);
           if (!created) {
             auth.colleagues = auth.colleagues.filter((item) => item.id !== colleague.id);
-            saveAuth(auth);
+            await saveAuth(auth);
             return send(res, 409, { error: 'email' });
           }
         } catch {
           auth.colleagues = auth.colleagues.filter((item) => item.id !== colleague.id);
-          saveAuth(auth);
+          await saveAuth(auth);
           return send(res, 503, { error: 'unavailable' });
         }
         send(res, 201, { colleague });
@@ -3091,7 +2852,7 @@ export function extraApi(): Connect.NextHandleFunction {
       if (colleagueMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
         if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const id = decodeURIComponent(colleagueMatch[1]);
-        const auth = loadAuth();
+        const auth = await loadAuth();
         if (!Array.isArray(auth.colleagues)) auth.colleagues = [];
         const seeded = teamRoster.find((item) => item.id === id);
         const stored = auth.colleagues.find((item) => item.id === id);
@@ -3101,14 +2862,13 @@ export function extraApi(): Connect.NextHandleFunction {
           auth.colleagues = auth.colleagues.filter((item) => item.id !== id);
           auth.rosterHidden = [...new Set([...(auth.rosterHidden ?? []), id])];
           if (auth.rosterPatches) delete auth.rosterPatches[id];
-          saveAuth(auth);
-          dropBirthday(id, name);
-          if (!seeded) {
-            try {
-              await removeColleagueLogin(id);
-            } catch {
-              return send(res, 503, { error: 'unavailable' });
-            }
+          await saveAuth(auth);
+          await dropBirthday(id, name);
+          try {
+            if (!supabaseConfigError()) await supabaseAuthStore().deleteSessionsForUser(id);
+            if (!seeded) await removeColleagueLogin(id);
+          } catch {
+            return send(res, 503, { error: 'unavailable' });
           }
           send(res, 200, { ok: true });
           return;
@@ -3138,15 +2898,13 @@ export function extraApi(): Connect.NextHandleFunction {
         };
         if (stored) auth.colleagues = auth.colleagues.map((item) => item.id === id ? next : item);
         else auth.rosterPatches = { ...(auth.rosterPatches ?? {}), [id]: next };
-        saveAuth(auth);
-        renameBirthday(id, previousName, name);
+        await saveAuth(auth);
+        await renameBirthday(id, previousName, name);
         await renameLibraryAuthor(id, previousName, name);
-        if (stored) {
-          try {
-            await syncColleagueLogin(next, String(current.email ?? ''));
-          } catch {
-            return send(res, 503, { error: 'unavailable' });
-          }
+        try {
+          await syncColleagueLogin(next, String(current.email ?? ''));
+        } catch {
+          return send(res, 503, { error: 'unavailable' });
         }
         send(res, 200, { colleague: next });
         return;
@@ -3154,23 +2912,21 @@ export function extraApi(): Connect.NextHandleFunction {
 
       if (req.method === 'POST' && url === '/api/password-resets') {
         if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
-        const body = JSON.parse((await readBody(req)).toString('utf8')) as { email?: string; method?: string; forceChange?: boolean };
+        const body = JSON.parse((await readBody(req)).toString('utf8')) as { email?: string; method?: string; forceChange?: boolean; password?: string };
         const email = String(body.email ?? '').trim().toLowerCase();
         const method = body.method === 'temp' ? 'temp' : 'link';
-        const authNow = loadAuth();
+        const authNow = await loadAuth();
         const known = accounts.some((item) => item.email.toLowerCase() === email)
           || liveRoster(authNow).some((item) => item.email.toLowerCase() === email);
         if (!email.includes('@') || !known) return send(res, 404, { error: 'missing' });
         if (method === 'link') {
-          send(res, 200, { ok: true, method: 'link' });
+          send(res, 503, { error: 'unavailable', message: 'O envio de link por e-mail ainda não está disponível.' });
           return;
         }
-        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-        const password = [...randomBytes(10)].map((value) => alphabet[value % alphabet.length]).join('');
-        const auth = loadAuth();
-        const salt = randomBytes(16).toString('hex');
-        auth.passwords = { ...(auth.passwords ?? {}), [email]: { salt, hash: hashPassword(password, salt), mustChange: body.forceChange !== false } };
-        saveAuth(auth);
+        const password = String(body.password ?? '');
+        if (!passwordOk(password)) return send(res, 400, { error: 'password' });
+        const auth = await loadAuth();
+        if (supabaseConfigError()) return send(res, 503, { error: 'unavailable' });
         if (!supabaseConfigError()) {
           try {
             const store = supabaseAuthStore();
@@ -3178,6 +2934,7 @@ export function extraApi(): Connect.NextHandleFunction {
             if (found) {
               const saved = await store.setPasswordForUser(found.user.id, password);
               if (!saved) return send(res, 503, { error: 'unavailable' });
+              await store.deleteSessionsForUser(found.user.id);
             } else {
               const person = liveRoster(auth).find((item) => item.email.toLowerCase() === email);
               if (!person) return send(res, 404, { error: 'missing' });
@@ -3192,18 +2949,22 @@ export function extraApi(): Connect.NextHandleFunction {
               if (!created.created) {
                 const again = await store.findCredential(email);
                 if (!again || !(await store.setPasswordForUser(again.user.id, password))) return send(res, 503, { error: 'unavailable' });
+                await store.deleteSessionsForUser(again.user.id);
               }
             }
           } catch {
             return send(res, 503, { error: 'unavailable' });
           }
         }
-        send(res, 200, { ok: true, method: 'temp', password });
+        send(res, 200, { ok: true, method: 'temp' });
         return;
       }
 
       if (req.method === 'GET' && url === '/api/recognition/likes') {
-        send(res, 200, { likes: await loadRecognitionLikes() });
+        const likes = await loadRecognitionLikes();
+        const board = await loadRecognitionBoard();
+        const visible = new Set(board.items.filter((item) => canSeeRecognitionItem(item, user)).map((item) => item.id));
+        send(res, 200, { likes: Object.fromEntries(Object.entries(likes).filter(([id]) => visible.has(id))) });
         return;
       }
 
@@ -3212,18 +2973,11 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!user) return send(res, 401, { error: 'auth' });
         const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { id?: string; on?: boolean; seed?: unknown };
         const likes = await loadRecognitionLikes();
-        if (Array.isArray(body.seed)) {
-          for (const raw of body.seed.slice(0, 80)) {
-            const id = clip(raw, 80).trim();
-            if (!id) continue;
-            likes[id] = [...new Set([...(likes[id] ?? []), user.id])].slice(0, 500);
-          }
-          await saveRecognitionLikes(likes);
-          send(res, 200, { likes });
-          return;
-        }
         const id = clip(body.id, 80).trim();
         if (!id) return send(res, 400, { error: 'id' });
+        const board = await loadRecognitionBoard();
+        const target = board.items.find((entry) => entry.id === id);
+        if (!target || !canSeeRecognitionItem(target, user)) return send(res, 404, { error: 'missing' });
         const people = new Set(likes[id] ?? []);
         const on = typeof body.on === 'boolean' ? body.on : !people.has(user.id);
         const added = on && !people.has(user.id);
@@ -3234,12 +2988,11 @@ export function extraApi(): Connect.NextHandleFunction {
         await saveRecognitionLikes(likes);
         if (added) {
           await safeNotify(async () => {
-            const board = await loadRecognitionBoard();
-            const item = board.items.find((entry) => entry.id === id);
-            const target = item ? findPersonByName(noticePeople(), item.to) : null;
-            if (!target) return;
+            const item = target;
+            const person = item.toId ? noticePeople().find((entry) => entry.id === item.toId) : findPersonByName(noticePeople(), item.to);
+            if (!person) return;
             await queueReaction(dir, {
-              userId: target.id,
+              userId: person.id,
               actorId: user.id,
               actorName: user.name,
               actorAvatar: user.avatar,
@@ -3253,9 +3006,9 @@ export function extraApi(): Connect.NextHandleFunction {
         return;
       }
 
-      function libraryPeople() {
+      async function libraryPeople() {
         const people = new Map<string, { id: string; name: string }>();
-        for (const person of [...directoryAccounts(), ...liveRoster(loadAuth())]) {
+        for (const person of [...directoryAccounts(), ...liveRoster(await loadAuth())]) {
           const id = String(person.id ?? '').trim();
           const name = String(person.name ?? '').trim();
           if (id && name) people.set(id, { id, name });
@@ -3274,8 +3027,8 @@ export function extraApi(): Connect.NextHandleFunction {
         return text.replace(new RegExp(escaped, 'gi'), name);
       }
 
-      function displayLibraryAuthor(authorId: string, stored: string) {
-        const live = authorId ? String(libraryPeople().get(authorId)?.name ?? '').trim() : '';
+      async function displayLibraryAuthor(authorId: string, stored: string) {
+        const live = authorId ? String((await libraryPeople()).get(authorId)?.name ?? '').trim() : '';
         if (live) return placeholderAuthor(live) ? 'Matheus Lopes' : live;
         if (placeholderAuthor(stored)) return 'Matheus Lopes';
         return stored || 'Equipe';
@@ -3306,7 +3059,7 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       async function healLibraryDocument(item: LibraryDocument) {
-        const people = libraryPeople();
+        const people = await libraryPeople();
         let authorId = String(item.authorId ?? '').trim();
         if (!authorId) authorId = await uploadOwnerId(item.fileUrl);
         if (!authorId && !placeholderAuthor(item.author)) {
@@ -3318,7 +3071,7 @@ export function extraApi(): Connect.NextHandleFunction {
           authorId = lopes?.id || '1';
         }
         const previous = item.author;
-        const author = displayLibraryAuthor(authorId, item.author);
+        const author = await displayLibraryAuthor(authorId, item.author);
         const renamed = previous && author && !samePerson(previous, author);
         return {
           ...item,
@@ -3340,13 +3093,9 @@ export function extraApi(): Connect.NextHandleFunction {
       async function healLibraryStore() {
         const current = await loadLibraryStore();
         const documents: LibraryDocument[] = [];
-        let changed = false;
         for (const item of current.documents) {
-          const next = await healLibraryDocument(item);
-          documents.push(next);
-          if (next.author !== item.author || next.authorId !== item.authorId || next.title !== item.title || next.subtitle !== item.subtitle || next.description !== item.description) changed = true;
+          documents.push(await healLibraryDocument(item));
         }
-        if (changed) await saveLibrary(documents, current.deletedIds);
         return { ...current, documents };
       }
 
@@ -3379,6 +3128,7 @@ export function extraApi(): Connect.NextHandleFunction {
         if (!user) return send(res, 401, { error: 'auth' });
         const body = JSON.parse((await readBody(req)).toString('utf8') || '{}') as { document?: unknown; deletedIds?: unknown };
         const current = await healLibraryStore();
+        if (!body.document && !isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const deletedIds = [...new Set([...current.deletedIds, ...readDeletedIds(body.deletedIds)])];
         const blocked = new Set(deletedIds);
         if (body.document) {
@@ -3391,8 +3141,8 @@ export function extraApi(): Connect.NextHandleFunction {
           if (previous && !isLeader(user) && !ownsLibraryDocument(previous, user)) return send(res, 403, { error: 'forbidden' });
           const authorId = previous ? String(previous.authorId ?? '').trim() : user.id;
           const author = previous
-            ? displayLibraryAuthor(authorId, previous.author)
-            : displayLibraryAuthor(user.id, user.name);
+            ? await displayLibraryAuthor(authorId, previous.author)
+            : await displayLibraryAuthor(user.id, user.name);
           const next = isLeader(user)
             ? { ...item, authorId, author }
             : { ...item, featured: previous?.featured === true, pinnedAt: previous?.pinnedAt, authorId, author };
@@ -3455,14 +3205,9 @@ export function extraApi(): Connect.NextHandleFunction {
       if (req.method === 'GET' && url === '/api/feedbacks') {
         const current = await loadFeedbackChat();
         const announcement = cleanAnnouncement(current.announcement, emptyAnnouncement());
-        let messages = current.messages;
-        let examples = current.examples;
-        if (!examples && !current.seeded) {
-          messages = placeExamples(messages).filter((message) => !current.deletedIds.includes(String(message.id)));
-          examples = true;
-          await keepFeedbackChat({ messages, announcement, seeded: true, examples, deletedIds: current.deletedIds });
-        }
-        send(res, 200, { messages, announcement, seeded: true, examples, deletedIds: current.deletedIds });
+        const messages = current.messages;
+        const examples = current.examples;
+        send(res, 200, { messages, announcement, seeded: current.seeded, examples, deletedIds: current.deletedIds });
         return;
       }
 
@@ -3473,28 +3218,44 @@ export function extraApi(): Connect.NextHandleFunction {
           const key = String(id ?? '').trim();
           return key.length > 0 && key.length <= 40 ? [key] : [];
         }));
-        const incoming = (Array.isArray(body.messages) ? body.messages : []).slice(0, 200).flatMap((item, index) => {
+        const incoming = (Array.isArray(body.messages) ? body.messages : []).slice(-800).flatMap((item, index) => {
           const message = cleanMessage(item, user, index);
           return message ? [message] : [];
         });
-        const allowedRemoved = current.messages.filter((old) => removed.has(String(old.id)) && (old.authorId === user.id || leader)).map((old) => String(old.id));
-        const deletedIds = [...new Set([...current.deletedIds, ...allowedRemoved])];
+        const leader = isLeader(user);
+        const allowedRemoved: string[] = [];
+        for (const old of current.messages) {
+          if (removed.has(String(old.id)) && (old.authorId === user.id || leader)) allowedRemoved.push(String(old.id));
+          walkChatReplies(old.rep, (reply) => {
+            if (removed.has(String(reply.id)) && (reply.authorId === user.id || leader)) allowedRemoved.push(String(reply.id));
+          });
+        }
+        const deletedIds = [...new Set([...current.deletedIds, ...allowedRemoved])].slice(-4000);
         const blocked = new Set(deletedIds);
         const previous = new Map(current.messages.map((item) => [item.id, item]));
+        if (incoming.some((item) => chatPollCloseBlocked(item, previous.get(item.id) || null))) return send(res, 400, { error: 'poll-close' });
         const incomingById = new Map(incoming.filter((item) => !blocked.has(String(item.id))).map((item) => [item.id, item]));
         const seen = new Set<number>();
         const merged: typeof current.messages = [];
-        const leader = isLeader(user);
         const placed = (item: (typeof incoming)[number], old: (typeof current.messages)[number] | undefined) => {
-          if (!old) return { ...item, authorId: user.id, a: user.name, rx: mergeReactions(item.rx, undefined, user.name) };
+          if (!old) {
+            return {
+              ...item,
+              authorId: user.id,
+              a: user.name,
+              createdAt: new Date().toISOString(),
+              rx: mergeReactions(item.rx, undefined, user.name),
+              rep: mergeReplyList(item.rep ?? [], [], user, removed, leader, blocked),
+            };
+          }
           const owner = old.authorId === user.id;
           const closed = !owner && pollIsClosed(old.pollClosesAt);
           const poll = closed ? old.poll : mergePoll(item.poll, old.poll, user.name, owner);
           const flags = owner ? item : old;
           const rx = mergeReactions(item.rx, old.rx, user.name);
           const next = owner
-            ? { ...item, authorId: old.authorId, a: old.a, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed, leader) }
-            : { ...old, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed, leader) };
+            ? { ...item, authorId: old.authorId, a: old.a, createdAt: old.createdAt, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed, leader, blocked) }
+            : { ...old, rx, rep: mergeReplyList(item.rep, old.rep ?? [], user, removed, leader, blocked) };
           return attachPoll(next, { poll, pollMultiple: flags.pollMultiple, pollShowVoters: flags.pollShowVoters, pollClosesAt: flags.pollClosesAt });
         };
         for (const old of current.messages) {
@@ -3510,7 +3271,7 @@ export function extraApi(): Connect.NextHandleFunction {
           merged.push(placed(item, previous.get(item.id)));
         }
         const next = {
-          messages: merged.slice(0, 200),
+          messages: merged.slice(-800),
           announcement: leader ? cleanAnnouncement(body.announcement, cleanAnnouncement(current.announcement, emptyAnnouncement())) : cleanAnnouncement(current.announcement, emptyAnnouncement()),
           seeded: true,
           examples: current.examples || current.seeded,
@@ -3525,9 +3286,6 @@ export function extraApi(): Connect.NextHandleFunction {
       if (req.method === 'GET' && url === '/api/journal') {
         const current = await loadJournalDurable();
         const next = presentJournal(current);
-        if (current.initialized && (next.articles.length !== current.articles.length || next.deletedIds.length !== current.deletedIds.length)) {
-          await keepJournal({ initialized: true, articles: next.articles as Record<string, unknown>[], deletedIds: next.deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers: current.covers });
-        }
         send(res, 200, { ...next, covers: current.covers, savedIds: current.saved[user.id] ?? [] });
         return;
       }
@@ -3551,10 +3309,10 @@ export function extraApi(): Connect.NextHandleFunction {
             .map((item) => cleanJournalArticle(item))
             .filter((article): article is NonNullable<ReturnType<typeof cleanJournalArticle>> => article !== null);
           const byId = new Map(incoming.map((article) => [article.id, article]));
-          const articles = (current.articles as NonNullable<ReturnType<typeof cleanJournalArticle>>[]).map((article) => {
-            const next = byId.get(article.id);
+          const articles = (current.articles as Record<string, unknown>[]).map((article) => {
+            const next = byId.get(String(article.id ?? ''));
             if (!next) return article;
-            return { ...article, comments: next.comments, reactions: next.reactions, reactedBy: next.reactedBy };
+            return { ...article, comments: mergeJournalComments(article.comments, next.comments, user), ...mergeJournalReactions(article, next, user) };
           });
           const next = { initialized: true, articles, deletedIds: current.deletedIds, saved: current.saved, documentSaved: current.documentSaved, covers: current.covers };
           await keepJournal(next);
@@ -3597,17 +3355,25 @@ export function extraApi(): Connect.NextHandleFunction {
       }
 
       if (req.method === 'PUT' && url === '/api/recognition') {
-        if (!isLeader(user)) return send(res, 403, { error: 'forbidden' });
+        const leader = isLeader(user);
+        if (!leader && !allowsRecognition(user, await loadRecognitionPolicy())) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { items?: unknown; deletedIds?: unknown };
         const current = await loadRecognitionBoard();
-        const deletedIds = [...new Set([
+        const deletedIds = leader ? [...new Set([
           ...current.deletedIds,
           ...(Array.isArray(body.deletedIds) ? body.deletedIds.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 80) : []),
-        ])].slice(0, 2000);
+        ])].slice(0, 2000) : current.deletedIds;
         const blocked = new Set(deletedIds);
+        const currentIds = new Set(current.items.map((item) => item.id));
         const incoming = (Array.isArray(body.items) ? body.items : []).flatMap((item) => {
           const clean = cleanRecognitionItem(item);
-          return clean && !blocked.has(clean.id) ? [clean] : [];
+          if (!clean || blocked.has(clean.id)) return [];
+          if (!leader && currentIds.has(clean.id)) return [];
+          if (!currentIds.has(clean.id)) {
+            clean.when = recognitionWhen(clean.when, true);
+            clean.fromId = clean.fromId || user.id;
+          }
+          return [clean];
         });
         const incomingIds = new Set(incoming.map((item) => item.id));
         const kept = current.items.filter((item) => !blocked.has(item.id) && !incomingIds.has(item.id));
@@ -3636,13 +3402,13 @@ export function extraApi(): Connect.NextHandleFunction {
           const existing = events.find((item) => item.type === 'aniversario' && item.personId === event.personId);
           if (existing) {
             const updated = { ...event, id: existing.id };
-            saveEvents(events.map((item) => item.id === existing.id ? updated : item), store.deletedIds);
+            await saveEvents(events.map((item) => item.id === existing.id ? updated : item), store.deletedIds);
             send(res, 200, { event: updated });
             return;
           }
         }
         events.unshift(event);
-        saveEvents(events, store.deletedIds);
+        await saveEvents(events, store.deletedIds);
         send(res, 201, { event });
         return;
       }
@@ -3660,8 +3426,8 @@ export function extraApi(): Connect.NextHandleFunction {
             return send(res, 403, { error: 'forbidden' });
           }
           const deletedIds = [...new Set([...store.deletedIds, eventMatch[1]])];
-          saveEvents(events.filter((item) => item.id !== eventMatch[1]), deletedIds);
-          if (current?.type === 'aniversario') dropBirthday(current.personId, current.personName);
+          await saveEvents(events.filter((item) => item.id !== eventMatch[1]), deletedIds);
+          if (current?.type === 'aniversario') await dropBirthday(current.personId, current.personName);
           await safeNotify(() => dropNotifications(dir, (item: { targetId?: string; href?: string }) => item.targetId === eventMatch[1] || String(item.href ?? '').includes(eventMatch[1])));
           send(res, 200, { ok: true, deletedIds });
           return;
@@ -3677,13 +3443,17 @@ export function extraApi(): Connect.NextHandleFunction {
         if (event.type === 'aniversario' && event.personId && events.some((item) => item.id !== current.id && item.type === 'aniversario' && item.personId === event.personId)) {
           return send(res, 409, { error: 'birthday' });
         }
-        saveEvents(events.map((item) => item.id === current.id ? event : item), store.deletedIds);
+        await saveEvents(events.map((item) => item.id === current.id ? event : item), store.deletedIds);
         send(res, 200, { event });
         return;
       }
 
       send(res, 404, { error: 'not-found' });
-    } catch {
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'storage') {
+        send(res, 503, { error: 'storage', message: 'Não foi possível salvar.' });
+        return;
+      }
       send(res, 400, { error: 'bad-request' });
     }
   };

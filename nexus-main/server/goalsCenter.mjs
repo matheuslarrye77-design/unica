@@ -1244,7 +1244,9 @@ export function saveManualPodium(store, body, people = [], now = new Date()) {
   });
   if (ranking.some((row) => !row)) return { error: 'people' };
   const stamp = now instanceof Date ? now : new Date();
-  const periodKey = `${stamp.getFullYear()}-${String(stamp.getMonth() + 1).padStart(2, '0')}`;
+  const requested = monthOf(body?.periodKey);
+  if (body?.periodKey && !/^\d{4}-(0[1-9]|1[0-2])$/.test(requested)) return { error: 'period' };
+  const periodKey = requested || `${stamp.getFullYear()}-${String(stamp.getMonth() + 1).padStart(2, '0')}`;
   const periodLabel = formatPeriodLabel(periodKey);
   const podium = {
     periodKey,
@@ -1267,6 +1269,22 @@ export function saveManualPodium(store, body, people = [], now = new Date()) {
   };
   const rest = (Array.isArray(store?.podiums) ? store.podiums : []).filter((item) => !(item.mode === 'manual' && (monthOf(item.periodKey) || item.periodKey) === periodKey && item.channel === channel));
   return { store: attachBankPodiums({ ...store, podiums: [...rest, podium] }, stamp, people) };
+}
+
+export function clearManualPodiums(store, periodKey, people = [], now = new Date()) {
+  const wanted = monthOf(periodKey) || String(periodKey ?? '');
+  if (!/^\d{4}-\d{2}$/.test(wanted)) return { error: 'period' };
+  const stored = Array.isArray(store?.podiums) ? store.podiums : [];
+  const removed = stored.filter((item) => item.mode === 'manual' && (monthOf(item.periodKey) || item.periodKey) === wanted);
+  if (!removed.length) return { error: 'missing' };
+  const removedIds = removed.map((item) => String(item.id || `${item.periodKey || ''}:${item.channel || ''}:${item.mode || ''}`));
+  return {
+    store: attachBankPodiums({
+      ...store,
+      podiums: stored.filter((item) => !(item.mode === 'manual' && (monthOf(item.periodKey) || item.periodKey) === wanted)),
+      deletedIds: [...new Set([...(store.deletedIds ?? []), ...removedIds])],
+    }, now, people),
+  };
 }
 
 export function attachBankPodiums(store, now = new Date(), people = []) {

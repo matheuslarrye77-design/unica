@@ -1,4 +1,5 @@
-import { OrnamentArt, ORNAMENTS } from '@/components/celebrations/OrnamentArt';
+import { OrnamentArt } from '@/components/celebrations/OrnamentArt';
+import { ORNAMENTS } from '@/lib/ornaments';
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { CelebrationScene } from '@/components/celebrations/Scenes';
 import { calendarEvents } from '@/data/mockData';
@@ -9,7 +10,6 @@ import {
   loadCelebration,
   moveOrnament,
   publishOrnament,
-  registerBirthday,
   removeOrnament,
   saveCelebrationSettings,
   type CelebrationEdition,
@@ -69,8 +69,7 @@ export const CelebrationsCenter: FC = () => {
   async function refresh() {
     if (scope === 'aniversarios') {
       if (!person) return;
-      await registerBirthday({ personId: person.id, name: person.name, avatar: person.avatar, month: person.month, day: person.day });
-      const payload = await loadCelebration(`scope=birthday&personId=${encodeURIComponent(person.id)}`);
+      const payload = await loadCelebration(`scope=birthday&personId=${encodeURIComponent(person.id)}&name=${encodeURIComponent(person.name)}&month=${person.month}&day=${person.day}&avatar=${encodeURIComponent(person.avatar)}`);
       setEdition(payload.edition);
       setOrnaments(payload.ornaments);
       setLeader(payload.viewer.leader);
@@ -125,7 +124,7 @@ export const CelebrationsCenter: FC = () => {
     setBusy(true);
     try {
       const spot = freeSpot(ornaments);
-      await publishOrnament({ editionId: edition.id, kind: draftKind, message, media, scale: 1, ...spot });
+      await publishOrnament({ editionId: edition.id, kind: draftKind, message, media, scale: 1, ...spot, ...(person ? { person: { personId: person.id, name: person.name, avatar: person.avatar, month: person.month, day: person.day } } : {}) });
       setMessage('');
       setMedia(null);
       await refresh();

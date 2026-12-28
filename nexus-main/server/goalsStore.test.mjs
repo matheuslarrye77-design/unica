@@ -11,7 +11,7 @@ import { ingestReport } from './ledger.mjs';
 const now = new Date(2026, 10, 1, 12, 0, 0);
 const felipe = { id: 'tm-4', name: 'Felipe Costa', funcao: 'E-mail', role: 'Atendimento', aliases: [] };
 const rafael = { id: 'tm-8', name: 'Rafael Oliveira', funcao: 'E-mail', role: 'Atendimento', aliases: [] };
-const leader = { id: '1', name: 'Matheus Larrie', role: 'Colaborador', department: 'Comunicação' };
+const leader = { id: '1', name: 'Matheus Larrie', role: 'Líder', department: 'Comunicação' };
 const member = { id: '9', name: 'Camila Souza', role: 'Atendimento', department: 'Atendimento' };
 
 function memoryClient(initial = {}) {
@@ -204,7 +204,7 @@ test('depois da indisponibilidade o banco volta com os dados anteriores', async 
   assert.equal(up.store.ledger.records[0].values.resolvidosCount, 320);
 });
 
-test('migração do Blob só entra em Production e só se o Supabase estiver vazio', async () => {
+test('leitura vazia do Supabase não importa o Blob nem grava por cima', async () => {
   const blob = ingestReport(emptyStore(), 'Rafael Oliveira: 90 tickets resolvidos no mês.', [rafael], { now }).store;
   let asked = 0;
   const emptyDb = memoryClient();
@@ -214,19 +214,10 @@ test('migração do Blob só entra em Production e só se o Supabase estiver vaz
     client: emptyDb,
     migrateBlob: async () => { asked += 1; return { ok: true, payload: blob }; },
   });
-  const migrated = await production.load();
-  assert.equal(migrated.store.ledger.records[0].userId, 'tm-8');
-  assert.equal(asked, 1);
-  const previewDb = memoryClient();
-  const preview = createGoalsStore({
-    env: envFor('preview'),
-    remote: true,
-    client: previewDb,
-    migrateBlob: async () => { asked += 1; return { ok: true, payload: blob }; },
-  });
-  const previewLoad = await preview.load();
-  assert.equal(previewLoad.store.ledger.records.length, 0);
-  assert.equal(asked, 1);
+  const loaded = await production.load();
+  assert.equal(loaded.store.ledger.records.length, 0);
+  assert.equal(asked, 0);
+  assert.equal(emptyDb.snapshot().goals, undefined);
 });
 
 function fakeRes() {

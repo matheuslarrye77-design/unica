@@ -117,7 +117,7 @@ test('a failed read does not write an empty mural', async () => {
   assert.equal(loaded.store, undefined);
 });
 
-test('a failed remote read keeps the saved mural', async () => {
+test('a failed remote read does not fall back to the local mural', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unica-feed-'));
   const post = { id: 'post-kept', body: 'fica', createdAt: '2026-11-07T12:00:00.000Z' };
   fs.writeFileSync(path.join(dir, 'feed.json'), JSON.stringify({ posts: [post], reposts: [], deletedIds: ['post-gone'] }));
@@ -144,9 +144,8 @@ test('a failed remote read keeps the saved mural', async () => {
     },
   });
   const loaded = await mural.load();
-  assert.equal(loaded.error, undefined);
-  assert.deepEqual(loaded.store.posts.map((item) => item.id), ['post-kept']);
-  assert.deepEqual(loaded.store.deletedIds, ['post-gone']);
+  assert.equal(loaded.kind, 'storage');
+  assert.equal(loaded.store, undefined);
 });
 
 test('creating a post only reports success after the write', async () => {
@@ -212,6 +211,57 @@ test('demo posts from the local file are not migrated', async () => {
     },
   });
   const loaded = await mural.load();
-  assert.equal(loaded.store.posts.some((post) => post.id === 'post-ana'), true);
+  assert.equal(loaded.store.posts.some((post) => post.id === 'post-ana'), false);
   assert.equal(loaded.store.posts.some((post) => post.id === 'post-texto'), false);
+});
+
+test('posts without comments still accept likes and comments after reload', async () => {
+  const client = memoryClient({
+    feed: {
+      payload: { posts: [{ id: 'post-bare', body: 'sem lista', createdAt: '2026-11-07T12:00:00.000Z' }], reposts: [] },
+      updated_at: 'v1',
+    },
+  });
+  const mural = createFeedStore({
+    remote: true,
+    env: { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.e30', VERCEL: '1', VERCEL_ENV: 'production' },
+    client,
+    migrateBlob: async () => ({ ok: true, payload: null }),
+  });
+  const liked = await mural.mutate((store) => {
+    const post = store.posts.find((item) => item.id === 'post-bare');
+    post.reactions = [{ userId: 'ana', name: 'Ana', kind: 'like' }];
+    post.likedBy = ['ana'];
+    post.likes = 1;
+    post.comments = [...(post.comments ?? []), { id: 'c-1', author: 'Ana', authorId: 'ana', body: 'oi', likes: 0, likedBy: [] }];
+    return { store, post };
+  });
+  assert.equal(liked.error, undefined);
+  const loaded = await mural.load();
+  const post = loaded.store.posts.find((item) => item.id === 'post-bare');
+  assert.equal(post.comments.length, 1);
+  assert.equal(post.comments[0].body, 'oi');
+  assert.equal(post.reactions.length, 1);
+  assert.equal(post.likes, 1);
+});
+
+test('gravações seguidas do mural recebem versões diferentes', async () => {
+  const client = memoryClient();
+  const mural = createFeedStore({
+    remote: true,
+    env: { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.e30', VERCEL: '1', VERCEL_ENV: 'production' },
+    client,
+    migrateBlob: async () => ({ ok: true, payload: null }),
+  });
+  const first = await mural.mutate((store) => ({
+    store: { ...store, posts: [{ id: 'post-a', body: 'um', createdAt: '2026-11-07T13:00:00.000Z' }] },
+  }));
+  const second = await mural.mutate((store) => ({
+    store: { ...store, posts: [{ id: 'post-a', body: 'um', createdAt: '2026-11-07T13:00:00.000Z' }, { id: 'post-b', body: 'dois', createdAt: '2026-11-07T13:01:00.000Z' }] },
+  }));
+  assert.equal(first.error, undefined);
+  assert.equal(second.error, undefined);
+  const loaded = await mural.load();
+  assert.equal(loaded.store.posts.length, 2);
+  assert.notEqual(loaded.version, '');
 });

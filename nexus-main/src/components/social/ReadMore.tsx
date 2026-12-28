@@ -10,10 +10,6 @@ export const ExpandProvider: FC<{ children: ReactNode }> = ({ children }) => {
   return <ExpandContext.Provider value={{ id, setId }}>{children}</ExpandContext.Provider>;
 };
 
-export function useExpand() {
-  return useContext(ExpandContext);
-}
-
 export const ReadMore: FC<{ id: string; text: string; className?: string; prefix?: ReactNode }> = ({ id, text, className, prefix }) => {
   const expand = useContext(ExpandContext);
   const [local, setLocal] = useState(false);

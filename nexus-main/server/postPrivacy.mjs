@@ -31,6 +31,7 @@ export function canSeePost(post, user) {
   if (!post) return false;
   if (post.kind === 'recognition') {
     if (isManagement(user) || post.authorId === user?.id) return true;
+    if (post.recognizedId) return post.recognizedId === user?.id;
     const target = foldName(post.recognizedName);
     const mine = foldName(user?.name);
     return Boolean(target && mine && target === mine);

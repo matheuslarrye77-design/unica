@@ -1,8 +1,8 @@
+import { ComposerEmojiText } from '@/components/Emoji';
 import { ImageCrop } from '@/components/journal/ImageCrop';
 import { AudioTrim } from '@/components/social/AudioTrim';
 import { ComposerExtras } from '@/components/social/ComposerExtras';
 import { FeedPhoto, FrameVideo } from '@/components/social/PhotoGallery';
-import { ComposerEmojiText } from '@/components/Emoji';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { type JournalCommentBlock, type JournalCommentMedia } from '@/data/journal';
 import { EdgeCarets } from '@/components/social/EdgeCarets';
@@ -47,7 +47,7 @@ export const JournalCommentBox: FC<{
   placeholder: string;
   label: string;
   mention?: string;
-  onSend: (blocks: JournalCommentBlock[]) => void | Promise<void>;
+  onSend: (blocks: JournalCommentBlock[]) => void | boolean | Promise<void>;
 }> = ({ seed, seedTick, placeholder, label, mention, onSend }) => {
   const [pieces, setPieces] = useState<Piece[]>([textPiece(seed)]);
   const [recording, setRecording] = useState(false);
@@ -57,10 +57,13 @@ export const JournalCommentBox: FC<{
   const [panel, setPanel] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const sending = useRef(false);
+  const uploads = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const caret = useRef({ id: '', start: 0, end: 0 });
+  const afterInsert = useRef('');
   const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const dropped = useRef(false);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -77,6 +80,18 @@ export const JournalCommentBox: FC<{
     caret.current = { id: next.id, start: seed.length, end: seed.length };
     setPieces([next]);
   }, [seed, seedTick]);
+
+  useEffect(() => {
+    if (!stacked) return;
+    const id = caret.current.id;
+    if (id) focusPiece(id, caret.current.end);
+    revealComposer();
+  }, [stacked]);
+
+  useEffect(() => {
+    if (progress === null) return;
+    revealComposer();
+  }, [progress]);
 
   useEffect(() => () => {
     const rec = recorder.current;
@@ -109,6 +124,7 @@ export const JournalCommentBox: FC<{
   }
 
   function insert(piece: Piece) {
+    const next = textPiece();
     setPieces((current) => {
       if (current.filter((item) => item.type !== 'text').length >= 8) {
         toast.error('Dá para enviar até 8 arquivos.');
@@ -116,20 +132,30 @@ export const JournalCommentBox: FC<{
       }
       const place = host(current);
       const row = current[place.index];
-      if (!row || row.type !== 'text') return [...current, piece, textPiece()];
+      if (!row || row.type !== 'text') {
+        caret.current = { id: next.id, start: 0, end: 0 };
+        afterInsert.current = next.id;
+        return [...current, piece, next];
+      }
       const before = row.text.slice(0, place.start);
-      const after = row.text.slice(place.end);
-      const next = textPiece(after);
+      next.text = row.text.slice(place.end);
       caret.current = { id: next.id, start: 0, end: 0 };
+      afterInsert.current = next.id;
       const copy = [...current];
       copy.splice(place.index, 1, { ...row, text: before }, piece, next);
       return copy;
     });
-    if (piece.type !== 'text') revealPiece(piece.id);
+    if (piece.type !== 'text') {
+      revealPiece(piece.id);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (afterInsert.current) focusPiece(afterInsert.current, 0);
+      }));
+    }
   }
 
   function updateText(id: string, text: string) {
-    setPieces((current) => current.map((piece) => (piece.id === id && piece.type === 'text' ? { ...piece, text } : piece)));
+    const next = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    setPieces((current) => current.map((piece) => (piece.id === id && piece.type === 'text' ? { ...piece, text: next } : piece)));
   }
 
   function drop(id: string) {
@@ -153,12 +179,18 @@ export const JournalCommentBox: FC<{
     const local = URL.createObjectURL(file);
     const id = generateId();
     insert({ id, type: kind, url: local, name });
+    uploads.current += 1;
+    setProgress(0);
+    revealComposer();
     try {
-      const uploaded = await uploadMedia(file);
+      const uploaded = await uploadMedia(file, (ratio) => setProgress(ratio));
       setPieces((current) => current.map((piece) => (piece.id === id && piece.type !== 'text' ? { ...piece, url: uploaded.url, name: uploaded.name || piece.name } : piece)));
     } catch {
       drop(id);
       toast.error('Não foi possível enviar o arquivo.');
+    } finally {
+      uploads.current = Math.max(0, uploads.current - 1);
+      if (uploads.current === 0) setProgress(null);
     }
   }
 
@@ -285,16 +317,29 @@ export const JournalCommentBox: FC<{
     }
   }
 
+  function revealComposer() {
+    requestAnimationFrame(() => {
+      boxRef.current?.scrollIntoView({ block: 'end', inline: 'nearest' });
+    });
+  }
+
   function resetDraft() {
     const fresh = textPiece();
     caret.current = { id: fresh.id, start: 0, end: 0 };
     setPieces([fresh]);
     setPanel(null);
+    focusPiece(fresh.id, 0);
+    revealComposer();
   }
 
   function send() {
     const blocks = blocksOf(pieces);
     if (!blocks.length || busy || held || pending || sending.current) return;
+    const text = blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+    if (text.trim().length > 2000) {
+      toast.error('O comentário pode ter até 2000 caracteres.');
+      return;
+    }
     const result = onSend(blocks);
     if (result instanceof Promise) {
       sending.current = true;
@@ -302,6 +347,7 @@ export const JournalCommentBox: FC<{
       void result.then(() => resetDraft()).catch(() => undefined).finally(() => { sending.current = false; setPending(false); });
       return;
     }
+    if (result === false) return;
     resetDraft();
   }
 
@@ -334,23 +380,29 @@ export const JournalCommentBox: FC<{
   function field(piece: Extract<Piece, { type: 'text' }>, roomy: boolean, beforeMedia = false) {
     const showPlaceholder = !written.trim() && files.length === 0;
     return (
-      <div key={piece.id} data-text-field={piece.id} className={`relative ${roomy ? 'min-h-[28px] w-full' : 'min-h-[38px] min-w-0 flex-1'}`}>
+      <div key={piece.id} data-text-field={piece.id} className={`relative ${roomy ? 'min-h-[28px] w-full shrink-0' : 'min-h-[38px] min-w-0 flex-1'}`}>
         <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words px-1 py-2 text-sm leading-5 text-[#1f1b2e]">
           {piece.text ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : showPlaceholder ? <span className="text-[#a8a3bd]">{placeholder}</span> : null}
-          {piece.text.endsWith('\n') ? <br /> : null}
         </div>
         <textarea
-          ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 4000); }}
+          ref={(node) => { fields.current[piece.id] = node; if (node) fitComposerField(node, beforeMedia, 2000); }}
           value={piece.text}
           rows={1}
           placeholder={showPlaceholder ? placeholder : ''}
           onChange={(event) => {
             updateText(piece.id, event.target.value);
             remember(piece.id, event.target);
-            fitComposerField(event.target, beforeMedia, 4000);
+            fitComposerField(event.target, beforeMedia, 2000);
           }}
           onFocus={(event) => remember(piece.id, event.currentTarget)}
           onSelect={(event) => remember(piece.id, event.currentTarget)}
+          onKeyDown={(event) => {
+            remember(piece.id, event.currentTarget);
+            if (event.key !== 'Enter') return;
+            const start = event.currentTarget.selectionStart ?? 0;
+            caret.current = { id: piece.id, start: start + 1, end: start + 1 };
+            revealComposer();
+          }}
           onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { pasteFieldText(event); }}
           className="absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent px-1 py-2 text-sm leading-5 text-transparent outline-none placeholder:text-transparent"
         />
@@ -392,6 +444,13 @@ export const JournalCommentBox: FC<{
         rows={1}
         aria-label="Quebrar linha"
         onChange={(event) => { updateText(piece.id, event.target.value); remember(piece.id, event.target); }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          updateText(piece.id, '\n');
+          caret.current = { id: piece.id, start: 1, end: 1 };
+          focusPiece(piece.id, 1);
+        }}
         onFocus={(event) => remember(piece.id, event.currentTarget)}
         onSelect={(event) => remember(piece.id, event.currentTarget)}
         onPaste={(event) => { pasteFieldText(event); }}
@@ -423,13 +482,27 @@ export const JournalCommentBox: FC<{
         if (onlyNewlines(piece.text)) {
           flush();
           const last = index === pieces.length - 1;
+          if (last) {
+            nodes.push(field(piece, true, false));
+            return;
+          }
+          const breaks = piece.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').match(/\n/g)?.length ?? 0;
+          const wrapOnly = breaks <= 1;
           nodes.push(
-            <div key={piece.id} className="relative w-full" style={{ height: breakHeight(piece.text, last) }}>
+            <div key={piece.id} className={`relative w-full ${wrapOnly ? '-my-2' : ''}`} style={{ height: wrapOnly ? 0 : breakHeight(piece.text, last) }}>
               <textarea
                 ref={(node) => { fields.current[piece.id] = node; }}
                 value={piece.text}
                 rows={1}
                 onChange={(event) => { updateText(piece.id, event.target.value); remember(piece.id, event.target); }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return;
+                  event.preventDefault();
+                  const next = `${piece.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')}\n`;
+                  updateText(piece.id, next);
+                  caret.current = { id: piece.id, start: next.length, end: next.length };
+                  focusPiece(piece.id, next.length);
+                }}
                 onFocus={(event) => remember(piece.id, event.currentTarget)}
                 onSelect={(event) => remember(piece.id, event.currentTarget)}
                 onPaste={(event) => { pasteFieldText(event); }}
@@ -487,6 +560,12 @@ export const JournalCommentBox: FC<{
           <button type="button" aria-label={label} disabled={busy || held || pending || blocksOf(pieces).length === 0} onClick={send} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
         </div>
       </div>
+      {progress !== null ? (
+        <div className="mt-2" data-upload-progress>
+          <p className="mb-1 text-xs text-[#8a85a0]">{progress <= 0 ? 'Preparando...' : `Enviando ${Math.round(progress * 100)}%`}</p>
+          <div className="h-1 overflow-hidden rounded-full bg-[#ece6ff]"><div className="h-full bg-[#6644e0]" style={{ width: `${Math.round(progress * 100)}%` }} /></div>
+        </div>
+      ) : null}
       <ComposerExtras
         hideTrigger
         panel={panel}
@@ -498,6 +577,7 @@ export const JournalCommentBox: FC<{
           const next = `${row.text.slice(0, place.start)}${emoji}${row.text.slice(place.end)}`;
           updateText(row.id, next);
           caret.current = { id: row.id, start: place.start + emoji.length, end: place.start + emoji.length };
+          focusPiece(row.id, place.start + emoji.length);
         }}
         onSticker={(url) => insert({ id: generateId(), type: 'sticker', url, name: 'Figurinha' })}
         onGif={(url) => insert({ id: generateId(), type: 'gif', url, name: 'GIF' })}

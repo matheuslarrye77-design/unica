@@ -1,10 +1,11 @@
 import { ComposerEmojiText, EmojiText } from '@/components/Emoji';
+import { ImageCrop } from '@/components/journal/ImageCrop';
 import { FeedPhoto } from '@/components/social/PhotoGallery';
 import { fitComposerField } from '@/components/social/composerBreak';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { clipboardText, pasteFieldText } from '@/lib/fieldPaste';
-import { uploadMedia } from '@/lib/feed';
+import { classifyFile, uploadMedia } from '@/lib/feed';
 import { submitFeedback, type FeedbackItem, type SuggestionAttachment, type SuggestionBlock } from '@/lib/institution';
 import { Eye, ImagePlus, MessageSquare, Send, X } from 'lucide-react';
 import { useRef, useState, type ClipboardEvent, type FC } from 'react';
@@ -55,7 +56,7 @@ function messageOf(pieces: Piece[]) {
 
 export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) => void; onCreated?: (item: FeedbackItem) => void }> = ({ open, onOpenChange, onCreated }) => {
   const [destination, setDestination] = useState<FeedbackItem['destination']>('lideranca');
-  const [type, setType] = useState<FeedbackItem['type']>('feedback');
+  const [type, setType] = useState<FeedbackItem['type']>('sugestao');
   const [title, setTitle] = useState('');
   const [pieces, setPieces] = useState<Piece[]>([textPiece()]);
   const [anonymous, setAnonymous] = useState(false);
@@ -63,6 +64,7 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
   const [preview, setPreview] = useState(false);
   const [sending, setSending] = useState(false);
   const [grown, setGrown] = useState<'title' | 'desc' | null>(null);
+  const [crops, setCrops] = useState<File[]>([]);
   const imageRef = useRef<HTMLInputElement>(null);
   const caret = useRef({ id: '', start: 0, end: 0 });
   const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
@@ -86,16 +88,17 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
     setPieces([textPiece()]);
     setAnonymous(false);
     setDestination('lideranca');
-    setType('feedback');
+    setType('sugestao');
     setPreview(false);
     setGrown(null);
+    setCrops([]);
   }
 
   function close(next: boolean) {
+    if (!next && crops.length) return;
     if (!next) {
       setSending(false);
-      setPreview(false);
-      setGrown(null);
+      reset();
     }
     onOpenChange(next);
   }
@@ -110,8 +113,8 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
       onCreated?.(saved.feedback);
       window.dispatchEvent(new CustomEvent('unica-suggestion', { detail: saved.feedback }));
       onOpenChange(false);
-    } catch {
-      toast.error('Não foi possível enviar a sugestão.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Não foi possível enviar a sugestão.');
     } finally {
       setSending(false);
     }
@@ -165,28 +168,41 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
     });
   }
 
-  async function addImages(list: File[]) {
+  async function uploadImage(file: File) {
+    try {
+      setProgress(0);
+      const uploaded = await uploadMedia(file, setProgress);
+      if (uploaded.url) insertImage(uploaded.url, uploaded.name || file.name);
+    } catch {
+      toast.error('Não foi possível enviar a imagem.');
+    } finally {
+      setProgress(null);
+    }
+  }
+
+  function addImages(list: File[]) {
     const photos = list.filter((file) => (file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name)) && file.type !== 'image/svg+xml');
     if (!photos.length) {
       toast.error('Anexe somente imagens.');
       return;
     }
-    for (const file of photos) {
-      try {
-        setProgress(0);
-        const uploaded = await uploadMedia(file, setProgress);
-        if (uploaded.url) insertImage(uploaded.url, uploaded.name || file.name);
-      } catch {
-        toast.error('Não foi possível enviar a imagem.');
-      } finally {
-        setProgress(null);
-      }
+    const used = pieces.filter((piece) => piece.type === 'image').length + crops.length;
+    if (used + photos.length > 8) {
+      toast.error('Dá para enviar até 8 imagens.');
+      return;
     }
+    const gifs = photos.filter((file) => classifyFile(file) === 'gif');
+    const stills = photos.filter((file) => classifyFile(file) !== 'gif');
+    gifs.forEach((file) => void uploadImage(file));
+    if (stills.length) setCrops((current) => [...current, ...stills]);
   }
 
   function pasteMessage(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (clipboardText(event.clipboardData)) {
-      pasteFieldText(event);
+      const field = event.currentTarget;
+      const selected = Math.max(0, (field.selectionEnd ?? 0) - (field.selectionStart ?? 0));
+      const room = Math.max(0, MESSAGE_LIMIT - message.length + selected);
+      pasteFieldText(event, room);
       return;
     }
     const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
@@ -199,17 +215,21 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
     event.preventDefault();
     const id = Object.keys(fields.current).find((key) => fields.current[key] === event.currentTarget);
     if (id) remember(id, event.currentTarget);
-    void addImages(fromItems);
+    addImages(fromItems);
   }
 
-  const written = pieces.filter((piece): piece is Extract<Piece, { type: 'text' }> => piece.type === 'text').map((piece) => piece.text).join('').length;
+  const written = message.length;
 
   return (
+    <>
     <Dialog open={open} onOpenChange={close}>
       <DialogContent
         showCloseButton={false}
         overlayClassName="bg-[rgba(31,27,46,0.38)] backdrop-blur-none"
         className={`!flex max-h-[min(92vh,860px)] w-[min(520px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !overflow-hidden !rounded-[22px] !border-0 !bg-white !p-0 shadow-[0_30px_80px_-20px_rgba(79,51,184,0.45)] ${grown ? 'min-h-[min(78vh,640px)]' : ''}`}
+        onEscapeKeyDown={(event) => { if (crops.length) event.preventDefault(); }}
+        onPointerDownOutside={(event) => { if (crops.length || (event.target as HTMLElement | null)?.closest('[data-journal-overlay]')) event.preventDefault(); }}
+        onInteractOutside={(event) => { if (crops.length || (event.target as HTMLElement | null)?.closest('[data-journal-overlay]')) event.preventDefault(); }}
       >
         <div className="flex items-center justify-between px-[26px] pt-[22px] pb-4">
           <DialogTitle className="flex items-center gap-2.5 text-lg font-bold text-[#1f1b2e]">
@@ -226,10 +246,10 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#4f33b8] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">{destinations.find((item) => item.id === destination)?.label}</span>
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#4f33b8] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">{types.find((item) => item.id === type)?.label}</span>
               </div>
-              <h3 className="mb-1.5 text-base font-semibold break-words text-[#1f1b2e]">{title.trim()}</h3>
+              <h3 className="mb-1.5 text-base font-semibold break-words text-[#1f1b2e]"><EmojiText text={title.trim()} className="h-[1.05em] w-[1.05em]" /></h3>
               <div className="flex flex-col gap-2">
                 {pieces.map((piece) => piece.type === 'text'
-                  ? (piece.text.trim() ? <p key={piece.id} className="text-[13.5px] leading-normal break-words whitespace-pre-wrap text-[#4a4560]"><EmojiText text={piece.text} /></p> : null)
+                  ? (piece.text.trim() ? <p key={piece.id} className="text-[13.5px] leading-normal break-words whitespace-pre-wrap text-[#4a4560]"><EmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /></p> : null)
                   : <FeedPhoto key={piece.id} src={piece.url} alt={piece.name || 'Imagem'} className="rounded-xl" />)}
               </div>
               <small className="mt-3 block text-xs text-[#8a85a0]">{anonymous ? 'Será enviado anonimamente' : 'Será enviado com o seu nome'}</small>
@@ -284,7 +304,9 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
                         rows={index === 0 && pieces.length === 1 ? 3 : 1}
                         placeholder={index === 0 && !message && !images.length ? 'Escreva sua mensagem' : ''}
                         onChange={(event) => {
-                          const value = event.target.value.slice(0, MESSAGE_LIMIT);
+                          const others = pieces.filter((item) => item.type === 'text' && item.id !== piece.id).reduce((sum, item) => sum + (item.type === 'text' ? item.text.length : 0), 0);
+                          const room = Math.max(0, MESSAGE_LIMIT - others - Math.max(0, pieces.filter((item) => item.type === 'text').length - 1));
+                          const value = event.target.value.slice(0, room);
                           remember(piece.id, event.target);
                           setPieces((current) => current.map((item) => (item.id === piece.id && item.type === 'text' ? { ...item, text: value } : item)));
                           fitComposerField(event.target, Boolean(pieces[index + 1] && pieces[index + 1]?.type !== 'text'), 4000);
@@ -313,7 +335,7 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
                 ) : null}
                 <p className="mt-1 text-right text-[11.5px] text-[#8a85a0]">{written}/{MESSAGE_LIMIT}</p>
               </div>
-              <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[#4a4560] select-none">
+              <label className="relative flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[#4a4560] select-none">
                 <input type="checkbox" className="peer sr-only" checked={anonymous} onChange={(event) => setAnonymous(event.target.checked)} />
                 <span className="relative h-5 w-[34px] shrink-0 rounded-full bg-[#d9d5e8] transition peer-checked:bg-[#7c5cf5] after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(0,0,0,0.2)] after:transition peer-checked:after:translate-x-3.5" />
                 Enviar anonimamente
@@ -322,7 +344,7 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
           )}
         </div>
 
-        <input ref={imageRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files); }} />
+        <input ref={imageRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple className="hidden" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; addImages(files); }} />
         <div className="flex items-center justify-between gap-2 border-t border-[#e8e4f4] px-[26px] py-3.5">
           <div className="flex items-center gap-2">
             <button type="button" aria-label="Adicionar imagem" onMouseDown={rememberActive} onClick={() => imageRef.current?.click()} className="grid h-[42px] min-w-[42px] shrink-0 place-items-center rounded-full bg-white text-[#6644e0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:text-[#4f33b8]">
@@ -342,5 +364,14 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
         </div>
       </DialogContent>
     </Dialog>
+    {crops[0] ? (
+      <ImageCrop
+        key={`${crops[0].name}-${crops[0].size}-${crops[0].lastModified}-${crops.length}`}
+        file={crops[0]}
+        onCancel={() => setCrops((current) => current.slice(1))}
+        onConfirm={(file) => { setCrops((current) => current.slice(1)); void uploadImage(file); }}
+      />
+    ) : null}
+    </>
   );
 };

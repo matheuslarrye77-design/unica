@@ -1,7 +1,7 @@
-import { uploadMedia } from '@/lib/feed';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { actor, authHeaders, getDemoId } from '@/lib/session';
 import { generateId } from '@/lib/utils';
+import { toast } from 'sonner';
 
 
 export type JournalCategory = 'processos' | 'urgente' | 'social' | 'treinamentos';
@@ -30,11 +30,13 @@ export type JournalCommentBlock =
 export type JournalComment = {
   id: string;
   author: string;
+  authorId?: string;
   text: string;
   date: string;
   replyTo?: string;
   likes?: number;
   likedBy?: string[];
+  likedByIds?: string[];
   media?: JournalCommentMedia[];
   blocks?: JournalCommentBlock[];
 };
@@ -55,6 +57,7 @@ export type JournalArticle = {
   comments: JournalComment[];
   reactions: number;
   reactedBy: string[];
+  reactedByIds?: string[];
 };
 
 export type JournalDraft = {
@@ -89,36 +92,17 @@ export const COVER_LIBRARY = [
   { id: 'calendario', label: 'Calendário', src: '/jornal/capas/calendario.jpg' },
 ] as const;
 
-const LEGACY_COVERS: Record<string, string> = {
-  '/jornal/evento.svg': '/jornal/capas/evento.jpg',
-  '/jornal/processos.svg': '/jornal/capas/processos.jpg',
-  '/jornal/aviso.svg': '/jornal/capas/urgente.jpg',
-  '/jornal/reuniao.svg': '/jornal/capas/reuniao.jpg',
-  '/jornal/treinamento.svg': '/jornal/capas/treinamento.jpg',
-  '/jornal/palestra.svg': '/jornal/capas/palestra.jpg',
-  '/jornal/equipe.svg': '/jornal/capas/equipe.jpg',
-  '/jornal/calendario.svg': '/jornal/capas/calendario.jpg',
-  '/jornal/tecnologia.svg': '/jornal/capas/tecnologia.jpg',
-  '/jornal/megafone.svg': '/jornal/capas/evento.jpg',
-};
-
 export const PIN_LIMIT = 3;
 export const SAVE_LIMIT = 200;
 export const TITLE_LIMIT = 150;
 export const CONTENT_LIMIT = 10000;
-const STORAGE_KEY = 'unica-journal';
-const SAVED_KEY = 'unica-journal-saved';
-const COVERS_KEY = 'unica-journal-covers';
-const INLINE_KEY = 'unica-journal-inline';
-const JOURNAL_VERSION = 'foto-2026-10-15';
 
 export function categoryLocksDate(category: JournalCategory) {
   return category === 'processos' || category === 'urgente';
 }
 
 export function canManageJournal(user: { role: string; department?: string }) {
-  return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(user.role)
-    || /comunica/i.test(user.department ?? '');
+  return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(user.role);
 }
 
 export function categoryLabel(category: JournalCategory) {
@@ -130,29 +114,25 @@ const LIBRARY_COVER = /^\/jornal\/(?:capas\/|[^/]+\.svg$)/i;
 
 export type JournalCoverAsset = { id: string; url: string; createdAt: string };
 
-function readAssets(key: string): JournalCoverAsset[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(key) ?? '[]') as JournalCoverAsset[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
+let coverAssets: JournalCoverAsset[] = [];
+let inlineAssets: JournalCoverAsset[] = [];
+let deletedIds: string[] = [];
+let savedIds: string[] = [];
 
 export function journalCovers(): JournalCoverAsset[] {
-  return readAssets(COVERS_KEY);
+  return coverAssets;
 }
 
 export function resolveJournalAsset(value: string) {
   if (!value.startsWith('lib:')) return value;
   const id = value.slice(4);
   return journalCovers().find((item) => item.id === id)?.url
-    ?? readAssets(INLINE_KEY).find((item) => item.id === id)?.url
+    ?? inlineAssets.find((item) => item.id === id)?.url
     ?? '';
 }
 
 function writeCovers(next: JournalCoverAsset[]) {
-  localStorage.setItem(COVERS_KEY, JSON.stringify(next.slice(0, 40)));
+  coverAssets = next.slice(0, 40);
   notify();
 }
 
@@ -163,33 +143,46 @@ export function saveJournalCover(url: string) {
   return asset;
 }
 
-function replaceCoverUrl(id: string, url: string) {
-  writeCovers(journalCovers().map((item) => (item.id === id ? { ...item, url } : item)));
-}
-
 function durableCover(url: string) {
   return url.startsWith('/api/') || url.startsWith('/jornal/') || url.startsWith('https://') || url.startsWith('http://');
 }
 
 function shareableCovers() {
-  return journalCovers().filter((item) => durableCover(item.url));
+  const seen = new Set<string>();
+  return [...journalCovers(), ...inlineAssets].filter((item) => {
+    if (!item.id || seen.has(item.id) || !durableCover(item.url)) return false;
+    seen.add(item.id);
+    return true;
+  });
 }
 
 function adoptRemoteCovers(remote: JournalCoverAsset[]) {
-  const map = new Map<string, JournalCoverAsset>();
-  [...journalCovers(), ...remote].forEach((item) => {
-    if (!item.id || !item.url) return;
-    const current = map.get(item.id);
-    if (!current || (!durableCover(current.url) && durableCover(item.url))) map.set(item.id, item);
-  });
-  writeCovers([...map.values()].sort((left, right) => right.createdAt.localeCompare(left.createdAt)));
+  const remoteIds = new Set(remote.map((item) => item.id));
+  const localOnly = pushing || dirty ? coverAssets.filter((item) => !remoteIds.has(item.id) && durableCover(item.url)) : [];
+  writeCovers([...localOnly, ...remote].sort((left, right) => right.createdAt.localeCompare(left.createdAt)));
+}
+
+const pendingEditorCovers = new Map<string, string>();
+
+export function rememberJournalCover(articleId: string, cover: string) {
+  if (!articleId) return;
+  if (cover) pendingEditorCovers.set(articleId, cover);
+  else pendingEditorCovers.delete(articleId);
+}
+
+export function pendingJournalCover(articleId: string) {
+  return pendingEditorCovers.get(articleId) ?? '';
+}
+
+export function forgetJournalCover(articleId: string) {
+  if (articleId) pendingEditorCovers.delete(articleId);
 }
 
 export function saveJournalInline(url: string) {
   const asset: JournalCoverAsset = { id: generateId(), url, createdAt: new Date().toISOString() };
-  const next = [asset, ...readAssets(INLINE_KEY)].slice(0, 200);
-  localStorage.setItem(INLINE_KEY, JSON.stringify(next));
-  notify();
+  inlineAssets = [asset, ...inlineAssets].slice(0, 200);
+  if (durableCover(url)) writeCovers([asset, ...journalCovers().filter((item) => item.id !== asset.id)]);
+  else notify();
   return asset;
 }
 
@@ -198,17 +191,22 @@ export function deleteJournalCover(id: string) {
   pushJournal();
 }
 
-export function isUserCover(cover: string) {
+export function chosenCover(cover: string) {
   const value = resolveJournalAsset(cover.trim());
-  if (!value || LIBRARY_COVER.test(value)) return false;
-  return value.startsWith('data:image/') || value.startsWith('blob:') || value.startsWith('/api/') || value.startsWith('http://') || value.startsWith('https://') || value.startsWith('/');
+  if (!value || LIBRARY_COVER.test(value)) return '';
+  if (value.startsWith('data:image/') || value.startsWith('blob:') || value.startsWith('/api/') || value.startsWith('http://') || value.startsWith('https://') || value.startsWith('/')) return value;
+  return '';
+}
+
+export function isUserCover(cover: string) {
+  return Boolean(chosenCover(cover));
 }
 
 export function articleCover(article: Pick<JournalArticle, 'cover' | 'media'>) {
-  const cover = resolveJournalAsset(article.cover);
-  if (isUserCover(cover)) return cover;
-  const image = article.media.find((item) => item.kind === 'image' && isUserCover(item.url));
-  return image ? resolveJournalAsset(image.url) : '';
+  const cover = chosenCover(article.cover);
+  if (cover) return cover;
+  const image = article.media.find((item) => item.kind === 'image' && chosenCover(item.url));
+  return image ? chosenCover(image.url) : '';
 }
 
 const PIECE_MARK = /\{\{(?:img:lib:[a-z0-9]+|file:(?:video|audio|document):[^}]+)\}\}/g;
@@ -288,286 +286,18 @@ export function mediaKind(file: File): JournalMediaKind {
   return 'document';
 }
 
-const THREAD_LINES = ['Combinado.', 'Vou avisar a equipe.', 'Ficou claro.', 'Pode seguir assim.'];
-const THREAD_VOICES = ['Ana Santos', 'Caio Mendes', 'João Ferreira', 'Lívia Ramos'];
-
-function thread(prefix: string, count: number): JournalComment[] {
-  return Array.from({ length: count }, (_, index) => ({
-    id: `${prefix}-${index + 1}`,
-    author: THREAD_VOICES[index % THREAD_VOICES.length],
-    text: THREAD_LINES[index % THREAD_LINES.length],
-    date: '2026-10-14T15:00:00.000Z',
-  }));
-}
-
-const seed: JournalArticle[] = [
-  {
-    id: 'j-roteiro',
-    title: 'Roteiro da integração de novos colaboradores',
-    content: 'O roteiro de integração apresenta a Única, as áreas e o primeiro mês de quem chega.\n\nA visita começa na recepção, segue pela Comunicação e termina com o time de destino. O material de apoio fica nesta publicação.',
-    category: 'social',
-    cover: '/jornal/capas/integracao.jpg',
-    date: '2026-10-14T18:00:00.000Z',
-    author: 'Helena Duarte',
-    status: 'published',
-    pinned: true,
-    pinnedAt: '2026-10-14T09:00:00.000Z',
-    media: [],
-    comments: thread('roteiro', 24),
-    reactions: 1,
-    reactedBy: [],
-  },
-  {
-    id: 'j-atualizacao',
-    title: 'Atualização dos processos internos',
-    content: 'Os processos internos foram revisados para deixar cada etapa com um responsável e um prazo visível.\n\nA planilha de acompanhamento passa a ser a referência única. A orientação anterior deixa de valer.',
-    category: 'processos',
-    cover: '/jornal/capas/teclado.jpg',
-    date: '2026-10-13T18:00:00.000Z',
-    author: 'João Ferreira',
-    status: 'published',
-    pinned: true,
-    pinnedAt: '2026-10-13T18:00:00.000Z',
-    media: [],
-    comments: thread('atualizacao', 11),
-    reactions: 0,
-    reactedBy: [],
-  },
-  {
-    id: 'j-manutencao',
-    title: 'Manutenção no sistema de acesso',
-    content: 'O sistema de acesso entra em manutenção para atualizar as credenciais e o registro de entrada.\n\nDurante a janela, use a recepção para liberar visitantes. O retorno previsto é no mesmo dia.',
-    category: 'urgente',
-    cover: '/jornal/capas/monitores.jpg',
-    date: '2026-10-13T16:00:00.000Z',
-    author: 'Helena Duarte',
-    status: 'published',
-    pinned: true,
-    pinnedAt: '2026-10-13T16:00:00.000Z',
-    media: [],
-    comments: thread('manutencao', 18),
-    reactions: 1,
-    reactedBy: [],
-  },
-  {
-    id: 'j-endo',
-    title: 'Campanha de Endomarketing — Juntos somos mais fortes',
-    content: 'A campanha de endomarketing começa nesta semana. A ideia é celebrar o que a equipe já construiu e deixar visível o que vem pela frente.\n\nParticipe das ações no auditório, acompanhe os comunicados e compartilhe um registro do seu time. As peças oficiais ficam disponíveis para quem for publicar nos canais internos.\n\nQuem quiser sugerir uma história da própria área pode falar com a Comunicação.',
-    category: 'social',
-    cover: '/jornal/fotos/equipe.jpg',
-    date: '2026-10-14T12:00:00.000Z',
-    author: 'Helena Duarte',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [{ id: 'c1', author: 'Ana Santos', text: 'A equipe de Design já separou os registros da semana.', date: '2026-10-14T12:00:00.000Z' }],
-    reactions: 24,
-    reactedBy: [],
-  },
-  {
-    id: 'j-matricula',
-    title: 'Novo procedimento de matrícula',
-    content: 'O fluxo de matrícula muda a partir desta segunda. O registro da aluna ou do aluno passa a ser conferido em duas etapas antes da confirmação.\n\nA primeira etapa continua na secretaria. A segunda é a validação acadêmica, que precisa estar concluída no mesmo dia.\n\nO passo a passo completo está descrito abaixo e substitui a orientação anterior.',
-    category: 'processos',
-    cover: '/jornal/fotos/processos.jpg',
-    date: '2026-10-13T14:00:00.000Z',
-    author: 'João Ferreira',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [],
-    reactions: 11,
-    reactedBy: [],
-  },
-  {
-    id: 'j-sistemas',
-    title: 'Interrupção programada dos sistemas',
-    content: 'Na quinta-feira, das 22h às 23h30, o ambiente acadêmico ficará indisponível para manutenção.\n\nSalve os registros em andamento antes desse horário. Atendimentos presenciais seguem normalmente.\n\nSe algo continuar fora depois das 23h30, avise a coordenação imediatamente.',
-    category: 'urgente',
-    cover: '/jornal/capas/urgente.jpg',
-    date: '2026-10-13T12:00:00.000Z',
-    author: 'Helena Duarte',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [{ id: 'c2', author: 'Caio Mendes', text: 'Vou avisar o atendimento da noite.', date: '2026-10-13T12:00:00.000Z' }],
-    reactions: 18,
-    reactedBy: [],
-  },
-  {
-    id: 'j-reuniao',
-    title: 'Reunião geral na sexta',
-    content: 'Na sexta, às 14h, a reunião geral acontece no auditório principal. A pauta cobre a campanha interna, o calendário do semestre e um ponto trazido por cada área.\n\nLevem uma decisão que o time precisa tomar junto. A duração prevista é de uma hora.',
-    category: 'social',
-    cover: '/jornal/capas/reuniao.jpg',
-    date: '2026-10-12T15:00:00.000Z',
-    author: 'Helena Duarte',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [],
-    reactions: 9,
-    reactedBy: [],
-  },
-  {
-    id: 'j-produto',
-    title: 'Treinamento de produto para quem entrou neste semestre',
-    content: 'O treinamento de produto acontece no dia 17 de outubro, das 14h às 16h, na Sala 2 do bloco acadêmico.\n\nÉ voltado para quem entrou neste semestre. As vagas são limitadas e a presença precisa ser confirmada no calendário.\n\nO material de apoio fica nesta publicação depois do encontro.',
-    category: 'treinamentos',
-    cover: '/jornal/capas/treinamento.jpg',
-    date: '2026-10-11T15:00:00.000Z',
-    author: 'Lívia Ramos',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [],
-    reactions: 7,
-    reactedBy: [],
-  },
-  {
-    id: 'j-palestra',
-    title: 'Palestra de integração das áreas acadêmicas',
-    content: 'Na próxima terça, a palestra de integração reúne secretaria, coordenação e comunicação. O tema é como uma informação sai da área e chega ao restante da empresa sem se perder.\n\nO encontro é aberto. Chegue alguns minutos antes para acomodar a equipe.',
-    category: 'processos',
-    cover: '/jornal/capas/palestra.jpg',
-    date: '2026-10-10T15:00:00.000Z',
-    author: 'Marina Costa',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [],
-    reactions: 6,
-    reactedBy: [],
-  },
-  {
-    id: 'j-workshop',
-    title: 'Workshop de atendimento ao aluno',
-    content: 'O workshop cobre as conversas mais comuns do balcão: rematrícula, documentos pendentes e mudança de turma.\n\nHaverá exercícios curtos e um roteiro para levar de volta à equipe. Quem já participou da edição anterior pode ir só ao segundo horário.',
-    category: 'treinamentos',
-    cover: '/jornal/capas/treinamento.jpg',
-    date: '2026-10-09T15:00:00.000Z',
-    author: 'Lívia Ramos',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [],
-    reactions: 4,
-    reactedBy: [],
-  },
-  {
-    id: 'j-fechamento',
-    title: 'Orientações para o fechamento do mês',
-    content: 'Antes do fechamento, cada área confere pendências abertas e registra o que ficou para o mês seguinte.\n\nO prazo interno é a última sexta útil. Documentos sem responsável não entram no fechamento e voltam para a área de origem.',
-    category: 'processos',
-    cover: '/jornal/capas/processos.jpg',
-    date: '2026-10-08T15:00:00.000Z',
-    author: 'João Ferreira',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [],
-    reactions: 5,
-    reactedBy: [],
-  },
-  {
-    id: 'j-confraternizacao',
-    title: 'Confraternização da equipe no fim do mês',
-    content: 'A confraternização será na área comum, depois do expediente, no último dia útil do mês.\n\nA presença é livre. Quem tiver restrição alimentar pode avisar a Comunicação até a semana anterior.',
-    category: 'social',
-    cover: '/jornal/capas/equipe.jpg',
-    date: '2026-10-07T15:00:00.000Z',
-    author: 'Ana Santos',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [],
-    reactions: 15,
-    reactedBy: [],
-  },
-  {
-    id: 'j-calendario',
-    title: 'Calendário acadêmico do semestre',
-    content: 'O calendário do semestre foi atualizado com feriados, recessos e as datas de conselho. A versão anterior deixa de valer.\n\nUse esta publicação como referência quando for marcar reunião ou treinamento em cima de um dia letivo.',
-    category: 'processos',
-    cover: '/jornal/capas/calendario.jpg',
-    date: '2026-10-06T15:00:00.000Z',
-    author: 'Matheus Larrie',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [],
-    reactions: 8,
-    reactedBy: [],
-  },
-  {
-    id: 'j-tecnologia',
-    title: 'Canal único para chamados de tecnologia',
-    content: 'Pedidos de acesso, equipamento e sistema passam a entrar por um único canal. Mensagens soltas no chat deixam de valer como abertura de chamado.\n\nDescreva o que parou, quem é afetado e desde quando. Isso encurta o retorno.',
-    category: 'urgente',
-    cover: '/jornal/capas/tecnologia.jpg',
-    date: '2026-10-05T15:00:00.000Z',
-    author: 'Caio Mendes',
-    status: 'published',
-    pinned: false,
-    media: [],
-    comments: [],
-    reactions: 3,
-    reactedBy: [],
-  },
-];
-
-const RETIRED_DRAFT_IDS = ['j-rascunho'];
-
-const DELETED_KEY = 'unica-journal-deleted';
-const READY_KEY = 'unica-journal-ready';
-
 function readDeleted(): string[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(DELETED_KEY) ?? '[]') as unknown;
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
-  } catch {
-    return [];
-  }
+  return deletedIds;
 }
 
 function rememberDeleted(id: string) {
-  const next = [...new Set([...readDeleted(), id])];
-  localStorage.setItem(DELETED_KEY, JSON.stringify(next));
+  deletedIds = [...new Set([...deletedIds, id])];
 }
 
-function foldAuthor(value: string) {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
-}
-
-function restorePublishedAuthors(list: JournalArticle[]) {
-  if (typeof window === 'undefined') return list;
-  const me = actor();
-  const mine = me.name.trim();
-  if (!mine || foldAuthor(mine) === foldAuthor('Matheus Larrie') || !canManageJournal(me)) return list;
-  const seedIds = new Set(seed.map((article) => article.id));
-  let changed = false;
-  const next = list.map((article) => {
-    if (seedIds.has(article.id) || foldAuthor(article.author) !== foldAuthor('Matheus Larrie')) return article;
-    changed = true;
-    return { ...article, author: mine, authorId: me.id };
-  });
-  return changed ? next : list;
-}
-
-let articles = readStored();
-const restoredAtStart = restorePublishedAuthors(articles);
-if (restoredAtStart !== articles) {
-  articles = restoredAtStart;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(articles));
-    localStorage.setItem(READY_KEY, '1');
-  } catch {
-    /* a lista restaurada continua na memória */
-  }
-}
+let articles: JournalArticle[] = [];
 
 function parkDescriptionImages() {
-  const covers = readAssets(COVERS_KEY);
+  const covers = coverAssets;
   if (!covers.length) return;
   const coverIds = new Set(articles.flatMap((article) => (article.cover.startsWith('lib:') ? [article.cover.slice(4)] : [])));
   const descriptionIds = new Set<string>();
@@ -580,68 +310,29 @@ function parkDescriptionImages() {
   if (!moveIds.size) return;
   const moving = covers.filter((item) => moveIds.has(item.id));
   if (!moving.length) return;
-  const inline = readAssets(INLINE_KEY);
-  const known = new Set(inline.map((item) => item.id));
-  localStorage.setItem(COVERS_KEY, JSON.stringify(covers.filter((item) => !moveIds.has(item.id))));
-  localStorage.setItem(INLINE_KEY, JSON.stringify([...moving.filter((item) => !known.has(item.id)), ...inline]));
+  const known = new Set(inlineAssets.map((item) => item.id));
+  coverAssets = covers.filter((item) => !moveIds.has(item.id));
+  inlineAssets = [...moving.filter((item) => !known.has(item.id)), ...inlineAssets];
 }
 
 parkDescriptionImages();
 const listeners = new Set<() => void>();
 
-function readStored(): JournalArticle[] {
-  try {
-    const ready = localStorage.getItem(READY_KEY) === '1';
-    if (localStorage.getItem('unica-journal-version') !== JOURNAL_VERSION) {
-      localStorage.setItem('unica-journal-version', JOURNAL_VERSION);
-    }
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return ready ? [] : seed;
-    const parsed = JSON.parse(raw) as JournalArticle[];
-    if (!Array.isArray(parsed)) return ready ? [] : seed;
-    if (parsed.length === 0) return [];
-    let changed = false;
-    const migrated = parsed.map((article) => {
-      let next = article;
-      const cover = article.id === 'j-atualizacao' && article.cover === '/jornal/fotos/processos.jpg'
-        ? '/jornal/capas/teclado.jpg'
-        : article.cover === '/jornal/capas/evento.jpg'
-          ? '/jornal/fotos/equipe.jpg'
-          : article.id === 'j-matricula' && article.cover === '/jornal/capas/processos.jpg'
-            ? '/jornal/fotos/processos.jpg'
-            : LEGACY_COVERS[article.cover];
-      if (cover && cover !== article.cover) next = { ...next, cover };
-      if (next.pinned && !next.pinnedAt) next = { ...next, pinnedAt: next.date };
-      if (next.id === 'j-rascunho' && next.title === 'Roteiro da integração de novos colaboradores') next = { ...next, title: 'Rascunho do roteiro de boas-vindas' };
-      if (next !== article) changed = true;
-      return next;
-    });
-    const blocked = new Set([...readDeleted(), ...RETIRED_DRAFT_IDS]);
-    const kept = migrated.filter((article) => !blocked.has(article.id));
-    if (changed || kept.length !== migrated.length) {
-      const deleted = [...new Set([...readDeleted(), ...RETIRED_DRAFT_IDS.filter((id) => migrated.some((article) => article.id === id))])];
-      localStorage.setItem(DELETED_KEY, JSON.stringify(deleted));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
-      localStorage.setItem(READY_KEY, '1');
-    }
-    return kept;
-  } catch {
-    return seed;
-  }
-}
-
 function commit(next: JournalArticle[]) {
-  const previous = articles;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    localStorage.setItem(READY_KEY, '1');
-  } catch {
-    articles = previous;
-    throw new Error('storage');
+  if (typeof window !== 'undefined' && !remoteReady) {
+    toast.error('O jornal ainda está carregando.');
+    return false;
   }
+  const previous = articles;
   articles = next;
   listeners.forEach((listener) => listener());
-  pushJournal();
+  void pushJournal().then((saved) => {
+    if (saved) return;
+    articles = previous;
+    listeners.forEach((listener) => listener());
+    toast.error('Os dados não foram salvos.');
+  });
+  return true;
 }
 
 function notify() {
@@ -740,44 +431,61 @@ export function saveJournalArticle(draft: JournalDraft, id?: string) {
     status: draft.status,
     pinned: false,
     pinnedAt: current?.pinnedAt,
-    media: draft.media,
+    media: draft.media.slice(0, 8),
     comments: current?.comments ?? [],
     reactions: current?.reactions ?? 0,
     reactedBy: current?.reactedBy ?? [],
+    ...(current?.reactedByIds ? { reactedByIds: current.reactedByIds } : {}),
   };
+  if (draft.media.length > 8) {
+    toast.error('A publicação pode ter até 8 arquivos.');
+    return { ok: false as const, article: current ?? next, replacedId: undefined };
+  }
   const listed = id ? articles.map((article) => (article.id === id ? next : article)) : [next, ...articles];
   const pinned = withPin(listed, articleId, draft.pinned && draft.status === 'published', current?.pinned ? current.pinnedAt : undefined);
-  commit(pinned.list);
-  return { article: pinned.list.find((article) => article.id === articleId) ?? next, replacedId: pinned.replacedId };
+  if (!commit(pinned.list)) return { ok: false as const, article: current ?? next, replacedId: undefined };
+  return { ok: true as const, article: pinned.list.find((article) => article.id === articleId) ?? next, replacedId: pinned.replacedId };
 }
 
 function writeSaved(ids: string[]) {
-  const next = [...new Set(ids.filter((item) => typeof item === 'string' && item))].slice(0, SAVE_LIMIT);
-  localStorage.setItem(SAVED_KEY, JSON.stringify(next));
+  savedIds = [...new Set(ids.filter((item) => typeof item === 'string' && item))].slice(0, SAVE_LIMIT);
   notify();
-  return next;
+  return savedIds;
 }
 
-function pushSaved(ids: string[]) {
-  if (typeof window === 'undefined') return;
-  void fetch('/api/journal/saved', {
-    method: 'PUT',
-    credentials: 'include',
-    headers: journalHeaders(),
-    body: JSON.stringify({ ids }),
-  }).catch(() => undefined);
+async function pushSaved(ids: string[]) {
+  if (typeof window === 'undefined') return false;
+  try {
+    const response = await fetch('/api/journal/saved', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: journalHeaders(),
+      body: JSON.stringify({ ids }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 function dropSaved(id: string) {
-  const saved = writeSaved(savedJournalIds().filter((item) => item !== id));
-  pushSaved(saved);
+  const previous = savedJournalIds();
+  const saved = writeSaved(previous.filter((item) => item !== id));
+  void pushSaved(saved).then((ok) => {
+    if (ok) return;
+    writeSaved(previous);
+    toast.error('Não foi possível atualizar os salvos.');
+  });
 }
 
 export function deleteJournalArticle(id: string) {
   const current = articles.find((article) => article.id === id);
   if (!current || current.status !== 'draft') return false;
   rememberDeleted(id);
-  commit(articles.filter((article) => article.id !== id));
+  if (!commit(articles.filter((article) => article.id !== id))) {
+    deletedIds = deletedIds.filter((item) => item !== id);
+    return false;
+  }
   dropSaved(id);
   return true;
 }
@@ -785,22 +493,23 @@ export function deleteJournalArticle(id: string) {
 export function archiveJournalArticle(id: string) {
   const current = articles.find((article) => article.id === id);
   if (!current || current.status !== 'published') return false;
-  commit(articles.map((article) => (article.id === id ? { ...article, status: 'removed' as const, pinned: false, pinnedAt: undefined } : article)));
-  return true;
+  return commit(articles.map((article) => (article.id === id ? { ...article, status: 'removed' as const, pinned: false, pinnedAt: undefined } : article)));
 }
 
 export function restoreJournalArticle(id: string) {
   const current = articles.find((article) => article.id === id);
   if (!current || current.status !== 'removed') return false;
-  commit(articles.map((article) => (article.id === id ? { ...article, status: 'published' as const, pinned: false, pinnedAt: undefined } : article)));
-  return true;
+  return commit(articles.map((article) => (article.id === id ? { ...article, status: 'published' as const, pinned: false, pinnedAt: undefined } : article)));
 }
 
 export function purgeJournalArticle(id: string) {
   const current = articles.find((article) => article.id === id);
   if (!current || current.status !== 'removed') return false;
   rememberDeleted(id);
-  commit(articles.filter((article) => article.id !== id));
+  if (!commit(articles.filter((article) => article.id !== id))) {
+    deletedIds = deletedIds.filter((item) => item !== id);
+    return false;
+  }
   dropSaved(id);
   return true;
 }
@@ -809,17 +518,12 @@ export function toggleJournalPin(id: string) {
   const article = articles.find((item) => item.id === id);
   if (!article || article.status !== 'published') return { ok: false as const };
   const pinned = withPin(articles, id, !article.pinned, article.pinned ? article.pinnedAt : undefined);
-  commit(pinned.list);
+  if (!commit(pinned.list)) return { ok: false as const };
   return { ok: true as const, pinned: !article.pinned, replacedId: pinned.replacedId };
 }
 
 function readSavedIds() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]') as string[];
-    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : [];
-  } catch {
-    return [];
-  }
+  return savedIds;
 }
 
 export function savedJournalIds() {
@@ -829,63 +533,113 @@ export function savedJournalIds() {
 export function trimSavedJournal() {
   const ids = readSavedIds();
   if (ids.length <= SAVE_LIMIT) return ids;
-  const next = ids.slice(0, SAVE_LIMIT);
-  localStorage.setItem(SAVED_KEY, JSON.stringify(next));
-  notify();
-  return next;
+  return writeSaved(ids.slice(0, SAVE_LIMIT));
 }
 
 export function toggleJournalSave(id: string) {
+  if (typeof window !== 'undefined' && !remoteReady) {
+    toast.error('O jornal ainda está carregando.');
+    return savedJournalIds().includes(id);
+  }
   const current = readSavedIds();
   const next = writeSaved(current.includes(id) ? current.filter((item) => item !== id) : [id, ...current]);
-  pushSaved(next);
+  void pushSaved(next).then((saved) => {
+    if (saved) return;
+    writeSaved(current);
+    toast.error('Não foi possível salvar a publicação.');
+  });
   return next.includes(id);
 }
 
-export function toggleJournalReaction(id: string, name: string) {
+function reactedByUser(article: JournalArticle, name: string, userId?: string) {
+  if (userId && (article.reactedByIds ?? []).includes(userId)) return true;
+  return article.reactedBy.includes(name);
+}
+
+export function journalReacted(article: JournalArticle, name: string, userId?: string) {
+  return reactedByUser(article, name, userId);
+}
+
+export function journalCommentLiked(comment: JournalComment, name: string, userId?: string) {
+  if (userId && (comment.likedByIds ?? []).includes(userId)) return true;
+  return (comment.likedBy ?? []).includes(name);
+}
+
+export function journalCommentMine(comment: JournalComment, name: string, userId?: string) {
+  if (comment.authorId) return Boolean(userId) && comment.authorId === userId;
+  return comment.author === name;
+}
+
+export function toggleJournalReaction(id: string, name: string, userId?: string) {
   commit(articles.map((article) => {
     if (article.id !== id) return article;
-    const reacted = article.reactedBy.includes(name);
+    const reacted = reactedByUser(article, name, userId);
+    const reactedBy = reacted ? article.reactedBy.filter((person) => person !== name) : [...article.reactedBy, name];
+    const reactedByIds = userId
+      ? (reacted ? (article.reactedByIds ?? []).filter((item) => item !== userId) : [...new Set([...(article.reactedByIds ?? []), userId])])
+      : article.reactedByIds;
     return {
       ...article,
-      reactedBy: reacted ? article.reactedBy.filter((person) => person !== name) : [...article.reactedBy, name],
+      reactedBy,
+      ...(reactedByIds ? { reactedByIds } : {}),
       reactions: Math.max(0, article.reactions + (reacted ? -1 : 1)),
     };
   }));
 }
 
-export function addJournalComment(id: string, author: string, text: string, replyTo?: string, media?: JournalCommentMedia[], blocks?: JournalCommentBlock[]) {
+export function addJournalComment(id: string, author: string, text: string, replyTo?: string, media?: JournalCommentMedia[], blocks?: JournalCommentBlock[], authorId?: string) {
+  const plain = text.trim();
+  if (plain.length > 2000) {
+    toast.error('O comentário pode ter até 2000 caracteres.');
+    return false;
+  }
   const pieces = (media ?? []).filter((item) => item.url && !item.url.startsWith('blob:')).slice(0, 8);
   const saved: JournalCommentBlock[] = [];
   (blocks ?? []).forEach((block) => {
     if (saved.length >= 24) return;
     if (block.type === 'text') {
-      const text = block.text.slice(0, 2000);
-      if (text.trim() || text.includes('\n')) saved.push({ type: 'text', text });
+      if (block.text.length > 2000) return;
+      if (block.text.trim() || block.text.includes('\n')) saved.push({ type: 'text', text: block.text });
       return;
     }
     if (block.url && !block.url.startsWith('blob:')) saved.push(block);
   });
+  if ((blocks ?? []).some((block) => block.type === 'text' && block.text.length > 2000)) {
+    toast.error('O comentário pode ter até 2000 caracteres.');
+    return false;
+  }
   const comment: JournalComment = {
     id: generateId(),
     author,
-    text: text.trim(),
+    ...(authorId ? { authorId } : {}),
+    text: plain,
     date: new Date().toISOString(),
     replyTo,
     likes: 0,
     likedBy: [],
+    likedByIds: [],
     media: pieces,
     ...(saved.length ? { blocks: saved } : {}),
   };
-  if (!comment.text && pieces.length === 0 && saved.length === 0) return;
-  commit(articles.map((article) => (article.id === id ? { ...article, comments: [...article.comments, comment] } : article)));
+  if (!comment.text && pieces.length === 0 && saved.length === 0) return false;
+  const current = articles.find((article) => article.id === id);
+  if ((current?.comments.length ?? 0) >= 200) {
+    toast.error('Esta publicação já tem 200 comentários.');
+    return false;
+  }
+  return commit(articles.map((article) => (article.id === id ? { ...article, comments: [...article.comments, comment] } : article)));
 }
 
 export function deleteJournalComment(articleId: string, commentId: string) {
-  commit(articles.map((article) => (article.id === articleId ? { ...article, comments: article.comments.filter((comment) => comment.id !== commentId && comment.replyTo !== commentId) } : article)));
+  const article = articles.find((item) => item.id === articleId);
+  const comment = article?.comments.find((item) => item.id === commentId);
+  if (!article || !comment) return false;
+  const me = actor();
+  if (!journalCommentMine(comment, me.name, me.id) && !canManageJournal(me)) return false;
+  return commit(articles.map((item) => (item.id === articleId ? { ...item, comments: item.comments.filter((entry) => entry.id !== commentId && entry.replyTo !== commentId) } : item)));
 }
 
-export function toggleJournalCommentLike(articleId: string, commentId: string, name: string) {
+export function toggleJournalCommentLike(articleId: string, commentId: string, name: string, userId?: string) {
   commit(articles.map((article) => {
     if (article.id !== articleId) return article;
     return {
@@ -893,9 +647,11 @@ export function toggleJournalCommentLike(articleId: string, commentId: string, n
       comments: article.comments.map((comment) => {
         if (comment.id !== commentId) return comment;
         const likedBy = comment.likedBy ?? [];
-        const liked = likedBy.includes(name);
+        const likedByIds = comment.likedByIds ?? [];
+        const liked = journalCommentLiked(comment, name, userId);
         const next = liked ? likedBy.filter((person) => person !== name) : [...likedBy, name];
-        return { ...comment, likedBy: next, likes: next.length };
+        const nextIds = userId ? (liked ? likedByIds.filter((item) => item !== userId) : [...new Set([...likedByIds, userId])]) : likedByIds;
+        return { ...comment, likedBy: next, likedByIds: nextIds, likes: Math.max(0, (comment.likes ?? 0) + (liked ? -1 : 1)) };
       }),
     };
   }));
@@ -905,7 +661,7 @@ let remoteReady = false;
 let coversReady = false;
 let dirty = false;
 let pushing = false;
-let pushTries = 0;
+let journalWrite = 0;
 
 function journalHeaders() {
   return { ...authHeaders(), ...(LOGIN_REQUIRED ? {} : { 'x-unica-demo': getDemoId() }) };
@@ -917,67 +673,80 @@ function isArticle(value: unknown): value is JournalArticle {
   return typeof item.id === 'string' && typeof item.title === 'string' && typeof item.status === 'string';
 }
 
-function pushJournal() {
-  if (typeof window === 'undefined') return;
-  if (!remoteReady || pushing) {
+let pushWait: Promise<boolean> | null = null;
+let hydrateWait: Promise<void> | null = null;
+
+async function pushJournal(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (!remoteReady) {
     dirty = true;
-    return;
+    await hydrateJournal();
+    if (!remoteReady) return false;
+  }
+  if (pushing && pushWait) {
+    dirty = true;
+    await pushWait;
+    if (!dirty && articles) return true;
+    return pushJournal();
   }
   dirty = false;
   pushing = true;
   const snapshot = articles;
   const deletedIds = readDeleted();
-  void fetch('/api/journal', {
-    method: 'PUT',
-    credentials: 'include',
-    headers: journalHeaders(),
-    body: JSON.stringify({ articles: snapshot, deletedIds, ...(coversReady ? { covers: shareableCovers() } : {}) }),
-  }).then((response) => {
-    pushing = false;
-    if (!response.ok) {
-      if (response.status >= 500) {
-        pushTries += 1;
+  pushWait = (async () => {
+    try {
+      const response = await fetch('/api/journal', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: journalHeaders(),
+        body: JSON.stringify({ articles: snapshot, deletedIds, ...(coversReady ? { covers: shareableCovers() } : {}) }),
+      });
+      pushing = false;
+      if (!response.ok) {
         dirty = true;
-        if (pushTries < 3) window.setTimeout(() => { if (dirty) pushJournal(); }, 2000);
+        return false;
       }
-      return;
+      journalWrite += 1;
+      if (dirty || articles !== snapshot) return pushJournal();
+      return true;
+    } catch {
+      pushing = false;
+      dirty = true;
+      return false;
+    } finally {
+      pushWait = null;
     }
-    pushTries = 0;
-    if (dirty || articles !== snapshot) pushJournal();
-  }).catch(() => {
-    pushing = false;
-    pushTries += 1;
-    dirty = true;
-    if (pushTries >= 3) return;
-    window.setTimeout(() => { if (dirty) pushJournal(); }, 2000);
-  });
+  })();
+  return pushWait;
 }
 
 function adoptJournal(list: JournalArticle[]) {
   articles = list;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    localStorage.setItem(READY_KEY, '1');
-  } catch {
-    /* the screen keeps the list even if the browser cache is full */
-  }
   listeners.forEach((listener) => listener());
 }
 
 async function hydrateJournal() {
   if (typeof window === 'undefined') return;
+  if (hydrateWait) return hydrateWait;
+  hydrateWait = runHydrate().finally(() => {
+    hydrateWait = null;
+  });
+  return hydrateWait;
+}
+
+async function runHydrate() {
+  const seen = journalWrite;
   try {
     const response = await fetch('/api/journal', { credentials: 'include', headers: journalHeaders() });
-    if (!response.ok) return;
-    const data = await response.json() as { initialized?: boolean; articles?: unknown[]; deletedIds?: unknown[]; savedIds?: unknown[]; covers?: unknown[] };
-    const remoteSaved = Array.isArray(data.savedIds) ? data.savedIds.filter((id): id is string => typeof id === 'string') : [];
-    const localSaved = readSavedIds();
-    if (!remoteSaved.length && localSaved.length) pushSaved(localSaved);
-    else if (!localSaved.length && remoteSaved.length) writeSaved(remoteSaved);
-    else if (localSaved.join('|') !== remoteSaved.join('|')) {
-      const merged = writeSaved([...localSaved, ...remoteSaved]);
-      pushSaved(merged);
+    if (!response.ok) {
+      remoteReady = false;
+      return;
     }
+    const data = await response.json() as { initialized?: boolean; articles?: unknown[]; deletedIds?: unknown[]; savedIds?: unknown[]; covers?: unknown[] };
+    if (remoteReady && (seen !== journalWrite || pushing || dirty)) return;
+    if (!data.initialized || !Array.isArray(data.articles)) return;
+    const remoteSaved = Array.isArray(data.savedIds) ? data.savedIds.filter((id): id is string => typeof id === 'string') : [];
+    writeSaved(remoteSaved);
     const remoteCovers = Array.isArray(data.covers) ? data.covers.flatMap((item) => {
       if (!item || typeof item !== 'object') return [];
       const row = item as { id?: unknown; url?: unknown; createdAt?: unknown };
@@ -990,59 +759,17 @@ async function hydrateJournal() {
     adoptRemoteCovers(remoteCovers);
     coversReady = true;
     const remoteDeleted = Array.isArray(data.deletedIds) ? data.deletedIds.filter((id): id is string => typeof id === 'string') : [];
-    const localIds = new Set(articles.map((article) => article.id));
-    const trackDeletions = localStorage.getItem(STORAGE_KEY) !== null || localStorage.getItem(READY_KEY) === '1';
-    const remoteDrafts = Array.isArray(data.articles) ? data.articles.filter(isArticle).filter((article) => article.status === 'draft').map((article) => article.id) : [];
-    const droppedDrafts = trackDeletions ? remoteDrafts.filter((id) => !localIds.has(id)) : [];
-    const deleted = [...new Set([...readDeleted(), ...remoteDeleted, ...RETIRED_DRAFT_IDS, ...droppedDrafts])];
-    localStorage.setItem(DELETED_KEY, JSON.stringify(deleted));
-    const blocked = new Set(deleted);
-    const seedIds = new Set(seed.map((article) => article.id));
-    if (data.initialized && Array.isArray(data.articles)) {
-      const remote = data.articles.filter(isArticle).filter((article) => !blocked.has(article.id));
-      const remoteIds = new Set(remote.map((article) => article.id));
-      const localById = new Map(articles.map((article) => [article.id, article]));
-      const extras = articles.filter((article) => !remoteIds.has(article.id) && !blocked.has(article.id) && (dirty || !seedIds.has(article.id)));
-      const merged = dirty || extras.length
-        ? [...extras, ...remote.map((article) => (dirty && localById.has(article.id) ? localById.get(article.id)! : article))]
-        : remote;
-      const restored = restorePublishedAuthors(merged);
-      adoptJournal(restored);
-      remoteReady = true;
-      const remoteCoverIds = new Set(remoteCovers.map((item) => item.id));
-      const localCoverPending = shareableCovers().some((item) => !remoteCoverIds.has(item.id));
-      if (dirty || extras.length || restored !== merged || deleted.length !== remoteDeleted.length || localCoverPending) pushJournal();
-      void promoteLocalCovers();
-      return;
-    }
+    deletedIds = remoteDeleted;
+    const blocked = new Set(remoteDeleted);
+    const remote = data.articles.filter(isArticle).filter((article) => !blocked.has(article.id));
+    adoptJournal(remote);
     remoteReady = true;
-    const seedIdsOnly = articles.every((article) => seedIds.has(article.id));
-    if (!seedIdsOnly || readDeleted().some((id) => !RETIRED_DRAFT_IDS.includes(id))) pushJournal();
-    void promoteLocalCovers();
   } catch {
-    /* keep the copy already on this browser */
+    remoteReady = false;
   }
-}
-
-async function promoteLocalCovers() {
-  const pending = journalCovers().filter((item) => item.url.startsWith('data:image/'));
-  let changed = false;
-  for (const item of pending) {
-    try {
-      const blob = await (await fetch(item.url)).blob();
-      const file = new File([blob], 'capa.jpg', { type: blob.type || 'image/jpeg' });
-      const uploaded = await uploadMedia(file);
-      if (!uploaded.url) continue;
-      replaceCoverUrl(item.id, uploaded.url);
-      changed = true;
-    } catch {
-      /* a cópia local continua até a próxima visita */
-    }
-  }
-  if (changed) pushJournal();
 }
 
 if (typeof window !== 'undefined') {
   void hydrateJournal();
-  window.setInterval(() => { void hydrateJournal(); }, 10000);
+  window.setInterval(() => { void hydrateJournal(); }, 20000);
 }

@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { clearSessionCookie, readCookie, secureCookie, SESSION_COOKIE, SESSION_SECONDS, sessionCookie } from './cookies.mjs';
 import { normalizeLoginId, passwordMatches, tokenHash } from './credentials.mjs';
-import { readSignedSession } from './signedSession.mjs';
 
 function unavailable(scope) {
   console.error(`[unica-auth] ${scope} unavailable`);
@@ -42,9 +41,9 @@ export async function performLogin(store, body) {
 export async function performSession(store, cookieHeader) {
   const token = readCookie(cookieHeader, SESSION_COOKIE);
   if (!token) return { status: 401, body: { error: 'unauthorized' } };
-  const signed = readSignedSession(token);
-  if (signed?.status === 'expired') return { status: 401, body: { error: 'expired' } };
-  if (signed?.status === 'ok') return { status: 200, body: { user: signed.user } };
+  if (String(token).startsWith('v1.')) {
+    return { status: 401, body: { error: 'unauthorized' } };
+  }
   let found;
   try {
     found = await store.getSession(tokenHash(token));
@@ -64,6 +63,9 @@ export async function performPasswordChange(store, body) {
   try {
     const changed = await store.updatePassword(current, next, String(body?.email ?? ''));
     if (!changed) return { status: 401, body: { error: 'invalid' } };
+    const email = String(body?.email ?? '');
+    const credential = email && store.findCredential ? await store.findCredential(email) : null;
+    if (credential?.user?.id && store.deleteSessionsForUser) await store.deleteSessionsForUser(credential.user.id);
   } catch {
     return unavailable('password');
   }
@@ -72,7 +74,7 @@ export async function performPasswordChange(store, body) {
 
 export async function performLogout(store, cookieHeader) {
   const token = readCookie(cookieHeader, SESSION_COOKIE);
-  if (token && readSignedSession(token)) {
+  if (token && String(token).startsWith('v1.')) {
     return { status: 200, body: { ok: true }, cookie: clearSessionCookie(secureCookie()) };
   }
   if (token) {

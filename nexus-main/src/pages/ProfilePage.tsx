@@ -2,11 +2,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHero } from '@/components/social/LilacWash';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { UserRound } from 'lucide-react';
-import { actor } from '@/lib/session';
+import { actor, useLivePhoto } from '@/lib/session';
 import { useInstitution } from '@/lib/institution';
 import { type FC } from 'react';
 
 export const ProfilePage: FC = () => {
+  useLivePhoto();
   const user = actor();
   const { people } = useInstitution();
   const ramal = people[user.id]?.ramal;

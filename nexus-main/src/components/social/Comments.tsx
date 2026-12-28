@@ -1,8 +1,10 @@
 import { AudioLines, FileText, ImagePlay, ImagePlus, Mic, Plus, Send, Smile, Sticker, Video, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { useEffect, useState, useRef, type ClipboardEvent, type FC, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { FeedPhoto, FrameVideo } from './PhotoGallery';
 import { WaveAudio } from './WaveAudio';
-import { CommentThread, ReplyChip, commentClock, type ThreadComment } from './CommentThread';
+import { CommentThread, ReplyChip, type ThreadComment } from './CommentThread';
+import { commentClock } from '@/lib/commentClock';
 import { ComposerExtras } from './ComposerExtras';
 import { EdgeCarets } from './EdgeCarets';
 import { RecordingBar } from './RecordingBar';
@@ -11,6 +13,7 @@ import { clipboardText, pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
 import { actor, shownAvatar, useLivePhoto } from '@/lib/session';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { ComposerEmojiText } from '@/components/Emoji';
+import { snapFieldCaret } from '@/lib/emojiCaret';
 import { commentMediaList, type CommentBlock, type CommentDraft, type CommentMedia, type SocialComment } from './types';
 
 type Piece =
@@ -195,6 +198,10 @@ export const Comments: FC<{
     if (pending.current) return;
     const payload = draftFrom(blocksRef.current, mention);
     if (!payload) return;
+    if (payload.body.length > 2000) {
+      toast.error('O comentário pode ter até 2000 caracteres.');
+      return;
+    }
     const parent = reply?.id;
     if (parent) setReveal({ id: parent, tick: Date.now() });
     const result = onSubmit(parent, payload);
@@ -273,7 +280,7 @@ export const Comments: FC<{
     const id = field.dataset.block;
     if (!id) return;
     if (document.activeElement !== field && place.current.id === id) return;
-    place.current = { id, offset: field.selectionStart ?? field.value.length };
+    place.current = { id, offset: snapFieldCaret(field) };
   }
 
   function write(id: string, value: string) {
@@ -399,9 +406,8 @@ export const Comments: FC<{
     const placeholder = empty && !blocks.some((item) => item.type !== 'text') && index === blocks.findIndex((item) => item.type === 'text') ? 'Escreva um comentário…' : '';
     return (
       <div key={piece.id} data-text-field={piece.id} className={alone ? 'relative min-h-[38px] min-w-0 flex-1' : 'relative min-h-[32px] w-full'}>
-        <div aria-hidden className={`pointer-events-none whitespace-pre-wrap break-words text-sm leading-5 text-[#1f1b2e] ${alone ? 'px-1 py-2' : 'px-1 py-1'}`}>
+        <div aria-hidden className={`pointer-events-none whitespace-pre-wrap break-words text-sm leading-5 ${alone ? 'px-1 py-2' : 'px-1 py-1'}`}>
           {piece.text ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : placeholder ? <span className="text-[#a8a3bd]">{placeholder}</span> : null}
-          {piece.text.endsWith('\n') ? <br /> : null}
         </div>
         <textarea
           ref={(node) => bindField(piece.id, node, beforeMedia)}

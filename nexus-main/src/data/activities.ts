@@ -92,10 +92,6 @@ export const ORIGIN_LABEL: Record<ActivityOrigin, string> = {
   leadership: 'Missão da Liderança',
 };
 
-const STORAGE_KEY = 'unica-activities';
-const VERSION_KEY = 'unica-activities-version';
-const STORAGE_VERSION = 'foto-2026-10-15';
-
 const stamp = '2026-10-01T12:00:00.000Z';
 
 function seedActivity(
@@ -293,87 +289,32 @@ function isActivity(value: unknown): value is Activity {
     && typeof item.position === 'number';
 }
 
-const DELETED_KEY = 'unica-activities-deleted';
-const READY_KEY = 'unica-activities-ready';
+let memoryStore: ActivityStore = { activities: [], categories: DEFAULT_CATEGORIES };
+let deletedActivityIds: string[] = [];
 
 function readDeletedActivities() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(DELETED_KEY) ?? '[]') as unknown;
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
-  } catch {
-    return [];
-  }
+  return deletedActivityIds;
 }
 
 function writeDeletedActivities(ids: string[]) {
-  localStorage.setItem(DELETED_KEY, JSON.stringify([...new Set(ids)]));
+  deletedActivityIds = [...new Set(ids)];
 }
 
 export function loadActivityStore(): ActivityStore {
-  try {
-    if (localStorage.getItem(VERSION_KEY) !== STORAGE_VERSION) {
-      localStorage.setItem(VERSION_KEY, STORAGE_VERSION);
-    }
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const ready = localStorage.getItem(READY_KEY) === '1';
-    if (!raw) return { activities: ready ? [] : seedActivities, categories: DEFAULT_CATEGORIES };
-    const parsed = JSON.parse(raw) as ActivityStore;
-    if (!Array.isArray(parsed.activities) || !parsed.activities.every(isActivity)) {
-      return { activities: seedActivities, categories: DEFAULT_CATEGORIES };
-    }
-    const categories = Array.isArray(parsed.categories)
-      ? parsed.categories.filter((item) => typeof item === 'string' && item.trim())
-      : DEFAULT_CATEGORIES;
-    const blocked = new Set(readDeletedActivities());
-    return {
-      activities: parsed.activities.filter((item) => !blocked.has(item.id)),
-      categories: categories.length > 0 ? categories : DEFAULT_CATEGORIES,
-    };
-  } catch {
-    return { activities: localStorage.getItem(READY_KEY) === '1' ? [] : seedActivities, categories: DEFAULT_CATEGORIES };
-  }
+  return memoryStore;
 }
 
 function writeActivityStore(store: ActivityStore) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-  localStorage.setItem(READY_KEY, '1');
-}
-
-function activityTime(item: Activity) {
-  const value = Date.parse(item.updatedAt || '');
-  return Number.isNaN(value) ? 0 : value;
-}
-
-function mergeActivityLists(local: Activity[], remote: Activity[], blocked: Set<string>) {
-  const seedIds = new Set(seedActivities.map((item) => item.id));
-  const byId = new Map<string, Activity>();
-  for (const item of remote) {
-    if (!blocked.has(item.id)) byId.set(item.id, item);
-  }
-  let localWon = false;
-  for (const item of local) {
-    if (blocked.has(item.id)) continue;
-    const current = byId.get(item.id);
-    if (!current) {
-      if (!seedIds.has(item.id)) {
-        byId.set(item.id, item);
-        localWon = true;
-      }
-      continue;
-    }
-    if (activityTime(item) > activityTime(current)) {
-      byId.set(item.id, item);
-      localWon = true;
-    }
-  }
-  return { activities: [...byId.values()], localWon };
+  memoryStore = store;
 }
 
 let persistInflight = false;
 
-export function saveActivityStore(store: ActivityStore) {
+export async function saveActivityStore(store: ActivityStore) {
+  const saved = await persistActivities(store);
+  if (!saved) throw new Error('storage');
   writeActivityStore(store);
-  void persistActivities(store);
+  return true;
 }
 
 async function persistActivities(store: ActivityStore) {
@@ -398,33 +339,20 @@ export async function hydrateActivities() {
   if (persistInflight) return loadActivityStore();
   try {
     const response = await fetch('/api/activities', { credentials: 'include', headers: { 'Content-Type': 'application/json' } });
-    if (!response.ok) return loadActivityStore();
+    if (!response.ok) throw new Error('storage');
     const data = await response.json() as { activities?: Activity[]; categories?: string[]; deletedIds?: string[]; initialized?: boolean };
-    const deleted = [...new Set([...readDeletedActivities(), ...(Array.isArray(data.deletedIds) ? data.deletedIds : [])])];
+    const deleted = Array.isArray(data.deletedIds) ? data.deletedIds.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
     writeDeletedActivities(deleted);
     const blocked = new Set(deleted);
-    const local = loadActivityStore();
-    if (data.initialized && Array.isArray(data.activities)) {
-      const remote = data.activities.filter((item) => isActivity(item) && !blocked.has(item.id));
-      const merged = mergeActivityLists(local.activities, remote, blocked);
-      const next = {
-        activities: merged.activities,
-        categories: Array.isArray(data.categories) && data.categories.length ? data.categories : local.categories,
-      };
-      writeActivityStore(next);
-      if (merged.localWon) void persistActivities(next);
-      window.dispatchEvent(new Event('unica-activities'));
-      return next;
-    }
-    const seeded = {
-      activities: local.activities.filter((item) => !blocked.has(item.id)),
-      categories: local.categories,
+    const next = {
+      activities: (Array.isArray(data.activities) ? data.activities : []).filter((item) => isActivity(item) && !blocked.has(item.id)),
+      categories: Array.isArray(data.categories) && data.categories.length ? data.categories.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) : DEFAULT_CATEGORIES,
     };
-    writeActivityStore(seeded);
+    writeActivityStore(next);
     window.dispatchEvent(new Event('unica-activities'));
-    return seeded;
+    return next;
   } catch {
-    return loadActivityStore();
+    throw new Error('storage');
   }
 }
 

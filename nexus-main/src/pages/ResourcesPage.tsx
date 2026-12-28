@@ -2,6 +2,7 @@ import { ImageCrop } from '@/components/journal/ImageCrop';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { SystemMark } from '@/components/documents/SystemMark';
+import { PageFilterButton, PageFilterMenu, PageFilterOption } from '@/components/shell/PageFilter';
 import { PageFrame } from '@/components/shell/PageFrame';
 import {
   DOCUMENT_CATEGORIES,
@@ -24,7 +25,7 @@ import { pasteFieldText } from '@/lib/fieldPaste';
 import { actor, authHeaders } from '@/lib/session';
 import { assertPermission, useInstitution } from '@/lib/institution';
 import { cn } from '@/lib/utils';
-import { Bookmark, CalendarDays, ChevronRight, Download, FileText, Filter, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Bookmark, CalendarDays, ChevronRight, Download, FileText, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FC, type FocusEvent } from 'react';
 import { toast } from 'sonner';
 
@@ -59,12 +60,13 @@ function formatDate(iso: string) {
 
 export const ResourcesPage: FC = () => {
   const [documents, setDocuments] = useState<CompanyDocument[]>([]);
-  const [category, setCategory] = useState<CategoryFilter>('todos');
+  const [category] = useState<CategoryFilter>('todos');
   const [system, setSystem] = useState<'todos' | DocumentSystem>('todos');
   const [search, setSearch] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
   const [savedOnly, setSavedOnly] = useState(false);
-  const [sort, setSort] = useState<SortMode>('recent');
+  const [sort] = useState<SortMode>('recent');
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [selected, setSelected] = useState<CompanyDocument | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -82,7 +84,7 @@ export const ResourcesPage: FC = () => {
   useEffect(() => {
     const refresh = () => { loadDocuments().then(setDocuments).catch(() => toast.error('Não foi possível abrir a central de documentos.')); };
     refresh();
-    const timer = window.setInterval(refresh, 8000);
+    const timer = window.setInterval(refresh, 20000);
     window.addEventListener('focus', refresh);
     void fetch('/api/document-favorites', { credentials: 'include', headers: authHeaders() })
       .then((response) => response.json() as Promise<{ ids: string[] }>)
@@ -186,11 +188,20 @@ export const ResourcesPage: FC = () => {
 
   async function download(document: CompanyDocument) {
     downloadDocument(document);
-    upsert(await registerDownload(document));
+    try {
+      upsert(await registerDownload(document));
+    } catch {
+      toast.error('Os dados não foram salvos.');
+    }
   }
 
   async function remove(document: CompanyDocument) {
-    await deleteDocument(document.id);
+    try {
+      await deleteDocument(document.id);
+    } catch {
+      toast.error('Os dados não foram salvos.');
+      return;
+    }
     setDocuments((current) => current.filter((item) => item.id !== document.id));
     setSelected((current) => (current?.id === document.id ? null : current));
   }
@@ -200,7 +211,6 @@ export const ResourcesPage: FC = () => {
     setEditorOpen(true);
   }
 
-  const filtering = category !== 'todos' || system !== 'todos' || sort !== 'recent';
   const listed = savedOnly ? visible.filter(isSaved) : visible;
 
   return (
@@ -219,22 +229,23 @@ export const ResourcesPage: FC = () => {
             <p className="mt-3 max-w-2xl text-base leading-7 text-gray-500">Encontre procedimentos, requerimentos, orientações e documentos internos.</p>
           </div>
 
-          <div className="relative mb-5 flex items-center gap-2">
-            <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-gray-100 bg-white px-3 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
+          <div className="relative mb-5 flex flex-wrap items-center gap-2">
+            <label className="flex h-11 min-w-[220px] flex-1 items-center gap-2 rounded-2xl border border-gray-100 bg-white px-3 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
               <Search className="h-4 w-4 shrink-0 text-gray-400" />
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar documentos" className="h-full w-full bg-transparent text-base text-gray-800 outline-none placeholder:text-gray-400" />
             </label>
-            <button type="button" data-doc-filter aria-expanded={filterOpen} aria-label="Filtrar documentos" onClick={() => setFilterOpen((value) => !value)} className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-2xl', filtering || filterOpen ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')}>
-              <Filter className="h-4 w-4" />
-            </button>
-            {filterOpen ? (
-              <div data-doc-filter className="absolute top-12 right-0 z-20 max-h-80 w-56 overflow-y-auto rounded-2xl border border-gray-100 bg-white p-1 shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
-                <button type="button" onClick={() => { setCategory('todos'); setSystem('todos'); setSort('recent'); setFilterOpen(false); }} className="block w-full rounded-xl px-3 py-2 text-left text-base font-semibold text-gray-600 hover:text-blue-600">Limpar filtros</button>
-                {ORIGIN_SYSTEMS.map((item) => (
-                  <button key={item.id} type="button" onClick={() => { setSystem(item.id); setFilterOpen(false); }} className={cn('block w-full rounded-xl px-3 py-2 text-left text-base font-semibold', system === item.id ? 'bg-blue-600 text-white' : 'text-gray-600 hover:text-blue-600')}>{item.label}</button>
-                ))}
-              </div>
-            ) : null}
+            <div className="relative shrink-0" ref={filterRef} data-doc-filter>
+              <PageFilterButton open={filterOpen} label={system === 'todos' ? 'Todos' : systemLabel(system)} onClick={() => setFilterOpen((value) => !value)} />
+              {filterOpen ? (
+                <PageFilterMenu mobileStart>
+                  <PageFilterOption label="Todos" count={documents.filter((document) => document.published).length} selected={system === 'todos'} dot="#7c5cf5" onClick={() => { setSystem('todos'); setFilterOpen(false); }} />
+                  {ORIGIN_SYSTEMS.map((item) => {
+                    const count = documents.filter((document) => document.published && document.system === item.id).length;
+                    return <PageFilterOption key={item.id} label={item.label} count={count} selected={system === item.id} icon={<img src={item.id === 'pincel' ? '/marcas/pincel.png' : '/marcas/prominas.png'} alt="" className="h-7 w-7 rounded-[6px] object-cover" />} onClick={() => { setSystem(item.id); setFilterOpen(false); }} />;
+                  })}
+                </PageFilterMenu>
+              ) : null}
+            </div>
           </div>
 
           {showingDrafts ? (

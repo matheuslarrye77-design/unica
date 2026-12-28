@@ -8,7 +8,7 @@ import { refreshTeam } from '@/lib/useTeamDirectory';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
 import { rememberPasswordToken } from '@/lib/passwordMemory';
 import { savePersonPrefs, saveRamal, useInstitution } from '@/lib/institution';
-import { askComputerNotices } from '@/components/NotificationHost';
+import { askComputerNotices } from '@/lib/computerNotices';
 import { AtSign, Camera, Mail, MessageSquare, Plus, Reply, Settings, Smile } from 'lucide-react';
 import { forgetSticker, listStickers, saveSticker, type SavedSticker } from '@/lib/stickers';
 import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
@@ -47,7 +47,7 @@ export const SettingsPage: FC = () => {
     const remoteSubsetor = institution.people[user.id]?.subsetor;
     const savedSubsetor = localStorage.getItem('unica-subsetor');
     if (SUBSETORES.includes(remoteSubsetor as Subsetor)) setSubsetor(remoteSubsetor as Subsetor);
-    else if (savedSubsetor && SUBSETORES.includes(savedSubsetor as Subsetor)) void savePersonPrefs(user.id, { subsetor: savedSubsetor }).catch(() => undefined);
+    else if (savedSubsetor && SUBSETORES.includes(savedSubsetor as Subsetor)) setSubsetor(savedSubsetor as Subsetor);
     setRamalReady(true);
   }, [institution.ready, institution.people, ramalReady, user.id]);
 
@@ -277,7 +277,6 @@ const SettingsExtras: FC = () => {
       localStorage.setItem('unica-notif-prefs', JSON.stringify(next));
       return;
     }
-    void savePersonPrefs(user.id, { notifs: prefs }).catch(() => undefined);
   }, [institution.ready, institution.people, user.id]);
 
   function toggle(id: string) {

@@ -28,6 +28,7 @@ function foldName(value: string) {
 }
 
 function activePeople(people: GoalsTemplatePerson[], funcao: (typeof SERVICE)[number]) {
+  if (!SERVICE.includes(funcao)) return [];
   return people
     .filter((person) => person.funcao === funcao && String(person.name ?? '').trim())
     .slice()

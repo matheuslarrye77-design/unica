@@ -1,10 +1,11 @@
 import { AttachPhotos } from '@/components/social/AttachPhotos';
 import { Button } from '@/components/ui/button';
+import { teamRoster } from '@/data/team';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { createFeedPost } from '@/lib/feed';
 import type { PostBlock } from './types';
 import { recognitionHeadline } from '@/lib/recognitionText';
-import { actor } from '@/lib/session';
+import { actor, useLivePhoto } from '@/lib/session';
 import { Loader2 } from 'lucide-react';
 import { type FC, type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
@@ -34,7 +35,8 @@ export const RecognitionComposer: FC<{
   onCreated: (created?: RecognitionDraft) => void;
   publishToFeed?: boolean;
   onCancel?: () => void;
-}> = ({ onCreated, publishToFeed = true, onCancel }) => {
+}> = ({ onCreated, publishToFeed = false, onCancel }) => {
+  useLivePhoto();
   const user = actor();
   const [personId, setPersonId] = useState('');
   const [message, setMessage] = useState('');
@@ -43,7 +45,8 @@ export const RecognitionComposer: FC<{
   const [photos, setPhotos] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
 
-  const roster = useTeamDirectory();
+  const liveRoster = useTeamDirectory();
+  const roster = liveRoster.length ? liveRoster : teamRoster;
   const others = roster.filter((person) => person.id !== user.id);
   const headline = (() => {
     const person = roster.find((item) => item.id === personId);
@@ -74,6 +77,7 @@ export const RecognitionComposer: FC<{
           body: text,
           kind: 'recognition',
           recognizedName,
+          recognizedId: person.id,
           recognizedBy: fromName,
           receivedRecognition: false,
           caption: caption.trim() || undefined,

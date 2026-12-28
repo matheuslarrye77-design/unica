@@ -1,9 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { readStickerFile, readStickerLibrary, writeStickerFile, writeStickerLibrary } from './durable.mjs';
 import { gifMediaUrl } from './giphy.mjs';
-import { blobAvailable, supabaseAvailable } from './remoteGate.mjs';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_PER_USER = 40;
@@ -37,95 +34,22 @@ function safeUser(userId) {
   return /^[A-Za-z0-9_-]{1,80}$/.test(id) ? id : '';
 }
 
-function libraryFile(dir) {
-  return path.join(dir, 'stickers.json');
-}
-
-function imageFile(dir, id) {
-  return path.join(dir, 'stickers', id);
-}
-
-function readLocal(dir) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(libraryFile(dir), 'utf8'));
-    return {
-      items: Array.isArray(parsed.items) ? parsed.items : [],
-      gifs: Array.isArray(parsed.gifs) ? parsed.gifs : [],
-    };
-  } catch {
-    return { items: [], gifs: [] };
-  }
-}
-
-function writeLocal(dir, items, gifs) {
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(libraryFile(dir), JSON.stringify({ items, gifs }));
-}
-
-function mergeLibrary(remote, local) {
-  const items = [];
-  const gifs = [];
-  const seenItems = new Set();
-  const seenGifs = new Set();
-  for (const item of [...(remote.items ?? []), ...(local.items ?? [])]) {
-    const mark = `${item?.userId || ''}:${item?.id || ''}`;
-    if (!item?.id || !item?.userId || seenItems.has(mark)) continue;
-    seenItems.add(mark);
-    items.push(item);
-  }
-  for (const item of [...(remote.gifs ?? []), ...(local.gifs ?? [])]) {
-    const mark = `${item?.userId || ''}:${item?.url || item?.id || ''}`;
-    if (!item?.userId || seenGifs.has(mark)) continue;
-    seenGifs.add(mark);
-    gifs.push(item);
-  }
-  return { items, gifs };
-}
-
-async function loadLibrary(dir) {
-  const local = readLocal(dir);
-  if (local.items.length || local.gifs.length) {
-    void readStickerLibrary().then((remote) => {
-      if (remote.mode !== 'blob' || !remote.ok) return;
-      const merged = mergeLibrary(remote, local);
-      writeLocal(dir, merged.items, merged.gifs);
-    }).catch(() => undefined);
-    return local;
-  }
-  if (!supabaseAvailable() && !blobAvailable()) return local;
+async function loadLibrary() {
   const remote = await readStickerLibrary();
-  if (remote.mode === 'blob' && remote.ok) {
-    const merged = mergeLibrary(remote, local);
-    writeLocal(dir, merged.items, merged.gifs);
-    return merged;
-  }
-  return local;
+  if (!remote.ok) return null;
+  return { items: remote.items ?? [], gifs: remote.gifs ?? [] };
 }
 
-async function storeLibrary(dir, items, gifs) {
-  writeLocal(dir, items, gifs);
-  void writeStickerLibrary(items, gifs).catch(() => undefined);
-  return true;
+async function storeLibrary(_dir, items, gifs) {
+  const saved = await writeStickerLibrary(items, gifs);
+  return Boolean(saved?.ok);
 }
 
-async function storeBytes(dir, id, bytes, mime) {
-  try {
-    fs.mkdirSync(path.join(dir, 'stickers'), { recursive: true });
-    fs.writeFileSync(imageFile(dir, id), bytes);
-  } catch {
-    return writeStickerFile(id, bytes, mime);
-  }
-  void writeStickerFile(id, bytes, mime).catch(() => undefined);
-  return true;
+async function storeBytes(_dir, id, bytes, mime) {
+  return writeStickerFile(id, bytes, mime);
 }
 
-async function loadBytes(dir, id) {
-  try {
-    const local = fs.readFileSync(imageFile(dir, id));
-    if (detectImage(local)) return local;
-  } catch {
-    /* o arquivo local não está neste servidor */
-  }
+async function loadBytes(_dir, id) {
   const remote = await readStickerFile(id);
   if (remote.ok && remote.bytes?.length && detectImage(remote.bytes)) return remote.bytes;
   return null;
@@ -162,7 +86,7 @@ export async function saveSticker(dir, userId, bytes) {
   const mime = detectImage(bytes);
   if (!owner || !mime) return { status: 400, body: { error: 'file' } };
   return exclusive(async () => {
-    const library = await loadLibrary(dir);
+    const library = await loadLibrary();
     if (!library) return { status: 503, body: { error: 'unavailable' } };
     const mine = library.items.filter((item) => item.userId === owner);
     if (mine.length >= MAX_PER_USER) return { status: 400, body: { error: 'limit' } };
@@ -180,7 +104,7 @@ export async function forgetSticker(dir, userId, sourceId) {
   const owner = safeUser(userId);
   if (!owner || !ID.test(sourceId)) return { status: 400, body: { error: 'file' } };
   return exclusive(async () => {
-    const library = await loadLibrary(dir);
+    const library = await loadLibrary();
     if (!library) return { status: 503, body: { error: 'unavailable' } };
     const next = library.items.filter((item) => !(item.userId === owner && item.id === sourceId));
     if (next.length === library.items.length) return { status: 200, body: { removed: true } };
@@ -194,7 +118,7 @@ function updateOwnSticker(dir, userId, sourceId, change) {
   const owner = safeUser(userId);
   if (!owner || !ID.test(sourceId)) return Promise.resolve({ status: 400, body: { error: 'file' } });
   return exclusive(async () => {
-    const library = await loadLibrary(dir);
+    const library = await loadLibrary();
     if (!library) return { status: 503, body: { error: 'unavailable' } };
     const current = library.items.find((item) => item.userId === owner && item.id === sourceId);
     if (!current) return { status: 404, body: { error: 'missing' } };
@@ -222,7 +146,7 @@ export async function keepSticker(dir, userId, sourceId) {
   const owner = safeUser(userId);
   if (!owner || !ID.test(sourceId)) return { status: 400, body: { error: 'file' } };
   return exclusive(async () => {
-    const library = await loadLibrary(dir);
+    const library = await loadLibrary();
     if (!library) return { status: 503, body: { error: 'unavailable' } };
     const found = library.items.find((item) => item.id === sourceId);
     if (!found) return { status: 404, body: { error: 'missing' } };
@@ -251,7 +175,7 @@ export async function saveGif(dir, userId, url, title) {
   const media = gifMediaUrl(url);
   if (!owner || !media) return { status: 400, body: { error: 'file' } };
   return exclusive(async () => {
-    const library = await loadLibrary(dir);
+    const library = await loadLibrary();
     if (!library) return { status: 503, body: { error: 'unavailable' } };
     const existing = library.gifs.find((item) => item.userId === owner && item.url === media);
     if (existing) return { status: 200, body: { gif: listGifs([existing], owner)[0] } };
@@ -308,7 +232,7 @@ export async function handleStickerRequest(req, res, url, dir, user) {
     return true;
   }
   if (req.method === 'GET') {
-    const library = await loadLibrary(dir);
+    const library = await loadLibrary();
     if (!library) {
       send(res, 503, { error: 'unavailable' });
       return true;

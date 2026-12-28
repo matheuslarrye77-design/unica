@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FC, type SyntheticEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { photoSrc } from '@/lib/photoSrc';
 
 function rememberRatio(event: SyntheticEvent<HTMLImageElement | HTMLVideoElement>, setRatio: (value: string) => void) {
@@ -132,11 +133,12 @@ export const FeedPhoto: FC<{ src: string; alt?: string; className?: string; pass
           {picture}
         </button>
       )}
-      {open ? (
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label="Imagem completa">
+      {open ? createPortal(
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label="Imagem completa">
           <button type="button" className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1.5 text-sm font-semibold text-[#1f1b2e]" onClick={() => setOpen(false)}>Fechar</button>
           <img src={photoSrcUrl} alt={alt || 'Imagem completa'} className="max-h-[90vh] max-w-[92vw] object-contain" onClick={(event) => event.stopPropagation()} />
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );
@@ -201,11 +203,12 @@ export const PhotoGallery: FC<{ images: string[] }> = ({ images }) => {
           </button>
         ))}
       </div>
-      {open !== null ? (
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(null)} role="dialog" aria-modal="true" aria-label="Imagem completa">
+      {open !== null ? createPortal(
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-black/80 p-6" onClick={() => setOpen(null)} role="dialog" aria-modal="true" aria-label="Imagem completa">
           <button type="button" className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1.5 text-sm font-semibold text-[#1f1b2e]" onClick={() => setOpen(null)}>Fechar</button>
           <img src={photoSrc(images[open])} alt="" className="max-h-[90vh] max-w-[92vw] object-contain" onClick={(event) => event.stopPropagation()} />
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );

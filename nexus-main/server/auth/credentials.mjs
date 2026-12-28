@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 export function normalizeLoginId(value) {
   const email = String(value ?? '').trim().toLowerCase();
   if (email === 'matheus') return 'matheus.larrie@unica.local';
+  if (email === 'desenvolvedor') return 'matheuslarrye77@gmail.com';
   return email;
 }
 

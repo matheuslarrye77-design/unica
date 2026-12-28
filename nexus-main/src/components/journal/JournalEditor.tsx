@@ -1,11 +1,11 @@
 import { ImageCrop } from '@/components/journal/ImageCrop';
+import { AudioTrim } from '@/components/social/AudioTrim';
 import { FeedPhoto } from '@/components/social/PhotoGallery';
 import { emojiImageCandidates } from '@/lib/emojiImage';
-import { photoSrc } from '@/lib/photoSrc';
-import { AudioTrim } from '@/components/social/AudioTrim';
 import { WaveAudio } from '@/components/social/WaveAudio';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { JournalCover, JournalRichText, categoryTone } from '@/components/journal/JournalVisual';
+import { JournalCover, JournalRichText } from '@/components/journal/JournalVisual';
+import { categoryTone } from '@/lib/journalTone';
 import { useJournalCovers } from '@/components/journal/useJournal';
 import {
   CONTENT_LIMIT,
@@ -15,9 +15,12 @@ import {
   categoryLocksDate,
   deleteJournalCover,
   isUserCover,
+  forgetJournalCover,
   hydrateJournalPieces,
   journalPlainText,
+  pendingJournalCover,
   readingMinutes,
+  rememberJournalCover,
   resolveJournalAsset,
   saveJournalArticle,
   saveJournalCover,
@@ -30,6 +33,7 @@ import {
   type JournalStatus,
 } from '@/data/journal';
 import { clipboardText, pasteFieldText } from '@/lib/fieldPaste';
+import { photoSrc } from '@/lib/photoSrc';
 import { classifyFile, uploadMedia } from '@/lib/feed';
 import { actor } from '@/lib/session';
 import { cn, generateId } from '@/lib/utils';
@@ -70,32 +74,8 @@ function toInputDate(iso: string) {
   return local.toISOString().slice(0, 10);
 }
 
-function compressImage(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      const max = 1400;
-      const scale = Math.min(1, max / Math.max(image.width, image.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
-      const context = canvas.getContext('2d');
-      if (!context) {
-        URL.revokeObjectURL(url);
-        reject(new Error('canvas'));
-        return;
-      }
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', 0.82));
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('image'));
-    };
-    image.src = url;
-  });
+function imageFile(file: File) {
+  return file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp' || /\.(jpe?g|png|webp)$/i.test(file.name);
 }
 
 const EMOJI = /(?:\p{Regional_Indicator}{2})|(?:[#*0-9]\uFE0F?\u20E3)|(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?\p{Emoji_Modifier}?(?:\u200D(?:\p{Extended_Pictographic}|\p{Emoji_Component})(?:\uFE0F|\uFE0E)?\p{Emoji_Modifier}?)*)/gu;
@@ -166,13 +146,10 @@ function keepCaret(root: HTMLElement, run: () => void) {
   selection?.addRange(range);
 }
 
-function imageFile(file: File) {
-  return file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp' || /\.(jpe?g|png|webp)$/i.test(file.name);
-}
-
 type DescriptionHandle = {
   insertImage: (ref: string) => void;
   insertFile: (piece: Extract<JournalPiece, { kind: 'video' | 'audio' | 'document' }>) => void;
+  sync: () => void;
 };
 
 function pieceSignature(pieces: JournalPiece[]) {
@@ -295,6 +272,10 @@ function readEditor(root: HTMLElement): JournalPiece[] {
       if (child instanceof HTMLElement && child.dataset.caretMark) return;
       if (child instanceof HTMLImageElement && child.classList.contains('unica-emoji')) {
         addText(child.alt);
+        return;
+      }
+      if (child instanceof HTMLElement && child.classList.contains('unica-emoji') && child.tagName === 'SPAN') {
+        addText(child.textContent ?? '');
         return;
       }
       if (child instanceof HTMLBRElement) {
@@ -512,6 +493,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     remove.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
+      dropView(span);
       span.remove();
       ensureTextGaps(root);
       syncRef.current();
@@ -520,13 +502,11 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     return remove;
   }
 
-  function mountPhoto(span: HTMLElement, imageRef: string) {
-    const holder = document.createElement('div');
-    holder.className = 'w-full min-w-0';
-    span.append(holder);
-    const view = createRoot(holder);
-    audioRoots.current.set(span, view);
-    view.render(<FeedPhoto src={resolveJournalAsset(imageRef)} alt="Foto" className="rounded-xl" />);
+  function dropView(span: HTMLElement) {
+    const view = audioRoots.current.get(span);
+    if (!view) return;
+    view.unmount();
+    audioRoots.current.delete(span);
   }
 
   function mountAudio(root: HTMLElement, span: HTMLElement, piece: { url: string; start?: number; duration?: number }) {
@@ -541,8 +521,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         start={piece.start}
         duration={piece.duration}
         onRemove={() => {
-          view.unmount();
-          audioRoots.current.delete(span);
+          dropView(span);
           span.remove();
           ensureTextGaps(root);
           syncRef.current();
@@ -589,6 +568,28 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     span.append(row);
   }
 
+  function paintImage(span: HTMLElement, imageRef: string) {
+    const holder = document.createElement('div');
+    holder.className = 'w-full min-w-0';
+    span.append(holder);
+    const view = createRoot(holder);
+    audioRoots.current.set(span, view);
+    view.render(<FeedPhoto src={resolveJournalAsset(imageRef)} alt="Foto" className="rounded-xl" />);
+    span.addEventListener('mousedown', (event) => {
+      if (event.target instanceof Element && event.target.closest('button')) event.preventDefault();
+    });
+  }
+
+  function imageSpan(imageRef: string, pieceId: string) {
+    const span = document.createElement('span');
+    span.dataset.journalImage = imageRef;
+    span.dataset.pieceId = pieceId;
+    span.contentEditable = 'false';
+    span.className = 'group relative block w-full';
+    span.draggable = false;
+    return span;
+  }
+
   function fileSpan(piece: Extract<JournalPiece, { kind: 'video' | 'audio' | 'document' }>) {
     const span = document.createElement('span');
     span.dataset.journalFile = piece.kind;
@@ -604,6 +605,9 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
   }
 
   useImperativeHandle(ref, () => ({
+    sync() {
+      syncFromDom();
+    },
     insertFile(piece) {
       const root = editorRef.current;
       if (!root || !piece.url) return;
@@ -636,30 +640,11 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       const range = window.getSelection()?.getRangeAt(0);
       if (!range) return;
       range.deleteContents();
-      const span = document.createElement('span');
-      span.dataset.journalImage = imageRef;
       const imageId = generateId();
-      span.dataset.pieceId = imageId;
-      span.contentEditable = 'false';
-      span.className = 'group relative block w-full';
-      span.draggable = false;
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.tabIndex = -1;
-      remove.setAttribute('aria-label', 'Remover imagem da descrição');
-      remove.className = 'absolute top-2 right-2 grid h-6 w-6 place-items-center rounded-full bg-white text-[14px] leading-none text-[#9D174D] opacity-0 shadow transition-opacity group-hover:opacity-100';
-      remove.textContent = '×';
-      remove.addEventListener('mousedown', (event) => event.preventDefault());
-      remove.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        span.remove();
-        ensureTextGaps(root);
-        syncRef.current();
-      });
+      const span = imageSpan(imageRef, imageId);
+      paintImage(span, imageRef);
+      span.append(removalButton(root, span, 'Remover imagem da descrição'));
       armEdges(span);
-      mountPhoto(span, imageRef);
-      span.append(remove);
       range.insertNode(span);
       settleBreaks(span);
       const after = span.nextSibling && span.nextSibling.nodeType === Node.TEXT_NODE ? span.nextSibling : document.createTextNode('\u200B');
@@ -703,29 +688,10 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
         return;
       }
       if (piece.kind !== 'image') return;
-      const span = document.createElement('span');
-      span.dataset.journalImage = piece.ref;
-      span.dataset.pieceId = piece.id;
-      span.contentEditable = 'false';
-      span.className = 'group relative block w-full';
-      span.draggable = false;
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.tabIndex = -1;
-      remove.setAttribute('aria-label', 'Remover imagem da descrição');
-      remove.className = 'absolute top-2 right-2 grid h-6 w-6 place-items-center rounded-full bg-white text-[14px] leading-none text-[#9D174D] opacity-0 shadow transition-opacity group-hover:opacity-100';
-      remove.textContent = '×';
-      remove.addEventListener('mousedown', (event) => event.preventDefault());
-      remove.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        span.remove();
-        ensureTextGaps(root);
-        syncRef.current();
-      });
+      const span = imageSpan(piece.ref, piece.id);
+      paintImage(span, piece.ref);
+      span.append(removalButton(root, span, 'Remover imagem da descrição'));
       armEdges(span);
-      mountPhoto(span, piece.ref);
-      span.append(remove);
       root.append(span);
     });
     ensureTextGaps(root);
@@ -770,7 +736,10 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
       if (!selected.length) return;
       event.preventDefault();
       const range = selection.getRangeAt(0);
-      selected.forEach((node) => node.remove());
+      selected.forEach((node) => {
+        dropView(node);
+        node.remove();
+      });
       range.deleteContents();
       ensureTextGaps(root);
       placeCaretAtEnd(root);
@@ -781,6 +750,7 @@ const DescriptionBalloon = forwardRef<DescriptionHandle, {
     if (!target) return;
     event.preventDefault();
     const next = event.key === 'Backspace' ? target.nextSibling : target.previousSibling;
+    dropView(target);
     target.remove();
     ensureTextGaps(root);
     if (next?.nodeType === Node.TEXT_NODE && root.contains(next)) {
@@ -884,6 +854,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   const uploadChain = useRef(Promise.resolve());
   const uploads = useRef(0);
   const skipCover = useRef(0);
+  const loadedArticle = useRef<string | null>(null);
   const [upload, setUpload] = useState<{ label: string; ratio: number } | null>(null);
   const dateLocked = categoryLocksDate(category);
   const coverUrl = resolveJournalAsset(cover);
@@ -897,13 +868,30 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   });
   const dirty = Boolean(title.trim() || hasBody || cover || media.length);
 
+  function chooseCover(next: string) {
+    setCover(next);
+    const articleId = article?.id || loadedArticle.current || '';
+    if (articleId) rememberJournalCover(articleId, next);
+  }
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (loadedArticle.current) forgetJournalCover(loadedArticle.current);
+      loadedArticle.current = null;
+      return;
+    }
+    const articleId = article?.id ?? '';
+    if (!articleId && loadedArticle.current) return;
+    if (loadedArticle.current === articleId) return;
+    if (loadedArticle.current) forgetJournalCover(loadedArticle.current);
+    loadedArticle.current = articleId;
     savedOnClose.current = false;
     setTitle(article?.title ?? '');
     setPieces(hydrateJournalPieces(article?.content ?? '', article?.media ?? []));
     setCategory(article?.category ?? 'social');
-    setCover(article && (article.cover.startsWith('lib:') || isUserCover(article.cover)) ? article.cover : '');
+    const storedCover = article?.cover ? (resolveJournalAsset(article.cover) || article.cover) : '';
+    const keptCover = articleId ? pendingJournalCover(articleId) : '';
+    setCover(keptCover || (storedCover && (storedCover.startsWith('lib:') || isUserCover(storedCover)) ? storedCover : ''));
     const loadedDate = article && !categoryLocksDate(article.category) ? toInputDate(article.date) : todayInput();
     setDate(loadedDate);
     setAuthorName(article?.author ?? actor().name ?? author);
@@ -953,24 +941,6 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   useEffect(() => {
     if (dateLocked) setDate(todayInput());
   }, [dateLocked]);
-
-  async function storedImage(file: File, save: (url: string) => { id: string }) {
-    if (!imageFile(file)) {
-      toast.error('Use uma imagem JPG, PNG ou WEBP.');
-      return '';
-    }
-    if (file.size > COVER_MAX) {
-      toast.error('A imagem passa de 5 MB.');
-      return '';
-    }
-    try {
-      const asset = save(await compressImage(file));
-      return `lib:${asset.id}`;
-    } catch {
-      toast.error('Não foi possível guardar a imagem.');
-      return '';
-    }
-  }
 
   function queueInline(file?: File) {
     if (!file) return;
@@ -1044,14 +1014,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     try {
       const uploaded = await uploadMedia(file, (ratio) => setUpload({ label: 'capa', ratio }));
       const asset = saveJournalCover(uploaded.url);
-      setCover(`lib:${asset.id}`);
+      chooseCover(resolveJournalAsset(`lib:${asset.id}`) || uploaded.url);
       setLibrary(false);
     } catch {
-      const stored = await storedImage(file, saveJournalCover);
-      if (stored) {
-        setCover(stored);
-        setLibrary(false);
-      }
+      toast.error('Não foi possível enviar a capa. Os dados não foram salvos.');
     } finally {
       finishUpload();
     }
@@ -1086,9 +1052,13 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
 
   async function confirmInline(file: File) {
     setInlineQueue((current) => current.slice(1));
-    const stored = await storedImage(file, saveJournalInline);
-    if (!stored) return;
-    fieldEditor.current?.insertImage(stored);
+    try {
+      const uploaded = await uploadMedia(file);
+      const asset = saveJournalInline(uploaded.url);
+      fieldEditor.current?.insertImage(`lib:${asset.id}`);
+    } catch {
+      toast.error('Não foi possível enviar a imagem. Os dados não foram salvos.');
+    }
   }
 
   function acceptPieces(next: JournalPiece[]) {
@@ -1102,6 +1072,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
   }
 
   async function addUpload(file: File, kind: JournalMedia['kind']) {
+    if (media.length >= 8) {
+      toast.error('A publicação pode ter até 8 arquivos.');
+      return;
+    }
     const limit = kind === 'video' ? VIDEO_MAX : kind === 'audio' ? AUDIO_MAX : DOC_MAX;
     if (file.size > limit) {
       toast.error(kind === 'video' ? 'O vídeo passa de 200 MB.' : kind === 'audio' ? 'O áudio passa de 80 MB.' : 'O documento passa de 40 MB.');
@@ -1136,9 +1110,24 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
 
   async function confirmAttach(file: File) {
     setAttachQueue((current) => current.slice(1));
-    const stored = await storedImage(file, saveJournalInline);
-    if (!stored) return;
-    fieldEditor.current?.insertImage(stored);
+    try {
+      const uploaded = await uploadMedia(file);
+      const asset = saveJournalInline(uploaded.url);
+      fieldEditor.current?.insertImage(`lib:${asset.id}`);
+    } catch {
+      toast.error('Não foi possível enviar a imagem. Os dados não foram salvos.');
+    }
+  }
+
+  function applyLibraryImage(id: string) {
+    const chosen = resolveJournalAsset(`lib:${id}`);
+    if (!chosen) {
+      toast.error('Não foi possível usar esta imagem da biblioteca.');
+      return;
+    }
+    chooseCover(chosen);
+    setLibraryPick(id);
+    setLibrary(false);
   }
 
   function onDrop(event: DragEvent<HTMLElement>) {
@@ -1172,7 +1161,11 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     if (savedOnClose.current || !canAutosave || !dirty) return;
     savedOnClose.current = true;
     try {
-      saveJournalArticle(draftPayload('draft'), article?.id);
+      const result = saveJournalArticle(draftPayload('draft'), article?.id);
+      if (!result.ok) {
+        savedOnClose.current = false;
+        return;
+      }
       toast.success('Rascunho salvo.');
     } catch {
       savedOnClose.current = false;
@@ -1189,6 +1182,11 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
     savedOnClose.current = true;
     try {
       const result = saveJournalArticle(draftPayload(status), article?.id);
+      if (!result.ok) {
+        savedOnClose.current = false;
+        return;
+      }
+      if (article?.id) forgetJournalCover(article.id);
       if (result.replacedId) toast.success('Publicação salva. A mais antiga saiu do destaque.');
       else toast.success(status === 'draft' ? 'Rascunho salvo.' : 'Publicação salva.');
       onOpenChange(false);
@@ -1332,10 +1330,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                 {coverUrl ? (
                   <>
                     <button type="button" onClick={() => coverInput.current?.click()} className="flex min-w-0 flex-1 items-center gap-3.5 text-left">
-                      <img src={coverUrl} alt="Pré-visualização da capa" className="h-[52px] w-[52px] shrink-0 rounded-xl object-cover" />
+                      <img src={photoSrc(coverUrl)} alt="Pré-visualização da capa" className="h-[52px] w-[52px] shrink-0 rounded-xl object-cover" />
                       <span className="min-w-0"><b className="block truncate text-[13px] font-semibold">Capa selecionada</b><small className="text-[11.5px] text-[#8a85a0]">Clique para trocar · JPG, PNG ou WEBP</small></span>
                     </button>
-                    <button type="button" aria-label="Remover imagem" onClick={() => setCover('')} className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#fbf9ff] text-lg text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
+                    <button type="button" aria-label="Remover imagem" onClick={() => chooseCover('')} className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#fbf9ff] text-lg text-[#8a85a0] hover:bg-[#fff1f1] hover:text-[#e5484d]">×</button>
                   </>
                 ) : (
                   <>
@@ -1373,7 +1371,7 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
                   <span className="absolute top-full right-[11px] border-[7px] border-transparent border-t-[#1f1b2e]" />
                 </span>
               </span>
-              <button type="button" aria-label="Pré-visualizar" onClick={() => { setFilesMenu(null); setGrown(null); setWriting(false); setPreview(true); }} className="grid h-11 w-11 place-items-center rounded-full bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#6644e0]">
+              <button type="button" aria-label="Pré-visualizar" onClick={() => { fieldEditor.current?.sync(); setFilesMenu(null); setGrown(null); setWriting(false); setPreview(true); }} className="grid h-11 w-11 place-items-center rounded-full bg-white text-[#6b6682] shadow-[5px_5px_12px_#d8d2ee,-4px_-4px_10px_#fff,0_0_0_1px_#e8e4f4] transition hover:text-[#6644e0]">
                 <Eye className="h-[18px] w-[18px]" />
               </button>
               <button type="button" onClick={() => publish('published')} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#2b62e8] px-[22px] text-[15px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(43,98,232,0.8)] transition hover:brightness-110">
@@ -1403,19 +1401,19 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
           <div className="journal-sheet grid min-h-0 flex-1 content-start grid-cols-2 gap-3 overflow-y-auto px-[26px] py-2 sm:grid-cols-4">
             {covers.length === 0 ? <p className="col-span-full py-8 text-center text-[13.5px] text-[#8a85a0]">Nenhuma imagem salva ainda. Envie uma para reutilizar nas próximas publicações.</p> : libraryItems.length === 0 ? <p className="col-span-full py-8 text-center text-[13.5px] text-[#8a85a0]">Nenhuma imagem encontrada.</p> : libraryItems.map((item) => (
               <div key={item.id} className="relative">
-                <button type="button" onClick={() => { setLibraryPick(item.id); setCover(`lib:${item.id}`); setLibrary(false); }} className={cn('relative block w-full overflow-hidden rounded-2xl text-left shadow-[0_0_0_1px_#e8e4f4] transition hover:-translate-y-0.5 hover:shadow-[0_10px_20px_-10px_#d8d2ee,0_0_0_1px_#d9ccff]', libraryPick === item.id && 'shadow-[0_0_0_2.5px_#6644e0]')}>
+                <button type="button" onClick={() => applyLibraryImage(item.id)} className={cn('relative block w-full overflow-hidden rounded-2xl text-left shadow-[0_0_0_1px_#e8e4f4] transition hover:-translate-y-0.5 hover:shadow-[0_10px_20px_-10px_#d8d2ee,0_0_0_1px_#d9ccff]', libraryPick === item.id && 'shadow-[0_0_0_2.5px_#6644e0]')}>
                   <img src={photoSrc(item.url)} alt="" className="aspect-[4/3] w-full object-cover" />
                   <span className="block truncate px-2.5 py-2 text-xs font-semibold text-[#4a4560]">{item.name}</span>
                   {libraryPick === item.id ? <span className="absolute top-2 right-2 grid h-6 w-6 place-items-center rounded-full bg-[#6644e0] text-[13px] text-white shadow-[0_6px_12px_-4px_rgba(102,68,224,0.7)]">✓</span> : null}
                 </button>
-                <button type="button" aria-label="Excluir imagem da biblioteca" className="absolute top-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-white text-[#9D174D] shadow" onClick={() => { if (!window.confirm('Tem certeza que deseja excluir esta imagem da biblioteca?')) return; deleteJournalCover(item.id); if (cover === `lib:${item.id}`) setCover(''); if (libraryPick === item.id) setLibraryPick(null); }}><Trash2 className="h-3.5 w-3.5" /></button>
+                <button type="button" aria-label="Excluir imagem da biblioteca" className="absolute top-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-white text-[#9D174D] shadow" onClick={() => { if (!window.confirm('Tem certeza que deseja excluir esta imagem da biblioteca?')) return; deleteJournalCover(item.id); if (cover === `lib:${item.id}` || cover === item.url) chooseCover(''); if (libraryPick === item.id) setLibraryPick(null); }}><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             ))}
           </div>
           <div className="flex items-center gap-2.5 border-t border-[#e8e4f4] px-[26px] py-3.5 pb-[18px]">
             <small className="flex-1 text-[12.5px] text-[#8a85a0]">{libraryPick ? (libraryItems.find((item) => item.id === libraryPick)?.name ?? 'Imagem selecionada') : 'Selecione uma imagem'}</small>
             <button type="button" onClick={() => setLibrary(false)} className="h-11 rounded-full px-4 text-sm font-semibold text-[#4a4560] hover:bg-[#f6f3ff] hover:text-[#4f33b8]">Cancelar</button>
-            <button type="button" disabled={!libraryPick} onClick={() => { if (!libraryPick) return; setCover(`lib:${libraryPick}`); setLibrary(false); }} className="h-11 rounded-full bg-[#2b62e8] px-[22px] text-[14.5px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(43,98,232,0.8)] disabled:cursor-not-allowed disabled:bg-[#b9c9f5] disabled:shadow-none">Usar imagem</button>
+            <button type="button" disabled={!libraryPick} onClick={() => { if (libraryPick) applyLibraryImage(libraryPick); }} className="h-11 rounded-full bg-[#2b62e8] px-[22px] text-[14.5px] font-bold text-white shadow-[0_10px_20px_-10px_rgba(43,98,232,0.8)] disabled:cursor-not-allowed disabled:bg-[#b9c9f5] disabled:shadow-none">Usar imagem</button>
           </div>
         </div>
         {audioFile ? createPortal(
@@ -1424,6 +1422,10 @@ export const JournalEditor: FC<Props> = ({ open, article, author, onOpenChange }
             onCancel={() => setAudioQueue((current) => current.slice(1))}
             onConfirm={(file, clip) => {
               setAudioQueue((current) => current.slice(1));
+              if (media.length >= 8) {
+                toast.error('A publicação pode ter até 8 arquivos.');
+                return;
+              }
               beginUpload('áudio');
               void uploadMedia(file, (ratio) => setUpload({ label: 'áudio', ratio })).then((uploaded) => {
                 const item: JournalMedia = { id: generateId(), name: file.name || 'audio', kind: 'audio', url: uploaded.url, start: clip.start, duration: clip.duration };

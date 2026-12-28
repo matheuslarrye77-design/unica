@@ -12,6 +12,7 @@ export type AuthStore = {
   createSession: (input: { tokenHash: string; userId: string; expiresAt: string }) => Promise<void>;
   getSession: (tokenHash: string) => Promise<{ status: 'ok'; user: PublicUser } | { status: 'missing' | 'expired' }>;
   deleteSession: (tokenHash: string) => Promise<void>;
+  deleteSessionsForUser?: (userId: string) => Promise<void>;
   updatePassword: (currentPassword: string, nextPassword: string, email?: string) => Promise<boolean>;
 };
 

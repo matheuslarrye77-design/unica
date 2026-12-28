@@ -7,6 +7,14 @@ import { ipv4Fetch } from './net.mjs';
 
 export const STORAGE_REPLY = 'O banco de dados está temporariamente indisponível. Nada foi gravado. O texto continua no campo para você tentar de novo.';
 
+let lastGoalsStampMs = 0;
+
+function nextGoalsStamp() {
+  const now = Date.now();
+  lastGoalsStampMs = now > lastGoalsStampMs ? now : lastGoalsStampMs + 1;
+  return new Date(lastGoalsStampMs).toISOString();
+}
+
 function blobToken(env = process.env) {
   return String(env.BLOB_READ_WRITE_TOKEN || '').trim();
 }
@@ -51,6 +59,7 @@ export function normalizeGoals(parsed) {
     overallReviews: Array.isArray(source.overallReviews) ? source.overallReviews : [],
     evaluations: Array.isArray(source.evaluations) ? source.evaluations : [],
     podiums: Array.isArray(source.podiums) ? source.podiums : [],
+    deletedIds: Array.isArray(source.deletedIds) ? source.deletedIds.map((id) => String(id)) : [],
     ledger: {
       records: Array.isArray(source.ledger?.records) ? source.ledger.records : [],
       ranking: Array.isArray(source.ledger?.ranking) ? source.ledger.ranking : [],
@@ -106,6 +115,26 @@ function unavailable(detail = 'unknown') {
   return { error: 'storage', kind: 'storage', reply: STORAGE_REPLY };
 }
 
+function goalsIds(store) {
+  const ids = [];
+  for (const record of store?.ledger?.records ?? []) if (record?.id) ids.push(`record:${record.id}`);
+  for (const item of store?.managementGoals ?? []) if (item?.id) ids.push(`goal:${item.id}`);
+  for (const item of store?.evaluations ?? []) ids.push(`eval:${item?.id || `${item?.periodKey || ''}:${item?.userId || ''}`}`);
+  for (const item of store?.podiums ?? []) ids.push(`podium:${item?.id || `${item?.periodKey || ''}:${item?.channel || ''}:${item?.mode || ''}`}`);
+  for (const item of store?.templates ?? []) if (item?.id) ids.push(`template:${item.id}`);
+  return ids;
+}
+
+function hasGoals(store) {
+  return goalsIds(store).length > 0;
+}
+
+function refusesIncompleteGoals(current, next) {
+  const deleted = new Set(Array.isArray(next?.deletedIds) ? next.deletedIds.map((id) => String(id)) : []);
+  const nextIds = new Set(goalsIds(next));
+  return goalsIds(current).some((id) => !nextIds.has(id) && !deleted.has(id) && !deleted.has(id.slice(id.indexOf(':') + 1)));
+}
+
 async function readBlobGoals(env) {
   const token = blobToken(env);
   const storeId = blobStoreId(env);
@@ -129,10 +158,10 @@ async function readBlobGoals(env) {
 export function createGoalsStore(options = {}) {
   const env = options.env ?? process.env;
   const dir = options.dir ?? path.resolve(process.cwd(), 'data');
-  const timeoutMs = options.timeoutMs ?? 2500;
+  const timeoutMs = options.timeoutMs ?? 12000;
   const retries = options.retries ?? 8;
   const migrateBlob = options.migrateBlob ?? ((stageEnv) => readBlobGoals(stageEnv));
-  const remote = Boolean(env.VERCEL) || Boolean(options.remote);
+  const remote = Boolean(env.VERCEL) || Boolean(options.remote) || Boolean(env.SUPABASE_URL && serverSecretKey(env));
   const id = goalsDocumentId(env);
 
   async function loadRow() {
@@ -145,32 +174,29 @@ export function createGoalsStore(options = {}) {
       const db = options.client ?? client(env);
       const result = await withTimeout(db.from('unica_documents').select('payload, updated_at').eq('id', id).maybeSingle(), timeoutMs);
       if (result.error) return unavailable(result.error.code || 'unknown');
+      if (result.data && (result.data.payload == null || typeof result.data.payload !== 'object')) {
+        return unavailable('payload');
+      }
       if (result.data?.payload) {
         return { store: normalizeGoals(result.data.payload), version: result.data.updated_at || '', id };
       }
-      if (id === 'goals') {
-        const blob = await migrateBlob(env);
-        if (blob.ok && blob.payload) {
-          const migrated = normalizeGoals(blob.payload);
-          const stamp = new Date().toISOString();
-          const written = await withTimeout(db.from('unica_documents').upsert({ id, payload: migrated, updated_at: stamp }), timeoutMs);
-          if (written.error) return unavailable(written.error.code || 'unknown');
-          return { store: migrated, version: stamp, id };
-        }
-      }
-      return { store: emptyStore(), version: '', id };
+      return { store: emptyStore(), version: '', id, missing: true };
     } catch (error) {
       return unavailable(error?.code === 'timeout' ? 'timeout' : 'network');
     }
   }
 
-  async function saveRow(store, version) {
+  async function saveRow(store, version, current) {
     if (!remote) {
       writeLocal(dir, store);
       return { ok: true, version: 'local' };
     }
     if (supabaseConfigError(env)) return { ok: false, error: unavailable('config') };
-    const stamp = new Date().toISOString();
+    if (version && current && refusesIncompleteGoals(current, store)) {
+      return { ok: false, error: unavailable('incomplete') };
+    }
+    if (!version && !hasGoals(store)) return { ok: false, error: unavailable('empty') };
+    const stamp = nextGoalsStamp();
     try {
       const db = options.client ?? client(env);
       if (!version) {
@@ -207,7 +233,7 @@ export function createGoalsStore(options = {}) {
         const next = await mutator(loaded.store);
         if (!next || next.skip) return next ?? { store: loaded.store };
         if (next.error && !next.store) return next;
-        const saved = await saveRow(next.store, loaded.version);
+        const saved = await saveRow(next.store, loaded.version, loaded.store);
         if (saved.ok) return { ...next, store: next.store };
         if (saved.error) return saved.error;
         last = saved;

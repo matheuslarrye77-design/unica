@@ -1,10 +1,14 @@
 import { calendarEvents } from '@/data/mockData';
 import { celebrationPersonId } from '@/lib/celebrations';
+import { shownAvatar, useLivePhoto } from '@/lib/session';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { Cake, ChevronRight, Sparkles } from 'lucide-react';
 import { useState, type FC } from 'react';
 import { Link } from 'react-router-dom';
 
 export const AgendaRail: FC = () => {
+  useLivePhoto();
+  useTeamDirectory();
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const nextBirthday = calendarEvents
@@ -72,7 +76,7 @@ export const AgendaRail: FC = () => {
                     </Link>
                   ) : null}
                 </span>
-                {event.avatar ? <img src={event.avatar} alt="" className="h-8 w-8 shrink-0 rounded-full bg-[var(--ds-lavender)]" /> : <ChevronRight className="mt-2 h-4 w-4 shrink-0 text-[var(--ds-muted)]" />}
+                {shownAvatar(undefined, event.personName ?? '', event.avatar ?? '') ? <img src={shownAvatar(undefined, event.personName ?? '', event.avatar ?? '')} alt="" className="h-8 w-8 shrink-0 rounded-full bg-[var(--ds-lavender)]" /> : <ChevronRight className="mt-2 h-4 w-4 shrink-0 text-[var(--ds-muted)]" />}
               </li>
             );
           })}
@@ -97,7 +101,7 @@ export const AgendaRail: FC = () => {
         <div className="mt-3 flex min-w-0 justify-start gap-3">
           {birthdays.map((event) => (
             <div key={event.id} className="w-12 min-w-0 shrink text-center">
-              <img src={event.avatar} alt="" className="mx-auto h-10 w-10 rounded-full bg-[var(--ds-lavender)]" />
+              <img src={shownAvatar(undefined, event.personName ?? '', event.avatar ?? '')} alt="" className="mx-auto h-10 w-10 rounded-full bg-[var(--ds-lavender)]" />
               <p className="mt-1 truncate text-[12px] font-medium text-[var(--ds-ink)]">{event.personName?.split(' ')[0]}</p>
               <p className="unica-meta">{event.date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</p>
             </div>

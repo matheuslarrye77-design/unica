@@ -71,7 +71,7 @@ export type SocialPost = {
   liked: boolean;
   reaction?: 'like' | 'love' | null;
   myReactions?: ('like' | 'love')[];
-  reactors?: { name: string; kind: 'like' | 'love' }[];
+  reactors?: { name: string; kind: 'like' | 'love'; userId?: string }[];
   saved?: boolean;
   shares: number;
   shared: boolean;
@@ -82,6 +82,7 @@ export type SocialPost = {
   journalCategory?: string;
   journalExcerpt?: string;
   recognizedName?: string;
+  recognizedId?: string;
   recognizedBy?: string;
   receivedRecognition?: boolean;
   caption?: string;

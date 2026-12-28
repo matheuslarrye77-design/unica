@@ -2,6 +2,8 @@ import { Emoji } from '@/components/Emoji';
 import { calendarEvents } from '@/data/mockData';
 import { celebrationPersonId } from '@/lib/celebrations';
 import { birthdayDate, parseAgendaDate, useAgendaEvents } from '@/lib/events';
+import { shownAvatar, useLivePhoto } from '@/lib/session';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { Cake, ChevronRight } from 'lucide-react';
 import { type FC } from 'react';
 import { Link } from 'react-router-dom';
@@ -13,6 +15,8 @@ function nextBirthday(month: number, day: number, from = new Date()) {
 }
 
 export const BirthdayRail: FC = () => {
+  useLivePhoto();
+  useTeamDirectory();
   const saved = useAgendaEvents();
   const savedNames = new Set(saved.filter((event) => event.type === 'aniversario' && event.personName).map((event) => event.personName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()));
   const fromCalendar = calendarEvents
@@ -61,7 +65,7 @@ export const BirthdayRail: FC = () => {
         <ul className="mt-1.5 space-y-1.5">
           {people.map((person) => (
             <li key={person.id} className="flex items-center gap-2">
-              {person.avatar ? <img src={person.avatar} alt="" className="h-7 w-7 rounded-full bg-muted object-cover" /> : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-primary">{person.name.charAt(0)}</span>}
+              {shownAvatar(person.id, person.name, person.avatar ?? '') ? <img src={shownAvatar(person.id, person.name, person.avatar ?? '')} alt="" className="h-7 w-7 rounded-full bg-muted object-cover" /> : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-primary">{person.name.charAt(0)}</span>}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[12.5px] font-medium leading-4">{person.name}</span>
                 <span className="block truncate text-[11px] text-muted-foreground">{person.whenLabel}</span>

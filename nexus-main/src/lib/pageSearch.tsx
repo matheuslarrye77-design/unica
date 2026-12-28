@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useState, type FC, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type FC, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import { PageSearchContext } from '@/lib/pageSearchContext';
 
 function placeholderFor(pathname: string) {
   if (pathname === '/') return 'Buscar publicações...';
@@ -17,18 +18,6 @@ function placeholderFor(pathname: string) {
   return 'Buscar...';
 }
 
-type PageSearchValue = {
-  query: string;
-  setQuery: (value: string) => void;
-  placeholder: string;
-};
-
-const PageSearchContext = createContext<PageSearchValue>({
-  query: '',
-  setQuery: () => undefined,
-  placeholder: 'Buscar...',
-});
-
 export const PageSearchProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const location = useLocation();
   const [query, setQuery] = useState('');
@@ -39,7 +28,3 @@ export const PageSearchProvider: FC<{ children: ReactNode }> = ({ children }) =>
   const value = useMemo(() => ({ query, setQuery, placeholder }), [query, placeholder]);
   return <PageSearchContext.Provider value={value}>{children}</PageSearchContext.Provider>;
 };
-
-export function usePageSearch() {
-  return useContext(PageSearchContext);
-}

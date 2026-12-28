@@ -10,7 +10,7 @@ import { foldTeam } from '@/lib/teamDirectory';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { isLeader, useInstitution } from '@/lib/institution';
 import { actor, authHeaders, getDemoId, shownAvatar, useLivePhoto } from '@/lib/session';
-import { usePageSearch } from '@/lib/pageSearch';
+import { usePageSearch } from '@/lib/pageSearchContext';
 import { GoalsAssistant, GoalsCenter, GoalsProvider, type GoalsPayload } from '@/components/recognition/GoalsCenter';
 import { PodiumStage } from '@/components/recognition/PodiumStage';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';

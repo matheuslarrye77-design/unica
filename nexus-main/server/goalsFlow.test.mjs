@@ -139,7 +139,7 @@ test('a interface do banco mostra mês/ano, gestão e resultados separados', () 
   assert.match(ui, /\/api\/goals\/center/);
   assert.match(ui, /aria-label="Copiar modelo do assistente de metas"/);
   assert.match(ui, /buildGoalsAssistantTemplate/);
-  assert.match(ui, /<Copy className="h-4 w-4" \/>/);
+  assert.match(ui, /<Copy className="h-5 w-5" \/>/);
   assert.match(ui, /data\.conference/);
   assert.match(ui, /conference\.people/);
   assert.match(ui, /messages\.slice\(-6\)/);
@@ -149,8 +149,12 @@ test('a interface do banco mostra mês/ano, gestão e resultados separados', () 
   assert.match(ui, /pendingPodium/);
   assert.match(ui, /Confirmar pódio/);
   assert.match(ui, /OVERALL_OPTIONS/);
-  assert.match(ui, /aplicáveis à categoria/);
-  assert.match(ui, /Ampliar chat e banco/);
+  assert.match(ui, /conforme a categoria/);
+  assert.doesNotMatch(ui, /Ampliar chat e banco/);
+  assert.doesNotMatch(ui, /Recolher chat e banco/);
+  assert.match(ui, /modelo copiado/);
+  assert.match(ui, /Apagar pódio manual/);
+  assert.match(ui, /Personalize o título e a apresentação do pódio conforme o objetivo da avaliação/);
   assert.equal(ui.includes('overallOn'), false);
   assert.equal(ui.includes('toggleOverall'), false);
   assert.equal(ui.includes('Critérios Predefinidos'), false);
@@ -1448,6 +1452,32 @@ test('podio manual grava o top 3 e acompanha o nome atual da equipe', async () =
   assert.equal(created.modeLabel, 'Destaques de ligação');
   assert.deepEqual(created.ranking.map((row) => row.userId), ['tm-5', 'tm-9', 'tm-14']);
   assert.equal(created.ranking[0].description, 'Melhor tempo de espera');
+  const january = { status: 0, body: null };
+  await handleGoals(
+    { method: 'POST', url: '/api/goals/manual' },
+    {},
+    leader,
+    process.cwd(),
+    [],
+    teamRoster,
+    (_response, status, body) => { january.status = status; january.body = body; },
+    async () => Buffer.from(JSON.stringify({
+      title: 'Destaques de janeiro',
+      channel: 'Ligação',
+      periodKey: '2027-01',
+      places: [
+        { userId: 'tm-5', description: 'Melhor tempo de espera' },
+        { userId: 'tm-9', description: 'Mais ligações atendidas' },
+        { userId: 'tm-14', description: 'Menos faltas' },
+      ],
+    })),
+    { store: persist, generate: async () => ({ error: 'unconfigured' }) },
+  );
+  assert.equal(january.status, 200);
+  const januaryPodium = podiumAt(january.body, '2027-01', 'manual', 'Ligação');
+  assert.equal(januaryPodium.periodKey, '2027-01');
+  assert.equal(januaryPodium.periodLabel, 'Janeiro/2027');
+  assert.equal(januaryPodium.modeLabel, 'Destaques de janeiro');
   const renamed = teamRoster.map((person) => person.id === 'tm-5' ? { ...person, name: 'Gabriela Lima Souza' } : person);
   const again = { status: 0, body: null };
   await handleGoals(
@@ -1464,9 +1494,30 @@ test('podio manual grava o top 3 e acompanha o nome atual da equipe', async () =
   const live = podiumAt(again.body, created.periodKey, 'manual', 'Ligação');
   assert.equal(live.ranking[0].name, 'Gabriela Lima Souza');
   const ui = fs.readFileSync(new URL('../src/components/recognition/GoalsCenter.tsx', import.meta.url), 'utf8');
+  const dialog = fs.readFileSync(new URL('../src/components/recognition/ManualPodiumDialog.tsx', import.meta.url), 'utf8');
   assert.match(ui, /Pódio Manual/);
   assert.match(ui, /Criar pódio/);
   assert.match(ui, /\/api\/goals\/manual/);
+  assert.match(dialog, /aria-label="Mês do pódio"/);
+  assert.match(dialog, /aria-label="Ano do pódio"/);
+  assert.match(dialog, /periodKey: periodKeyOf\(month, year\)/);
+  assert.match(dialog, /Math\.max\(2025, currentPeriod\(\)\.year - 1\)/);
+  assert.match(dialog, /length: 5/);
+  assert.doesNotMatch(dialog, /overflow-visible' : 'overflow-auto'/);
+  const cleared = { status: 0, body: null };
+  await handleGoals(
+    { method: 'POST', url: '/api/goals/manual' },
+    {},
+    leader,
+    process.cwd(),
+    [],
+    teamRoster,
+    (_response, status, body) => { cleared.status = status; cleared.body = body; },
+    async () => Buffer.from(JSON.stringify({ action: 'clear', periodKey: created.periodKey })),
+    { store: persist, generate: async () => ({ error: 'unconfigured' }) },
+  );
+  assert.equal(cleared.status, 200);
+  assert.equal((cleared.body.podiums ?? []).some((item) => item.mode === 'manual' && item.periodKey === created.periodKey), false);
 });
 
 

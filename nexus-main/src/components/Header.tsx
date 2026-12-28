@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { Menu } from 'lucide-react';
 import { type FC, type ReactNode } from 'react';
-import { useOpenMenu } from './Sidebar';
+import { useOpenMenu } from '@/lib/shellContext';
 
 export const AccountCluster: FC = () => null;
 

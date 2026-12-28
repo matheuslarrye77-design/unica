@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { commitDocument, readDocument } from './durable.mjs';
 
 const PREFS = ['mencoes', 'comentarios', 'reacoes', 'respostas'];
@@ -18,75 +16,31 @@ function emptyStore() {
   return { items: [], pending: {} };
 }
 
-function fileOf(dir) {
-  return path.join(dir, 'notifications.json');
+async function loadStore() {
+  const remote = await readDocument('notifications');
+  if (!remote?.ok) return null;
+  const payload = remote.payload && typeof remote.payload === 'object' ? remote.payload : emptyStore();
+  return {
+    items: Array.isArray(payload.items) ? payload.items : [],
+    pending: payload.pending && typeof payload.pending === 'object' ? payload.pending : {},
+  };
 }
 
-function readLocal(dir) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(fileOf(dir), 'utf8'));
-    return {
-      items: Array.isArray(parsed.items) ? parsed.items : [],
-      pending: parsed.pending && typeof parsed.pending === 'object' ? parsed.pending : {},
-    };
-  } catch {
-    return emptyStore();
-  }
-}
-
-function writeLocal(dir, store) {
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(fileOf(dir), JSON.stringify(store));
-}
-
-async function loadStore(dir) {
-  const local = readLocal(dir);
-  try {
-    const remote = await readDocument('notifications');
-    const payload = remote && typeof remote === 'object' && 'payload' in remote ? remote.payload : null;
-    if (payload && typeof payload === 'object') {
-      const items = Array.isArray(payload.items) ? payload.items : [];
-      const pending = payload.pending && typeof payload.pending === 'object' ? payload.pending : {};
-      const byId = new Map();
-      for (const item of [...local.items, ...items]) {
-        if (item && typeof item.id === 'string') byId.set(item.id, item);
-      }
-      return {
-        items: [...byId.values()].sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt))).slice(0, KEEP * 8),
-        pending: { ...pending, ...local.pending },
-      };
-    }
-  } catch {
-    /* o arquivo local segue valendo */
-  }
-  return local;
-}
-
-async function saveStore(dir, store) {
+async function saveStore(_dir, store) {
   const next = {
     items: (store.items ?? []).slice(0, KEEP * 8),
     pending: store.pending ?? {},
   };
-  writeLocal(dir, next);
-  try {
-    await commitDocument('notifications', next);
-  } catch {
-    /* a cópia local já ficou gravada */
-  }
+  const saved = await commitDocument('notifications', next);
+  if (!saved) return null;
   return next;
 }
 
-function readInstitution(dir) {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(dir, 'institution.json'), 'utf8'));
-  } catch {
-    return { people: {} };
-  }
-}
-
-export function wantsNotice(dir, userId, pref) {
+export async function wantsNotice(_dir, userId, pref) {
   if (!PREFS.includes(pref)) return true;
-  const people = readInstitution(dir).people;
+  const remote = await readDocument('institution');
+  if (!remote?.ok) return true;
+  const people = remote.payload?.people;
   const saved = people && typeof people === 'object' ? people[userId]?.notifs : null;
   if (!saved || typeof saved !== 'object') return true;
   return saved[pref] !== false;
@@ -179,7 +133,8 @@ function flushPending(store, now = Date.now()) {
 }
 
 export async function listNotifications(dir, userId) {
-  const store = await loadStore(dir);
+  const store = await loadStore();
+  if (!store) return { items: [], unread: 0 };
   const flushed = flushPending(store);
   if (flushed) await saveStore(dir, store);
   const items = store.items.filter((item) => item.userId === userId).slice(0, KEEP);
@@ -190,7 +145,8 @@ export async function listNotifications(dir, userId) {
 }
 
 export async function markNotifications(dir, userId, ids, all = false) {
-  const store = await loadStore(dir);
+  const store = await loadStore();
+  if (!store) return { items: [], unread: 0 };
   flushPending(store);
   const wanted = new Set((ids ?? []).map((id) => String(id)));
   store.items = store.items.map((item) => {
@@ -203,7 +159,8 @@ export async function markNotifications(dir, userId, ids, all = false) {
 }
 
 export async function dropNotifications(dir, match) {
-  const store = await loadStore(dir);
+  const store = await loadStore();
+  if (!store) return;
   const before = store.items.length;
   store.items = store.items.filter((item) => !match(item));
   if (store.pending) {
@@ -216,8 +173,9 @@ export async function dropNotifications(dir, match) {
 
 async function emit(dir, notice) {
   if (!notice?.userId || notice.userId === notice.actorId) return;
-  if (notice.pref && !wantsNotice(dir, notice.userId, notice.pref)) return;
-  const store = await loadStore(dir);
+  if (notice.pref && !(await wantsNotice(dir, notice.userId, notice.pref))) return;
+  const store = await loadStore();
+  if (!store) return;
   flushPending(store);
   pushItem(store, {
     id: newId(),
@@ -252,8 +210,9 @@ export async function notifySuggestion(dir, notice) {
 
 export async function queueReaction(dir, notice) {
   if (!notice?.userId || notice.userId === notice.actorId) return;
-  if (!wantsNotice(dir, notice.userId, 'reacoes')) return;
-  const store = await loadStore(dir);
+  if (!(await wantsNotice(dir, notice.userId, 'reacoes'))) return;
+  const store = await loadStore();
+  if (!store) return;
   flushPending(store);
   const key = `${notice.userId}|${notice.targetId || notice.href || 'alvo'}`;
   const current = store.pending[key];

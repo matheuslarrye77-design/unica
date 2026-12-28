@@ -1,8 +1,6 @@
 import '../server/net.mjs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { institutionMiddleware } from '../server/apiPlugin.js';
-import { dataDir } from '../server/dataDir.mjs';
-import { openDocuments } from '../server/durable.mjs';
 import { extraApi } from '../server/extraApi.js';
 
 const feed = extraApi();
@@ -33,13 +31,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const path = (queryAt === -1 ? raw : raw.slice(0, queryAt)).replace(/\/+$/, '') || '/';
   const query = queryAt === -1 ? '' : raw.slice(queryAt);
   req.url = `${path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? path : `/${path}`}`}${query}`;
-  const dir = dataDir();
-  const documents = await Promise.race([
-    openDocuments(dir),
-    new Promise<{ flush: () => Promise<void> }>((resolve) => {
-      setTimeout(() => resolve({ async flush() {} }), 1500);
-    }),
-  ]);
   await new Promise<void>((resolve) => {
     let settled = false;
     const done = () => {
@@ -60,9 +51,4 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       });
     });
   });
-  try {
-    await documents.flush();
-  } catch {
-    console.error('[unica] document write', 'failed');
-  }
 }

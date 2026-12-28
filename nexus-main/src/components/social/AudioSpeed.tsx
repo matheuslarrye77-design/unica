@@ -1,14 +1,5 @@
+import { nextRate, rateLabel } from '@/lib/audioRate';
 import { useRef, useState, type FC } from 'react';
-
-export function nextRate(rate: number) {
-  if (rate === 1) return 1.5;
-  if (rate === 1.5) return 2;
-  return 1;
-}
-
-export function rateLabel(rate: number) {
-  return rate === 1 ? '1x' : `${rate}x`;
-}
 
 export const SpeedButton: FC<{ rate: number; onCycle: () => void }> = ({ rate, onCycle }) => (
   <button
@@ -25,7 +16,7 @@ export const SpeedButton: FC<{ rate: number; onCycle: () => void }> = ({ rate, o
   </button>
 );
 
-export function useAudioRate() {
+function useAudioRate() {
   const ref = useRef<HTMLAudioElement>(null);
   const rateRef = useRef(1);
   const [rate, setRate] = useState(1);

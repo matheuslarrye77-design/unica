@@ -1,4 +1,7 @@
-export function openDocuments(dir: string): Promise<{ flush: () => Promise<void> }>;
+export function openDocuments(dir?: string): Promise<{ flush: () => Promise<void> }>;
+export function writeWallpaper(bytes: Buffer, contentType?: string): Promise<boolean>;
+export function readWallpaper(): Promise<Buffer | null>;
+export function deleteWallpaper(): Promise<boolean>;
 export function commitDocument(id: string, payload: unknown): Promise<boolean>;
 export function readDocument(id: string): Promise<{ ok: boolean; payload: unknown }>;
 export function readDurableDocument(id: string): Promise<{ ok: boolean; payload: unknown }>;
@@ -17,7 +20,6 @@ export function loadUploadSession(id: string): Promise<{ id: string; name: strin
 export function saveChunkedUpload(id: string, meta: { name?: string; mime?: string; size?: number; ownerId?: string; parts?: number[] }): Promise<boolean>;
 export function loadChunkedUpload(id: string): Promise<{ name: string; mime: string; size: number; ownerId: string; parts: number[] } | null>;
 export function readChunkedSlice(id: string, start: number, end: number): Promise<Buffer | null>;
-export function resetMemoryStore(): void;
 export function saveUploadChunk(id: string, offset: number, bytes: Buffer): Promise<boolean>;
 export function readUploadChunk(id: string, offset: number): Promise<Buffer | null>;
 export function deleteUploadPieces(id: string, offsets: number[]): Promise<void>;

@@ -1,14 +1,15 @@
-import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect, Plugin } from 'vite';
 import { dataDir } from './dataDir.mjs';
+import { commitDocument, deleteWallpaper, readDocument, readWallpaper, writeWallpaper } from './durable.mjs';
 import { extraApi } from './extraApi.js';
 import { builtinAccounts } from './auth/accounts.js';
 import { loginAccounts } from './auth/ghostAccounts.mjs';
 import { resolveRequestUser } from './auth/requestUser.mjs';
 import { withTeamAccounts } from './auth/teamAccounts.mjs';
 import { isLeader } from './auth/permissions.mjs';
+import { canDeleteAnySuggestion } from './suggestionDelete.mjs';
 import { moodForViewer } from './postPrivacy.mjs';
 import { currentUser, employees } from '../src/data/mockData.js';
 import { teamRoster } from '../src/data/team.js';
@@ -17,7 +18,7 @@ import { mergeFirstAccessPeople, readFirstAccessPeople, saveFirstAccessPerson } 
 import { readAccessCookie } from './auth/rememberedAccess.mjs';
 import { dropNotifications, notifySuggestion } from './notifications.mjs';
 
-type Person = { id: string; name: string; role: string; department?: string; avatar?: string };
+type Person = { id: string; name: string; role: string; department?: string; avatar?: string; email?: string };
 
 type Policy = { mode: 'leadership' | 'selected' | 'everyone'; userIds: string[] };
 
@@ -145,35 +146,39 @@ function send(res: ServerResponse, status: number, body: unknown) {
 
 export function institutionMiddleware(): Connect.NextHandleFunction {
   const dir = dataDir();
-  const file = path.join(dir, 'institution.json');
-  const wallpaper = path.join(dir, 'calendar-wallpaper');
 
-  function load(): Store {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Store;
-      return {
-        settings: { ...defaultSettings(), ...parsed.settings, calendar: { ...defaultSettings().calendar, ...parsed.settings?.calendar } },
-        feedback: Array.isArray(parsed.feedback) ? parsed.feedback : [],
-        moods: parsed.moods ?? {},
-        people: parsed.people ?? {},
-        deletedFeedbackIds: Array.isArray(parsed.deletedFeedbackIds) ? parsed.deletedFeedbackIds.filter((id) => typeof id === 'string' && id.length > 0) : [],
-        suggestionsSeeded: parsed.suggestionsSeeded === true,
-      };
-    } catch {
-      return { settings: defaultSettings(), feedback: [], moods: {}, people: {}, deletedFeedbackIds: [], suggestionsSeeded: false };
+  async function load(): Promise<Store> {
+    const remote = await readDocument('institution');
+    if (!remote?.ok) {
+      const error = Object.assign(new Error('storage'), { code: 'storage' });
+      throw error;
     }
+    const parsed = remote.payload && typeof remote.payload === 'object' ? remote.payload as Store : {} as Store;
+    return {
+      settings: { ...defaultSettings(), ...parsed.settings, calendar: { ...defaultSettings().calendar, ...parsed.settings?.calendar } },
+      feedback: Array.isArray(parsed.feedback) ? parsed.feedback : [],
+      moods: parsed.moods ?? {},
+      people: parsed.people ?? {},
+      deletedFeedbackIds: Array.isArray(parsed.deletedFeedbackIds) ? parsed.deletedFeedbackIds.filter((id) => typeof id === 'string' && id.length > 0) : [],
+      suggestionsSeeded: parsed.suggestionsSeeded === true,
+    };
   }
 
-  function save(store: Store) {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(store, null, 2));
+  async function save(store: Store) {
+    const saved = await commitDocument('institution', store);
+    if (!saved) {
+      const error = Object.assign(new Error('storage'), { code: 'storage' });
+      throw error;
+    }
   }
 
   async function userFrom(req: IncomingMessage) {
     const accounts = withTeamAccounts(loginAccounts(builtinAccounts()), dir);
     const account = await resolveRequestUser(req, path.join(dir, 'auth.json'), accounts) ?? (LOGIN_REQUIRED ? null : accounts[0]);
     if (!account) return null;
-    return roster.get(account.id) ?? account;
+    const person = roster.get(account.id);
+    if (!person) return account;
+    return { ...person, email: account.email ?? person.email };
   }
 
   function cleanAttachments(value: unknown) {
@@ -239,116 +244,14 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
     return { user, access: isLeader(user) ? 'gestao' as const : 'colaborador' as const };
   }
 
-  function ensureSuggestions(store: Store) {
-    const seeds: Feedback[] = [
-      {
-        id: 'sug-docs',
-        destination: 'plataforma',
-        type: 'sugestao',
-        title: 'Dificuldade para acessar os documentos',
-        message: 'Ao abrir a área de documentos, a página demora para carregar e às vezes retorna ao início.',
-        anonymous: true,
-        authorId: 'ana-ribeiro',
-        authorName: null,
-        createdAt: '2026-10-17T14:32:00.000Z',
-        status: 'analise',
-        replies: [
-          { id: 'sug-docs-1', authorId: 'helena', authorName: 'Helena Duarte', text: 'Vamos verificar o carregamento da área de documentos.', createdAt: '2026-10-17T15:10:00.000Z' },
-          { id: 'sug-docs-2', authorId: 'ana-ribeiro', authorName: null, text: 'Acontece principalmente no início do expediente.', createdAt: '2026-10-17T15:40:00.000Z' },
-        ],
-      },
-      {
-        id: 'sug-comunicacao',
-        destination: 'lideranca',
-        type: 'sugestao',
-        title: 'Melhorar a comunicação entre equipes',
-        message: 'Seria útil ter um resumo semanal das atividades e decisões da equipe.',
-        anonymous: false,
-        authorId: 'ana-ribeiro',
-        authorName: 'Ana Ribeiro',
-        createdAt: '2026-10-16T16:48:00.000Z',
-        status: 'novo',
-        replies: [
-          { id: 'sug-comunicacao-1', authorId: 'ana-ribeiro', authorName: 'Ana Ribeiro', text: 'O resumo pode sair toda sexta-feira.', createdAt: '2026-10-16T17:05:00.000Z' },
-        ],
-      },
-      {
-        id: 'sug-chat',
-        destination: 'plataforma',
-        type: 'sugestao',
-        title: 'Atalho para abrir o chat',
-        message: 'Sugiro um atalho rápido para abrir o chat com o cliente, sem precisar acessar o menu.',
-        anonymous: false,
-        authorId: 'joao-silva',
-        authorName: 'João Silva',
-        createdAt: '2026-10-12T10:24:00.000Z',
-        status: 'analise',
-        replies: [
-          { id: 'sug-chat-1', authorId: 'helena', authorName: 'Helena Duarte', text: 'Atalho anotado para a próxima revisão.', createdAt: '2026-10-12T11:00:00.000Z' },
-          { id: 'sug-chat-2', authorId: 'joao-silva', authorName: 'João Silva', text: 'Pode ficar ao lado da busca.', createdAt: '2026-10-12T11:20:00.000Z' },
-          { id: 'sug-chat-3', authorId: 'helena', authorName: 'Helena Duarte', text: 'Vamos avaliar o espaço do cabeçalho.', createdAt: '2026-10-12T14:00:00.000Z' },
-        ],
-      },
-      {
-        id: 'sug-tema',
-        destination: 'plataforma',
-        type: 'sugestao',
-        title: 'Adicionar opção de tema escuro',
-        message: 'Seria muito bom ter um tema escuro para facilitar o uso à noite.',
-        anonymous: false,
-        authorId: 'bruno-costa',
-        authorName: 'Bruno Costa',
-        createdAt: '2026-10-10T09:17:00.000Z',
-        status: 'respondido',
-        replies: [
-          { id: 'sug-tema-1', authorId: 'helena', authorName: 'Helena Duarte', text: 'O tema escuro já está disponível no cabeçalho.', createdAt: '2026-10-10T18:00:00.000Z' },
-          { id: 'sug-tema-2', authorId: 'bruno-costa', authorName: 'Bruno Costa', text: 'Encontrei o botão. Obrigado.', createdAt: '2026-10-11T09:00:00.000Z' },
-          { id: 'sug-tema-3', authorId: 'helena', authorName: 'Helena Duarte', text: 'Se notar algum contraste ruim, avise.', createdAt: '2026-10-11T09:30:00.000Z' },
-          { id: 'sug-tema-4', authorId: 'bruno-costa', authorName: 'Bruno Costa', text: 'Por enquanto está bom.', createdAt: '2026-10-11T10:00:00.000Z' },
-          { id: 'sug-tema-5', authorId: 'helena', authorName: 'Helena Duarte', text: 'Sugestão marcada como respondida.', createdAt: '2026-10-11T10:15:00.000Z' },
-        ],
-      },
-      {
-        id: 'sug-matheus',
-        destination: 'lideranca',
-        type: 'sugestao',
-        title: 'Atalho do mural no celular',
-        message: 'No celular, o mural fica longe do menu. Um atalho na primeira tela ajudaria no dia a dia.',
-        anonymous: false,
-        authorId: currentUser.id,
-        authorName: 'Matheus Larrie',
-        createdAt: '2026-10-15T11:20:00.000Z',
-        status: 'novo',
-        replies: [],
-      },
-    ];
-    const deleted = new Set(store.deletedFeedbackIds ?? []);
-    const kept = store.feedback.filter((item) => !deleted.has(item.id));
-    const trimmed = kept.length !== store.feedback.length;
-    store.feedback = kept;
-    if (store.suggestionsSeeded || store.feedback.length > 0) {
-      if (!store.suggestionsSeeded || trimmed) {
-        store.suggestionsSeeded = true;
-        save(store);
-      }
-      return;
-    }
-    for (const seed of seeds) {
-      if (deleted.has(seed.id)) continue;
-      store.feedback.push(seed);
-    }
-    store.suggestionsSeeded = true;
-    save(store);
-  }
-
   const attach: Connect.NextHandleFunction = async (req, res, next) => {
     const url = (req.url?.split('?')[0] ?? '').replace(/\/$/, '') || '/';
     if (!url.startsWith('/api/')) return next();
 
     try {
       if (req.method === 'GET' && url === '/api/settings') {
-        const store = load();
-        send(res, 200, { settings: store.settings, hasWallpaper: fs.existsSync(wallpaper) });
+        const store = await load();
+        send(res, 200, { settings: store.settings, hasWallpaper: Boolean(await readWallpaper()) });
         return;
       }
 
@@ -356,7 +259,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         const user = await userFrom(req);
         if (!user || !isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as Partial<Settings>;
-        const store = load();
+        const store = await load();
         const recognition = body.recognition;
         const documents = body.documents;
         const theme = body.calendar?.theme;
@@ -375,14 +278,14 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
             wallpaperVersion: store.settings.calendar.wallpaperVersion,
           },
         };
-        save(store);
+        await save(store);
         send(res, 200, { settings: store.settings });
         return;
       }
 
       if (req.method === 'GET' && url === '/api/wallpaper') {
-        if (!fs.existsSync(wallpaper)) return send(res, 404, { error: 'none' });
-        const data = fs.readFileSync(wallpaper);
+        const data = await readWallpaper();
+        if (!data?.length) return send(res, 404, { error: 'none' });
         res.statusCode = 200;
         res.setHeader('Content-Type', 'image/jpeg');
         res.setHeader('Cache-Control', 'no-store');
@@ -398,11 +301,12 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         if (!match) return send(res, 400, { error: 'image' });
         const bytes = Buffer.from(match[2], 'base64');
         if (bytes.length > 1_500_000) return send(res, 400, { error: 'size' });
-        fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(wallpaper, bytes);
-        const store = load();
+        if (!await writeWallpaper(bytes, match[1] === 'png' ? 'image/png' : match[1] === 'webp' ? 'image/webp' : 'image/jpeg')) {
+          return send(res, 503, { error: 'storage' });
+        }
+        const store = await load();
         store.settings.calendar.wallpaperVersion += 1;
-        save(store);
+        await save(store);
         send(res, 200, { settings: store.settings });
         return;
       }
@@ -410,10 +314,10 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       if (req.method === 'DELETE' && url === '/api/wallpaper') {
         const user = await userFrom(req);
         if (!user || !isLeader(user)) return send(res, 403, { error: 'forbidden' });
-        if (fs.existsSync(wallpaper)) fs.unlinkSync(wallpaper);
-        const store = load();
+        await deleteWallpaper();
+        const store = await load();
         store.settings.calendar.wallpaperVersion += 1;
-        save(store);
+        await save(store);
         send(res, 200, { settings: store.settings });
         return;
       }
@@ -421,7 +325,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       if (req.method === 'POST' && (url === '/api/permissions/recognition' || url === '/api/permissions/documents')) {
         const user = await userFrom(req);
         if (!user) return send(res, 401, { error: 'unknown' });
-        const store = load();
+        const store = await load();
         const policy = url.endsWith('recognition') ? store.settings.recognition : store.settings.documents;
         if (!allows(user, policy)) return send(res, 403, { error: 'forbidden' });
         send(res, 200, { ok: true });
@@ -431,8 +335,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       if (req.method === 'GET' && url === '/api/feedback') {
         const { user, access } = await feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
-        const store = load();
-        ensureSuggestions(store);
+        const store = await load();
         const deleted = new Set(store.deletedFeedbackIds ?? []);
         const visible = store.feedback.filter((item) => !deleted.has(item.id) && (access === 'gestao' || item.authorId === user.id));
         send(res, 200, { feedback: visible.map((item) => publicFeedback(item, user.id)) });
@@ -450,11 +353,12 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         const message = String(body.message ?? joined).trim() || joined;
         const title = String(body.title ?? '').trim();
         if (!title || title.length > 140) return send(res, 400, { error: 'title' });
-        if ((!message && !images.length) || message.length > 10000) return send(res, 400, { error: 'message' });
+        if (!message && !images.length) return send(res, 400, { error: 'message' });
+        if (message.length > 10000 || joined.length > 10000) return send(res, 400, { error: 'length' });
         if (body.destination !== 'lideranca' && body.destination !== 'plataforma') return send(res, 400, { error: 'destination' });
         if (body.type !== 'feedback' && body.type !== 'sugestao') return send(res, 400, { error: 'type' });
         const anonymous = Boolean(body.anonymous);
-        const store = load();
+        const store = await load();
         const item: Feedback = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           destination: body.destination,
@@ -471,7 +375,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
           blocks: blocks.length ? blocks : undefined,
         };
         store.feedback.unshift(item);
-        save(store);
+        await save(store);
         send(res, 201, { feedback: publicFeedback(item, user.id) });
         return;
       }
@@ -484,10 +388,12 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         const blocks = cleanReplyBlocks(body.blocks);
         const listed = blocks.flatMap((block) => ('url' in block ? [{ kind: block.type, url: block.url, name: block.name ?? '' }] : []));
         const attachments = listed.length ? cleanAttachments(listed) : cleanAttachments(body.attachments);
-        const text = String(body.text ?? '').trim();
+        const joined = blocks.flatMap((block) => (block.type === 'text' && 'text' in block ? [block.text] : [])).join('\n').trim();
+        const text = String(body.text ?? joined).trim() || joined;
         const hasText = Boolean(text) || blocks.some((block) => block.type === 'text' && 'text' in block && block.text.trim());
-        if ((!hasText && !attachments.length) || text.length > 10000) return send(res, 400, { error: 'message' });
-        const store = load();
+        if (!hasText && !attachments.length) return send(res, 400, { error: 'message' });
+        if (text.length > 10000 || joined.length > 10000) return send(res, 400, { error: 'length' });
+        const store = await load();
         const item = store.feedback.find((entry) => entry.id === replyMatch[1]);
         if (!item) return send(res, 404, { error: 'missing' });
         if (access !== 'gestao' && item.authorId !== user.id) return send(res, 403, { error: 'forbidden' });
@@ -506,7 +412,8 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
           blocks: blocks.length ? blocks : undefined,
         };
         item.replies = [...(item.replies ?? []), reply];
-        save(store);
+        if (item.authorId !== user.id) item.status = 'respondido';
+        await save(store);
         if (item.authorId && item.authorId !== user.id) {
           void notifySuggestion(dir, {
             userId: item.authorId,
@@ -527,29 +434,29 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       if (req.method === 'DELETE' && statusMatch) {
         const { user } = await feedbackActor(req);
         if (!user) return send(res, 401, { error: 'unknown' });
-        const store = load();
+        const store = await load();
         const item = store.feedback.find((entry) => entry.id === statusMatch[1]);
         if (!item) return send(res, 404, { error: 'missing' });
-        if (item.authorId !== user.id) return send(res, 403, { error: 'forbidden' });
+        if (item.authorId !== user.id && !canDeleteAnySuggestion(user)) return send(res, 403, { error: 'forbidden' });
         store.deletedFeedbackIds = [...new Set([...(store.deletedFeedbackIds ?? []), statusMatch[1]])];
         store.feedback = store.feedback.filter((entry) => entry.id !== statusMatch[1]);
         store.suggestionsSeeded = true;
-        save(store);
+        await save(store);
         void dropNotifications(dir, (notice: { targetId?: string }) => notice.targetId === statusMatch[1]).catch(() => undefined);
         send(res, 200, { ok: true });
         return;
       }
       if (req.method === 'PATCH' && statusMatch) {
         const { user, access } = await feedbackActor(req);
-        if (!user || (LOGIN_REQUIRED && access !== 'gestao')) return send(res, 403, { error: 'forbidden' });
+        if (!user || access !== 'gestao') return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { status?: string };
         const next = body.status === 'resolvido' ? 'respondido' : body.status;
         if (next !== 'novo' && next !== 'analise' && next !== 'respondido') return send(res, 400, { error: 'status' });
-        const store = load();
+        const store = await load();
         const item = store.feedback.find((entry) => entry.id === statusMatch[1]);
         if (!item) return send(res, 404, { error: 'missing' });
         item.status = next;
-        save(store);
+        await save(store);
         send(res, 200, { feedback: publicFeedback(item, user.id) });
         return;
       }
@@ -567,7 +474,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       if (req.method === 'GET' && url === '/api/moods') {
         const user = await userFrom(req);
         if (!user) return send(res, 401, { error: 'unknown' });
-        send(res, 200, { moods: presentMoods(load().moods, user) });
+        send(res, 200, { moods: presentMoods((await load()).moods, user) });
         return;
       }
 
@@ -579,9 +486,9 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         const plain = (value: string) => value.replace(/\uFE0F/g, '');
         const emoji = allowed.find((item) => item === body.emoji || plain(item) === plain(body.emoji ?? ''));
         if (!emoji) return send(res, 400, { error: 'emoji' });
-        const store = load();
+        const store = await load();
         store.moods[user.id] = { emoji, visibility: 'team', shared: emoji };
-        save(store);
+        await save(store);
         send(res, 200, { moods: presentMoods(store.moods, user) });
         return;
       }
@@ -592,7 +499,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         const user = await userFrom(req);
         const remembered = user ? readAccessCookie(req.headers.cookie, user.id, process.env, String((user as { email?: string }).email ?? '')) : null;
         if (user && remembered) done[user.id] = remembered;
-        send(res, 200, { people: mergeFirstAccessPeople(load().people, done) });
+        send(res, 200, { people: mergeFirstAccessPeople((await load()).people, done) });
         return;
       }
 
@@ -602,7 +509,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         if (!user || !targetId) return send(res, 401, { error: 'unknown' });
         if (LOGIN_REQUIRED && user.id !== targetId && !isLeader(user)) return send(res, 403, { error: 'forbidden' });
         const body = JSON.parse((await readBody(req)).toString('utf8')) as { ramal?: string; birthDate?: string; subsetor?: string; notifs?: Record<string, boolean> };
-        const store = load();
+        const store = await load();
         const next = { ...store.people[targetId] };
         if (body.ramal !== undefined) {
           const ramal = String(body.ramal).trim();
@@ -627,7 +534,7 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
         }
         if (!next.ramal && !next.birthDate && !next.onboarded && !next.subsetor && !next.notifs) delete store.people[targetId];
         else store.people[targetId] = next;
-        save(store);
+        await save(store);
         if (body.birthDate !== undefined && next.birthDate) await saveFirstAccessPerson(dir, targetId, next.birthDate);
         const done = await readFirstAccessPeople(dir);
         send(res, 200, { people: mergeFirstAccessPeople(store.people, done) });
@@ -635,7 +542,11 @@ export function institutionMiddleware(): Connect.NextHandleFunction {
       }
 
       send(res, 404, { error: 'not-found' });
-    } catch {
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'storage') {
+        send(res, 503, { error: 'storage', message: 'Não foi possível salvar.' });
+        return;
+      }
       send(res, 400, { error: 'bad-request' });
     }
   };

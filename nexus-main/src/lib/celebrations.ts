@@ -74,7 +74,7 @@ export function registerBirthday(person: { personId: string; name: string; avata
   return request<{ person: { name: string; month: number; day: number } }>('/api/celebrations/people', { method: 'PUT', body: JSON.stringify(person) });
 }
 
-export function publishOrnament(draft: { editionId: string; kind: string; x: number; y: number; scale: number; message: string; media: OrnamentMedia | null }) {
+export function publishOrnament(draft: { editionId: string; kind: string; x: number; y: number; scale: number; message: string; media: OrnamentMedia | null; person?: { personId: string; name: string; avatar: string; month: number; day: number } }) {
   return request<{ ornament: Ornament }>('/api/celebrations/ornaments', { method: 'POST', body: JSON.stringify(draft) });
 }
 

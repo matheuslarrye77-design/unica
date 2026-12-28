@@ -22,6 +22,7 @@ import {
   type Activity,
   type ActivityStatus,
 } from '@/data/activities';
+import { visualProgress } from '@/lib/activityProgress';
 import { cn } from '@/lib/utils';
 
 const priorityStyle: Record<Activity['priority'], { pill: string; icon: string }> = {
@@ -29,12 +30,6 @@ const priorityStyle: Record<Activity['priority'], { pill: string; icon: string }
   medium: { pill: 'bg-[#FDE7F3] text-[#DB2777]', icon: 'text-[#DB2777]' },
   low: { pill: 'bg-[#F3E8FF] text-[#6B33F6]', icon: 'text-[#6B33F6]' },
 };
-
-export function visualProgress(activity: Activity) {
-  if (activity.status === 'done') return 100;
-  if (activity.status === 'in_progress') return 50;
-  return 0;
-}
 
 function progressColor(value: number) {
   if (value <= 0) return 'bg-red-500';

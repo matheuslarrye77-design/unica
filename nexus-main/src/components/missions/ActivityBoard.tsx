@@ -11,8 +11,9 @@ import {
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { Plus, Star } from 'lucide-react';
+import { toast } from 'sonner';
 
-import { usePageSearch } from '@/lib/pageSearch';
+import { usePageSearch } from '@/lib/pageSearchContext';
 import { type FC, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -71,29 +72,41 @@ export const ActivityBoard: FC = () => {
 
   const hydrated = useRef(false);
   useEffect(() => {
+    const apply = (next: { activities: Activity[]; categories: string[] }) => {
+      hydrated.current = true;
+      setActivities(next.activities);
+      setCategories(next.categories);
+    };
     const refresh = () => {
       if (draggingRef.current) return;
-      void hydrateActivities().then((next) => {
-        hydrated.current = true;
-        setActivities(next.activities);
-        setCategories(next.categories);
-      });
+      void hydrateActivities().then(apply).catch(() => undefined);
+    };
+    const sync = () => {
+      if (draggingRef.current) return;
+      apply(loadActivityStore());
     };
     refresh();
-    const timer = window.setInterval(refresh, 8000);
+    const timer = window.setInterval(refresh, 20000);
     window.addEventListener('focus', refresh);
-    window.addEventListener('unica-activities', refresh);
+    window.addEventListener('unica-activities', sync);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
-      window.removeEventListener('unica-activities', refresh);
+      window.removeEventListener('unica-activities', sync);
     };
   }, []);
 
-  useEffect(() => {
-    if (!hydrated.current) return;
-    saveActivityStore({ activities, categories });
-  }, [activities, categories]);
+  async function persistBoard(nextActivities: Activity[], nextCategories = categories) {
+    try {
+      await saveActivityStore({ activities: nextActivities, categories: nextCategories });
+      setActivities(nextActivities);
+      setCategories(nextCategories);
+      return true;
+    } catch {
+      toast.error('Os dados não foram salvos.');
+      return false;
+    }
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -139,11 +152,9 @@ export const ActivityBoard: FC = () => {
     setDragging(null);
     const overId = event.over ? String(event.over.id) : '';
     if (!overId) return;
-    setActivities((current) => {
-      const active = current.find((activity) => activity.id === String(event.active.id));
-      if (!canMove(active)) return current;
-      return moveActivity(current, String(event.active.id), overId);
-    });
+    const active = activities.find((activity) => activity.id === String(event.active.id));
+    if (!canMove(active)) return;
+    void persistBoard(moveActivity(activities, String(event.active.id), overId));
   }
 
   function openCreate(status: ActivityStatus) {
@@ -160,14 +171,15 @@ export const ActivityBoard: FC = () => {
       origin: gestao ? (draft.origin ?? editing?.origin ?? 'mine') : 'mine',
       completedOn: (editing?.status ?? createStatus) === 'done' ? editing?.completedOn ?? today : null,
     };
-    setCategories((current) => current.includes(next.category) ? current : [...current, next.category]);
-    if (editing) {
-      setActivities((current) => updateActivity(current, editing.id, next));
-    } else {
-      setActivities((current) => createActivity(current, { ...next, status: createStatus }));
-    }
-    setDialogOpen(false);
-    setEditing(null);
+    const nextCategories = categories.includes(next.category) ? categories : [...categories, next.category];
+    const nextActivities = editing
+      ? updateActivity(activities, editing.id, next)
+      : createActivity(activities, { ...next, status: createStatus });
+    void persistBoard(nextActivities, nextCategories).then((saved) => {
+      if (!saved) return;
+      setDialogOpen(false);
+      setEditing(null);
+    });
   }
 
   function showTab(next: 'mine' | 'leadership') {
@@ -223,7 +235,7 @@ export const ActivityBoard: FC = () => {
               onDelete={(activity) => { if (activity.origin === 'leadership' && !gestao) return; setPendingDelete(activity); }}
               onMove={(activity, next) => {
                 if (!canMove(activity)) return;
-                setActivities((current) => moveActivity(current, activity.id, next));
+                void persistBoard(moveActivity(activities, activity.id, next));
               }}
             />
           ))}
@@ -254,7 +266,7 @@ export const ActivityBoard: FC = () => {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={() => {
-              if (pendingDelete) setActivities((current) => removeActivity(current, pendingDelete.id));
+              if (pendingDelete) void persistBoard(removeActivity(activities, pendingDelete.id));
               setPendingDelete(null);
             }}>
               Excluir

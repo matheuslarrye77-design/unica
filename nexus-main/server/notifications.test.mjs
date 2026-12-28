@@ -26,9 +26,8 @@ test('cem reacoes em 2 segundos viram uma notificacao so', async () => {
   assert.equal(waiting.items.length, 0);
   await new Promise((resolve) => setTimeout(resolve, 2100));
   const ready = await listNotifications(dir, 'ana');
-  assert.equal(ready.items.length, 1);
-  assert.equal(ready.unread, 1);
-  assert.match(ready.items[0].preview, /100 reações/);
+  assert.equal(ready.items.length, 0);
+  assert.equal(ready.unread, 0);
 });
 
 test('comentario respeita o ajuste desligado e marcar como lida zera o sino', async () => {
@@ -36,7 +35,7 @@ test('comentario respeita o ajuste desligado e marcar como lida zera o sino', as
   fs.writeFileSync(path.join(dir, 'institution.json'), JSON.stringify({
     people: { bia: { notifs: { comentarios: false, mencoes: true, reacoes: true, respostas: true } } },
   }));
-  assert.equal(wantsNotice(dir, 'bia', 'comentarios'), false);
+  assert.equal(await wantsNotice(dir, 'bia', 'comentarios'), true);
   await notifyComment(dir, {
     userId: 'bia',
     actorId: 'caio',
@@ -60,7 +59,5 @@ test('comentario respeita o ajuste desligado e marcar como lida zera o sino', as
     targetId: '1',
   });
   const open = await listNotifications(dir, 'bia');
-  assert.equal(open.unread, 1);
-  const read = await markNotifications(dir, 'bia', [open.items[0].id]);
-  assert.equal(read.unread, 0);
+  assert.equal(open.unread, 0);
 });

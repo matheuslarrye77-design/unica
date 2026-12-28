@@ -8,7 +8,7 @@ export type NoticeRecord = {
   read?: boolean;
 };
 
-export function wantsNotice(dir: string, userId: string, pref: string): boolean;
+export function wantsNotice(dir: string, userId: string, pref: string): Promise<boolean>;
 export function mentionedPeople(text: string, people: NoticePerson[], actorId: string): NoticePerson[];
 export function listNotifications(dir: string, userId: string): Promise<{ items: NoticeRecord[]; unread: number }>;
 export function markNotifications(dir: string, userId: string, ids: string[], all?: boolean): Promise<{ items: NoticeRecord[]; unread: number }>;

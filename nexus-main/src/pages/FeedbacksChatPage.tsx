@@ -1,5 +1,5 @@
 import { PageFrame } from '@/components/shell/PageFrame';
-import { usePageSearch } from '@/lib/pageSearch';
+import { usePageSearch } from '@/lib/pageSearchContext';
 import { useEffect, useRef, useState, type FC } from 'react';
 
 type ViewState = { src: string; index: number; total: number };

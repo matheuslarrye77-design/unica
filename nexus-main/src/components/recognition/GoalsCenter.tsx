@@ -270,6 +270,9 @@ async function send(path: string, method: string, body?: unknown) {
   const response = await fetch(path, { method, credentials: 'include', headers: headers(), body: body ? JSON.stringify(body) : undefined });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(data.error || data.message || 'erro'), { status: response.status, data });
+  if (data.kind === 'storage' || data.storage === 'unavailable') {
+    throw Object.assign(new Error(data.reply || 'Não foi possível ler o banco de metas.'), { status: 503, data });
+  }
   return data;
 }
 
@@ -598,8 +601,12 @@ export const GoalsCenter: FC = () => {
   const { goals, selected, phase, preview, periodKey, replace, setPeriodKey, setReplace, busy, startCustom, startOverall, patchRow, approveWith, onChange } = board;
   const [manualOpen, setManualOpen] = useState(false);
   const [manualBusy, setManualBusy] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearBusy, setClearBusy] = useState(false);
+  const [clearPeriod, setClearPeriod] = useState('');
+  const [clearListOpen, setClearListOpen] = useState(false);
 
-  async function saveManual(payload: { title: string; channel: 'Ligação' | 'Chat' | 'E-mail'; places: { userId: string; description: string }[] }) {
+  async function saveManual(payload: { title: string; channel: 'Ligação' | 'Chat' | 'E-mail'; periodKey: string; places: { userId: string; description: string }[] }) {
     setManualBusy(true);
     try {
       const data = await send('/api/goals/manual', 'POST', payload) as GoalsPayload;
@@ -618,35 +625,103 @@ export const GoalsCenter: FC = () => {
     {
       id: 'overall' as const,
       title: 'Desempenho Geral',
-      text: 'Avalie os resultados da equipe com base nos indicadores operacionais definidos pela gestão. Selecione os indicadores aplicáveis à categoria de atendimento e ao período da avaliação. A pontuação é calculada proporcionalmente, considerando as metas estabelecidas e o desempenho dos colaboradores.',
+      text: 'Avalie os resultados da equipe com base nos indicadores operacionais definidos pela plataforma. A pontuação considera as metas estabelecidas, os critérios aplicáveis e o desempenho individual dos colaboradores.',
       icon: Star,
       points: [
-        'Indicadores aplicáveis à categoria do colaborador (Ligação, Chat ou E-mail)',
-        'Pesos iguais entre os indicadores selecionados e aplicáveis',
-        'Quem não atinge a condição zera somente aquela parcela',
-        'O pódio exibe o percentual total, separado por categoria e período',
+        'Indicadores selecionados conforme a categoria (Ligação, Chat ou E-mail).',
+        'Pesos iguais entre os indicadores selecionados e aplicáveis.',
+        'O não cumprimento de uma meta zera apenas a parcela correspondente.',
+        'O pódio apresenta resultados por categoria e período de avaliação.',
       ],
     },
     {
       id: 'custom' as const,
       title: 'Critérios Personalizados',
-      text: 'Cria uma avaliação com indicador, meta e regra que ainda não existem na plataforma. Use quando precisar medir algo próprio, sem misturar com tickets, primeira resposta ou TMA.',
+      text: 'Crie avaliações próprias com indicadores, metas e regras que ainda não existem na plataforma. Defina critérios específicos para medir resultados sem depender dos indicadores operacionais tradicionais.',
       icon: Settings2,
       points: [
-        'Descreva no chat o indicador inédito, a meta, a condição e o período',
-        'Dá para combinar várias condições na mesma avaliação',
-        'A Central compara cada colaborador com as regras que você definiu',
-        'O critério fica salvo para reutilizar e gera um pódio próprio',
+        'Descreva o indicador, a meta, a condição e o período desejado.',
+        'Combine diferentes condições em uma mesma avaliação personalizada.',
+        'A Central compara os resultados individuais com as regras definidas.',
+        'Salve os critérios para reutilizar e gerar novos pódios personalizados.',
+      ],
+    },
+    {
+      id: 'manual' as const,
+      title: 'Pódio Manual',
+      text: 'Monte seu próprio pódio sem depender das avaliações automáticas do chatbot. Defina os critérios de classificação, escolha os colaboradores e personalize a apresentação dos resultados de cada categoria.',
+      icon: Trophy,
+      points: [
+        'Crie pódios independentes para Ligação, Chat ou E-mail.',
+        'Escolha manualmente os colaboradores que ocuparão cada posição.',
+        'Defina o 1º, 2º e 3º lugar conforme sua avaliação da equipe.',
+        'Adicione descrições personalizadas para explicar cada classificação.',
+        'Personalize o título e a apresentação do pódio conforme o objetivo da avaliação.',
       ],
     },
   ];
 
-  function onSelect(id: 'custom' | 'overall') {
+  function onSelect(id: 'custom' | 'overall' | 'manual') {
+    if (id === 'manual') {
+      setManualOpen(true);
+      return;
+    }
     if (id === 'custom') {
       startCustom();
       return;
     }
     startOverall();
+  }
+
+  const manualPeriods = [...new Map((goals.podiums ?? []).filter((item) => item.mode === 'manual' && item.periodKey).map((item) => [item.periodKey, item.periodLabel || item.periodKey])).entries()]
+    .sort((left, right) => right[0].localeCompare(left[0]));
+
+  async function copyTemplate() {
+    await refreshTeam();
+    const template = buildGoalsAssistantTemplate(currentTeam());
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(template);
+      copied = true;
+    } catch {
+      const field = document.createElement('textarea');
+      field.value = template;
+      field.setAttribute('readonly', '');
+      field.style.position = 'fixed';
+      field.style.left = '-9999px';
+      document.body.appendChild(field);
+      field.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      }
+      field.remove();
+    }
+    if (copied) toast.success('modelo copiado');
+    else toast.error('Não foi possível copiar o modelo.');
+  }
+
+  function openClear() {
+    setClearPeriod(manualPeriods[0]?.[0] ?? '');
+    setClearListOpen(false);
+    setClearOpen(true);
+  }
+
+  async function clearManual() {
+    if (!clearPeriod || clearBusy) return;
+    setClearBusy(true);
+    try {
+      const data = await send('/api/goals/manual', 'POST', { action: 'clear', periodKey: clearPeriod }) as GoalsPayload;
+      onChange({ ...data, canManage: goals.canManage, people: data.people ?? goals.people });
+      window.dispatchEvent(new Event('unica-goals-saved'));
+      setClearOpen(false);
+      toast.success('Pódio limpo.');
+    } catch {
+      toast.error('Não foi possível apagar o pódio.');
+    } finally {
+      setClearBusy(false);
+    }
   }
 
   return (
@@ -656,18 +731,29 @@ export const GoalsCenter: FC = () => {
           <Trophy className="h-4 w-4 text-[#4600F3]" /> Escolha o modo da Central
         </h3>
         <p className="mt-0.5 text-[12.5px] text-[#8A7C98]">O modo orienta a interpretação. Você pode mudar de assunto no chat a qualquer momento.</p>
-        <div className="mt-3 grid items-stretch gap-3 lg:grid-cols-[repeat(3,minmax(0,1fr))]">
+        <div className="mt-3 grid items-stretch gap-3 lg:grid-cols-[repeat(3,minmax(0,1fr))] lg:grid-rows-[auto_auto_1fr_auto]">
           {cards.map((card) => {
-            const committed = phase === 'idle' && selected.mode === card.id;
+            const committed = card.id !== 'manual' && phase === 'idle' && selected.mode === card.id;
             const pending = (card.id === 'custom' && phase === 'custom') || (card.id === 'overall' && phase === 'overall');
             const Icon = card.icon;
             return (
-              <article key={card.id} className={cn('relative flex h-full flex-col rounded-[22px] border bg-white p-4 shadow-[0_8px_22px_rgba(70,0,243,0.05)]', committed || pending ? 'border-[#4600F3] ring-1 ring-[#4600F3]/20' : 'border-[#E5DDF8]')}>
-                {committed ? <span className="absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-full bg-[#4600F3] text-white"><Check className="h-3.5 w-3.5" /></span> : null}
-                <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#EDE7FE] text-[#4600F3]"><Icon className="h-5 w-5" /></span>
-                <h4 className="mt-3 text-[15px] font-semibold text-[#241B33]">{card.title}</h4>
+              <article key={card.id} className={cn('relative flex h-full flex-col rounded-[22px] border bg-white p-4 shadow-[0_8px_22px_rgba(70,0,243,0.05)] lg:row-span-4 lg:grid lg:grid-rows-subgrid', committed || pending ? 'border-[#4600F3] ring-1 ring-[#4600F3]/20' : 'border-[#E5DDF8]')}>
+                <div className="flex items-center gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[#EDE7FE] text-[#4600F3]"><Icon className="h-5 w-5" /></span>
+                  <h4 className="min-w-0 flex-1 text-[15px] font-semibold text-[#241B33]">{card.title}</h4>
+                  {card.id === 'overall' ? (
+                    <button type="button" aria-label="Copiar modelo do assistente de metas" title="Copiar modelo" disabled={!goals.canManage} onClick={() => void copyTemplate()} className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[#EDE7FE] text-[#4600F3] disabled:opacity-40">
+                      <Copy className="h-5 w-5" />
+                    </button>
+                  ) : null}
+                  {card.id === 'manual' ? (
+                    <button type="button" aria-label="Apagar pódio manual" title="Apagar pódio" disabled={!goals.canManage} onClick={openClear} className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[#EDE7FE] text-[#4600F3] disabled:opacity-40">
+                      <Trash2 className="h-5 w-5" />
+                    </button>
+                  ) : null}
+                </div>
                 <p className="mt-1 text-[12.5px] leading-5 text-[#8A7C98]">{card.text}</p>
-                <ul className="mt-3 grid flex-1 gap-1.5 text-[12.5px] text-[#5C5168]">
+                <ul className="mt-3 grid flex-1 content-start gap-1.5 text-[12.5px] text-[#5C5168]">
                   {card.points.map((point) => (
                     <li key={point} className="flex items-start gap-2">
                       <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#4600F3]" />
@@ -679,38 +765,59 @@ export const GoalsCenter: FC = () => {
                   type="button"
                   disabled={!goals.canManage}
                   onClick={() => onSelect(card.id)}
-                  className={cn('mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-semibold transition duration-200 hover:-translate-y-0.5 active:scale-[0.98]', committed ? 'bg-[#4600F3] text-white' : pending ? 'bg-[#EDE7FE] text-[#3600C2]' : 'border border-[#DDD4F5] text-[#3600C2]')}
+                  className={cn('mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-semibold transition duration-200 hover:-translate-y-0.5 active:scale-[0.98]', committed ? 'bg-[#4600F3] text-white' : pending ? 'bg-[#EDE7FE] text-[#3600C2]' : 'border border-[#DDD4F5] text-[#3600C2] hover:bg-[#F8F6FF]')}
                 >
-                  {committed ? <Check className="h-3.5 w-3.5" /> : card.id === 'custom' ? <Pencil className="h-3.5 w-3.5" /> : <BarChart3 className="h-3.5 w-3.5" />}
-                  {committed ? 'Selecionado' : pending ? 'Definindo no chat' : 'Selecionar'}
+                  {card.id === 'manual' ? <Plus className="h-3.5 w-3.5" /> : committed ? <Check className="h-3.5 w-3.5" /> : card.id === 'custom' ? <Pencil className="h-3.5 w-3.5" /> : <BarChart3 className="h-3.5 w-3.5" />}
+                  {card.id === 'manual' ? 'Criar pódio' : committed ? 'Selecionado' : pending ? 'Definindo no chat' : 'Selecionar'}
                 </button>
               </article>
             );
           })}
-          <article className="relative flex h-full flex-col rounded-[22px] border border-[#E5DDF8] bg-white p-4 shadow-[0_8px_22px_rgba(70,0,243,0.05)]">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#EDE7FE] text-[#4600F3]"><Trophy className="h-5 w-5" /></span>
-            <h4 className="mt-3 text-[15px] font-semibold text-[#241B33]">Pódio Manual</h4>
-            <p className="mt-1 text-[12.5px] leading-5 text-[#8A7C98]">Monte o pódio por conta própria, sem depender do chatbot. Defina o título, escolha os colaboradores e explique o motivo de cada posição.</p>
-            <ul className="mt-3 grid flex-1 gap-1.5 text-[12.5px] text-[#5C5168]">
-              {['Crie o pódio de Ligação, Chat ou E-mail', 'Escolha o 1º, 2º e 3º lugar entre os colaboradores da equipe', 'Cada posição tem uma descrição, exibida ao passar o mouse'].map((point) => (
-                <li key={point} className="flex items-start gap-2">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#4600F3]" />
-                  {point}
-                </li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              disabled={!goals.canManage}
-              onClick={() => setManualOpen(true)}
-              className="mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full border border-[#DDD4F5] px-4 text-[13px] font-semibold text-[#3600C2] transition duration-200 hover:-translate-y-0.5 hover:bg-[#F8F6FF] active:scale-[0.98]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Criar pódio
-            </button>
-          </article>
         </div>
         <ManualPodiumDialog open={manualOpen} busy={manualBusy} onClose={() => setManualOpen(false)} onSave={saveManual} />
+        {clearOpen ? createPortal(
+          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#1b163a66] p-4" onClick={() => { if (!clearBusy) setClearOpen(false); }}>
+            <div role="dialog" aria-modal="true" aria-labelledby="apagar-podio-manual" className="w-full max-w-[420px] rounded-[28px] bg-white px-6 pt-5 pb-6 shadow-[0_30px_80px_rgba(27,22,58,0.33)]" onClick={(event) => event.stopPropagation()}>
+              <div className="flex items-center justify-between gap-3">
+                <h2 id="apagar-podio-manual" className="flex items-center gap-2 text-[20px] font-medium text-[#241B33]"><Trash2 className="h-5 w-5 text-[#4600F3]" /> Apagar pódio manual</h2>
+                <button type="button" aria-label="Fechar" disabled={clearBusy} onClick={() => setClearOpen(false)} className="grid h-8 w-8 place-items-center rounded-full text-[#8A7C98] hover:bg-[#F6F3FF] hover:text-[#4600F3]"><X className="h-4 w-4" /></button>
+              </div>
+              <p className="mt-3 text-[13px] leading-5 text-[#8A7C98]">Escolha o período. O pódio manual desse mês será apagado.</p>
+              {manualPeriods.length ? (
+                <div className="relative mt-4">
+                  <p className="text-[13px] text-[#5C5168]">Período</p>
+                  <button type="button" aria-haspopup="listbox" aria-expanded={clearListOpen} disabled={clearBusy} onClick={() => setClearListOpen((open) => !open)} className="mt-1.5 flex h-12 w-full items-center justify-between rounded-2xl border border-transparent bg-[#F4F3F8] px-4 text-left text-[15px] text-[#241B33] outline-none focus:border-[#4600F3] focus:bg-white">
+                    <span>{manualPeriods.find(([key]) => key === clearPeriod)?.[1] || 'Escolha o período'}</span>
+                    <ChevronDown className="h-4 w-4 text-[#8A7C98]" />
+                  </button>
+                  {clearListOpen ? (
+                    <div role="listbox" aria-label="Período do pódio manual" className="absolute top-[calc(100%+8px)] right-0 left-0 z-10 max-h-[230px] overflow-auto rounded-[22px] bg-white p-2 shadow-[0_14px_40px_rgba(70,0,243,0.19)]">
+                      {manualPeriods.map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          role="option"
+                          aria-selected={clearPeriod === key}
+                          onClick={() => { setClearPeriod(key); setClearListOpen(false); }}
+                          className={cn('flex w-full items-center rounded-2xl px-3 py-2.5 text-left text-[15px] hover:bg-[#F8F6FF] hover:shadow-[0_6px_20px_rgba(70,0,243,0.15)]', clearPeriod === key ? 'bg-[#F4F0FE]' : '')}
+                        >
+                          <span className="min-w-0 flex-1 truncate text-[#241B33]">{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="mt-4 text-[13px] text-[#8A7C98]">Não há pódio manual para apagar.</p>
+              )}
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" disabled={clearBusy} onClick={() => setClearOpen(false)} className="rounded-full px-4 py-3 text-[15px] font-medium text-[#8A7C98] hover:text-[#4600F3]">Cancelar</button>
+                <button type="button" disabled={clearBusy || !clearPeriod} onClick={() => void clearManual()} className="inline-flex items-center rounded-full bg-[#4600F3] px-7 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_18px_rgba(70,0,243,0.27)] hover:bg-[#3600C2] disabled:opacity-40">Apagar pódio</button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        ) : null}
       </section>
 
       {preview ? (
@@ -1003,7 +1110,7 @@ function ReportBank({ goals, onClose }: { goals: GoalsPayload; onClose: () => vo
               </div>
             ) : null}
             <button type="button" onClick={() => setClearMode((value) => value ? '' : 'period')} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-white px-4 text-base font-semibold text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
-              <Trash2 className="h-4 w-4" /> Limpar
+              <Trash2 className="h-3.5 w-3.5" /> Limpar
             </button>
             <button type="button" onClick={onClose} aria-label="Fechar banco dos relatórios" className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
               <X className="h-4 w-4" />
@@ -1232,7 +1339,6 @@ export const GoalsAssistant: FC<{ startWide?: boolean; onClose?: () => void }> =
   const { goals, messages, draft, setDraft, busy, talk, phase, pendingRules, setPendingRules, conference, pendingPodium, confirmPodium, saveTemplate, cancelProposal } = board;
   const thread = useRef<HTMLDivElement>(null);
   const [bankOpen, setBankOpen] = useState(false);
-  const wide = true;
 
   useEffect(() => {
     thread.current?.scrollTo({ top: thread.current.scrollHeight });
@@ -1243,44 +1349,13 @@ export const GoalsAssistant: FC<{ startWide?: boolean; onClose?: () => void }> =
     void talk(draft);
   }
 
-  async function copyTemplate() {
-    await refreshTeam();
-    const template = buildGoalsAssistantTemplate(currentTeam());
-    setDraft(template);
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(template);
-      copied = true;
-    } catch {
-      const field = document.createElement('textarea');
-      field.value = template;
-      field.setAttribute('readonly', '');
-      field.style.position = 'fixed';
-      field.style.left = '-9999px';
-      document.body.appendChild(field);
-      field.select();
-      try {
-        copied = document.execCommand('copy');
-      } catch {
-        copied = false;
-      }
-      field.remove();
-    }
-    toast.success(copied
-      ? 'Modelo copiado. Substitua o mês, o ano e os números. Os nomes já vêm da equipe ativa.'
-      : 'Modelo colocado no chat. Substitua o mês, o ano e os números. Os nomes já vêm da equipe ativa.');
-  }
-
   return (
-    <aside className={cn('z-[70] flex min-h-0 flex-col overflow-hidden rounded-[22px] border border-gray-100 bg-white shadow-[0_16px_40px_rgba(15,23,42,0.12)]', wide ? 'fixed top-3 right-3 bottom-3 left-3 lg:left-[104px]' : 'fixed right-5 bottom-[160px] h-[min(70vh,640px)] w-[min(92vw,380px)]')}>
+    <aside className="fixed top-3 right-3 bottom-3 left-3 z-[70] flex min-h-0 flex-col overflow-hidden rounded-[22px] border border-gray-100 bg-white shadow-[0_16px_40px_rgba(15,23,42,0.12)] lg:left-[104px]">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-3 py-3">
         <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold text-gray-800">
           <Sparkles className="h-4 w-4 shrink-0 text-blue-600" /> <span className="truncate">Fale com o assistente de metas</span>
         </h3>
         <div className="flex shrink-0 items-center gap-2">
-          <button type="button" aria-label="Copiar modelo do assistente de metas" title="Copiar modelo" onClick={() => void copyTemplate()} className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
-            <Copy className="h-4 w-4" />
-          </button>
           <button type="button" aria-label="Abrir banco de dados dos relatórios" title="Banco de dados" onClick={() => setBankOpen(true)} className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600">
             <FileText className="h-4 w-4" />
           </button>
@@ -1438,8 +1513,8 @@ export const GoalsAssistant: FC<{ startWide?: boolean; onClose?: () => void }> =
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             placeholder="Digite aqui"
-            rows={wide ? 5 : 3}
-            className={cn('min-h-[72px] flex-1 resize-none bg-transparent text-[13px] outline-none', wide ? 'max-h-40' : 'max-h-28')}
+            rows={5}
+            className="min-h-[72px] max-h-40 flex-1 resize-none bg-transparent text-[13px] outline-none"
           />
           <button type="submit" disabled={busy || !draft.trim()} aria-label="Enviar" className="grid h-11 w-11 place-items-center rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-500/25 disabled:opacity-40"><Send className="h-4 w-4" /></button>
         </div>

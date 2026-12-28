@@ -1,41 +1,17 @@
+import { EmojiText } from '@/components/Emoji';
 import { shownAvatar, useLivePhoto } from '@/lib/session';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { useEffect, useRef, useState, type FC, type KeyboardEvent, type MouseEvent } from 'react';
 import { ReadMore } from './ReadMore';
 import type { SocialPost } from './types';
+import { previewVote as previewPollVote, sameVote as samePollVote } from '@/lib/pollVote';
 
 export function previewVote(post: SocialPost, optionId: string): SocialPost {
-  if (post.pollClosed || !post.poll?.some((option) => option.id === optionId)) return post;
-  const poll = post.poll.map((option) => ({ ...option }));
-  const current = new Set(post.votedIds?.length ? post.votedIds : post.votedId ? [post.votedId] : []);
-  const chosen = poll.find((option) => option.id === optionId);
-  if (!chosen) return post;
-  if (post.pollMultiple) {
-    if (current.has(optionId)) {
-      current.delete(optionId);
-      chosen.votes = Math.max(0, chosen.votes - 1);
-    } else {
-      current.add(optionId);
-      chosen.votes += 1;
-    }
-  } else if (current.has(optionId)) {
-    current.delete(optionId);
-    chosen.votes = Math.max(0, chosen.votes - 1);
-  } else {
-    for (const option of poll) {
-      if (current.has(option.id)) option.votes = Math.max(0, option.votes - 1);
-    }
-    current.clear();
-    current.add(optionId);
-    chosen.votes += 1;
-  }
-  const votedIds = [...current];
-  return { ...post, poll, votedIds, votedId: post.pollMultiple ? (votedIds[0] ?? null) : (votedIds[0] ?? null) };
+  return previewPollVote(post, optionId);
 }
 
 export function sameVote(left: SocialPost, right: SocialPost) {
-  const ids = (post: SocialPost) => [...(post.votedIds?.length ? post.votedIds : post.votedId ? [post.votedId] : [])].sort().join('|');
-  return ids(left) === ids(right);
+  return samePollVote(left, right);
 }
 
 const FACE = ['#f6d7b8', '#f6c9d8', '#d9ccff', '#c9e4f6', '#d7f0d4', '#f8e3b0'];
@@ -173,7 +149,7 @@ export const PollPost: FC<{ post: SocialPost; onVote: (optionId: string) => void
             >
               <span className="flex min-h-10 items-center gap-3">
                 <span className={`grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full border-2 text-[15px] font-bold text-white ${selected ? 'border-[#4a00f0] bg-[#4a00f0]' : 'border-[#9a93b5] bg-transparent'}`}>{selected ? '✓' : ''}</span>
-                <span className="min-w-0 flex-1 text-[17px] font-semibold break-words">{option.label}</span>
+                <span className="min-w-0 flex-1 text-[17px] font-semibold break-words"><EmojiText text={option.label} /></span>
                 {post.pollShowVoters ? <VoterFaces people={peopleOnOption} /> : null}
                 <span className="min-w-4 text-right text-[17px] font-bold">{option.votes}</span>
               </span>

@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { commitDocument, readDocument } from './durable.mjs';
 
 export const UNLIMITED_USER_ID = '1';
 const STICKER_FILE = /^(?:png|svg)-(?:0|[1-9]\d?)(?:b|_1)?\.(?:png|svg)$|^2400_3104(?:---(?:[1-9]|1\d|2[0-6]))?\.svg$|^figurinha-(?:aplauso|festa|joinha|parabens|risada|surpresa|vergonha|desespero)$|^stk-[a-f0-9]{16}$/;
@@ -40,23 +39,20 @@ function colorKey(personId, year) {
   return `${personId}:${year}`;
 }
 
-function read(file) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return {
-      stickers: Array.isArray(parsed.stickers) ? parsed.stickers : [],
-      colors: parsed.colors && typeof parsed.colors === 'object' ? parsed.colors : {},
-      texts: Array.isArray(parsed.texts) ? parsed.texts : [],
-      marks: Array.isArray(parsed.marks) ? parsed.marks : [],
-    };
-  } catch {
-    return empty();
-  }
+async function read() {
+  const remote = await readDocument('birthday-cards');
+  if (!remote?.ok) return null;
+  const parsed = remote.payload && typeof remote.payload === 'object' ? remote.payload : empty();
+  return {
+    stickers: Array.isArray(parsed.stickers) ? parsed.stickers : [],
+    colors: parsed.colors && typeof parsed.colors === 'object' ? parsed.colors : {},
+    texts: Array.isArray(parsed.texts) ? parsed.texts : [],
+    marks: Array.isArray(parsed.marks) ? parsed.marks : [],
+  };
 }
 
-function write(file, store) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(store, null, 2));
+async function write(_file, store) {
+  return commitDocument('birthday-cards', store);
 }
 
 function send(res, status, body) {
@@ -177,8 +173,9 @@ function mine(store, userId, birthOf) {
 }
 
 export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
-  const file = path.join(dir, 'birthday-cards.json');
-  const store = read(file);
+  const file = 'birthday-cards';
+  const store = await read();
+  if (!store) return send(res, 503, { error: 'storage' });
   const unlimited = true;
   const birthFor = (personId) => {
     const birth = typeof birthOf === 'function' ? birthOf(personId) : null;
@@ -188,36 +185,21 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
     const birth = birthFor(personId);
     return birth ? cardSeasonYear(birth.month, birth.day, now) : now.getFullYear();
   };
-  const stampYear = (item) => {
-    const year = seasonOf(item, birthFor(item.personId));
-    if (item.year !== year) item.year = year;
-    return year;
-  };
-
   if (req.method === 'GET' && url === '/api/birthday-card') {
     const personId = new URL(req.url ?? '', 'http://internal').searchParams.get('personId') ?? '';
     if (!PERSON_ID.test(personId)) return send(res, 400, { error: 'person' });
     const year = yearFor(personId);
-    let dirty = false;
-    for (const item of [...store.stickers, ...store.texts, ...(store.marks ?? [])]) {
-      if (item.personId !== personId || Number.isInteger(item.year)) continue;
-      stampYear(item);
-      dirty = true;
-    }
     const key = colorKey(personId, year);
-    const owned = [...store.stickers, ...store.texts, ...(store.marks ?? [])].filter((item) => item.personId === personId);
-    const currentItems = owned.filter((item) => seasonOf(item, birthFor(personId)) === year);
-    if (!store.colors[key] && HEX_COLOR.test(String(store.colors?.[personId] ?? '')) && (currentItems.length || !owned.length)) {
-      store.colors[key] = store.colors[personId];
-      delete store.colors[personId];
-      dirty = true;
-    }
-    if (dirty) write(file, store);
+    const color = HEX_COLOR.test(String(store.colors?.[key] ?? ''))
+      ? String(store.colors[key])
+      : HEX_COLOR.test(String(store.colors?.[personId] ?? ''))
+        ? String(store.colors[personId])
+        : DEFAULT_COLOR;
     send(res, 200, {
       stickers: store.stickers.filter((item) => item.personId === personId && seasonOf(item, birthFor(personId)) === year).map(publicSticker),
       texts: store.texts.filter((item) => item.personId === personId && seasonOf(item, birthFor(personId)) === year).map(publicText),
       marks: (store.marks ?? []).filter((item) => item.personId === personId && seasonOf(item, birthFor(personId)) === year).map(publicMark),
-      color: HEX_COLOR.test(String(store.colors?.[key] ?? '')) ? String(store.colors[key]) : DEFAULT_COLOR,
+      color,
       year,
       viewer: { id: user.id, unlimited },
       mine: mine(store, user.id, birthFor),
@@ -231,7 +213,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
     const color = String(body.color ?? '').toLowerCase();
     if (!PERSON_ID.test(personId) || !HEX_COLOR.test(color)) return send(res, 400, { error: 'fields' });
     store.colors[colorKey(personId, yearFor(personId))] = color;
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 200, { color });
     return;
   }
@@ -261,7 +243,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
       year: yearFor(personId),
     };
     store.stickers.push(sticker);
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 201, { sticker: publicSticker(sticker), mine: { id: sticker.id, personId } });
     return;
   }
@@ -284,7 +266,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
       year: yearFor(personId),
     };
     store.texts.push(text);
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 201, { text: publicText(text) });
     return;
   }
@@ -295,7 +277,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
     if (index < 0) return send(res, 404, { error: 'missing' });
     if (store.texts[index].authorId !== user.id) return send(res, 403, { error: 'forbidden' });
     store.texts.splice(index, 1);
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 200, { ok: true });
     return;
   }
@@ -314,7 +296,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
     if (body.x !== undefined) text.x = clamp(body.x, 8, 92, text.x);
     if (body.y !== undefined) text.y = clamp(body.y, 12, 88, text.y);
     Object.assign(text, readStyle(body, text));
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 200, { text: publicText(text) });
     return;
   }
@@ -341,7 +323,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
       year: yearFor(personId),
     };
     store.marks = [...(store.marks ?? []), mark];
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 201, { mark: publicMark(mark) });
     return;
   }
@@ -354,7 +336,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
     if (marks[index].authorId !== user.id) return send(res, 403, { error: 'forbidden' });
     marks.splice(index, 1);
     store.marks = marks;
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 200, { ok: true });
     return;
   }
@@ -376,7 +358,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
     if (body.size !== undefined) mark.size = clamp(body.size, 28, 240, mark.size);
     if (body.rotation !== undefined) mark.rotation = clamp(body.rotation, -180, 180, mark.rotation);
     if (body.flip !== undefined) mark.flip = Boolean(body.flip);
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 200, { mark: publicMark(mark) });
     return;
   }
@@ -387,7 +369,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
     if (index < 0) return send(res, 404, { error: 'missing' });
     if (store.stickers[index].authorId !== user.id) return send(res, 403, { error: 'forbidden' });
     store.stickers.splice(index, 1);
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 200, { mine: mine(store, user.id, birthFor) });
     return;
   }
@@ -404,7 +386,7 @@ export async function handleBirthdayCard(req, res, url, user, dir, birthOf) {
     if (body.flip !== undefined) sticker.flip = Boolean(body.flip);
     if (body.message !== undefined) sticker.message = cleanMessage(body.message);
     if (body.open !== undefined) sticker.open = Boolean(body.open);
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 200, { sticker: publicSticker(sticker) });
     return;
   }

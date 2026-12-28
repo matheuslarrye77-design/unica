@@ -1,6 +1,6 @@
 import { AccountCluster, Header } from '@/components/Header';
 import { RightSidebar } from '@/components/shell/RightSidebar';
-import { useShell } from '@/components/Sidebar';
+import { useShell } from '@/lib/shellContext';
 import { type FC, type ReactNode } from 'react';
 
 export const PageFrame: FC<{ children: ReactNode; rail?: ReactNode; fitViewport?: boolean; fillRail?: boolean; canvas?: 'lilac' | 'board'; bleed?: boolean }> = ({ children, rail, fillRail = false, canvas, bleed = false }) => {

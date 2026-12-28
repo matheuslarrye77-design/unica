@@ -9,4 +9,5 @@ export function supabaseAuthStore(env?: NodeJS.ProcessEnv): AuthStore & {
   createUser: (account: { id: string; email: string; name?: string; role?: string; department?: string; avatar?: string }, password: string) => Promise<{ created: boolean; exists: boolean }>;
   updateUser: (account: { id: string; email: string; name?: string; role?: string; department?: string }) => Promise<boolean>;
   deleteUser: (userId: string) => Promise<boolean>;
+  deleteSessionsForUser: (userId: string) => Promise<void>;
 };

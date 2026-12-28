@@ -1,12 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { hashPassword, normalizeLoginId, passwordMatches } from './auth/credentials.mjs';
 import { readDurableDocument, writeDurableDocument } from './durable.mjs';
-
-function storeFile(dir) {
-  return path.join(dir, 'account-passwords.json');
-}
 
 function asPeople(value) {
   if (!value || typeof value !== 'object') return {};
@@ -22,37 +16,16 @@ function asPeople(value) {
   return people;
 }
 
-function readLocal(dir) {
-  try {
-    return asPeople(JSON.parse(fs.readFileSync(storeFile(dir), 'utf8')));
-  } catch {
-    return {};
-  }
+export async function readPasswordRecords() {
+  const remote = await readDurableDocument('account-passwords');
+  if (!remote.ok) return {};
+  return asPeople(remote.payload);
 }
 
-function writeLocal(dir, people) {
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(storeFile(dir), JSON.stringify({ people }, null, 2));
-}
-
-export async function readPasswordRecords(dir) {
-  const local = readLocal(dir);
-  if (!process.env.VERCEL && !process.env.SUPABASE_URL) return local;
-  const remote = await Promise.race([
-    readDurableDocument('account-passwords'),
-    new Promise((resolve) => {
-      setTimeout(() => resolve({ ok: false, payload: null }), 1500);
-    }),
-  ]);
-  const people = { ...asPeople(remote.ok ? remote.payload : null), ...local };
-  if (remote.ok && remote.payload) writeLocal(dir, people);
-  return people;
-}
-
-export async function readPasswordRecord(dir, email) {
+export async function readPasswordRecord(_dir, email) {
   const login = normalizeLoginId(email);
   if (!login) return null;
-  const record = (await readPasswordRecords(dir))[login];
+  const record = (await readPasswordRecords())[login];
   if (!record?.salt || !record?.hash) return null;
   return record;
 }
@@ -67,23 +40,13 @@ export async function passwordRecordMatches(dir, email, password) {
   return passwordMatches(password, record.salt, record.hash);
 }
 
-export async function savePasswordRecord(dir, email, password) {
+export async function savePasswordRecord(_dir, email, password) {
   const login = normalizeLoginId(email);
   const next = String(password ?? '');
-  if (!dir || !login || !next) return false;
+  if (!login || !next) return false;
+  const current = await readDurableDocument('account-passwords');
+  if (!current.ok) return false;
   const salt = randomBytes(16).toString('hex');
-  const people = { ...(await readPasswordRecords(dir)), [login]: { salt, hash: hashPassword(next, salt) } };
-  writeLocal(dir, people);
-  if (!process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN && !process.env.SUPABASE_URL) return true;
-  try {
-    await Promise.race([
-      writeDurableDocument('account-passwords', { people }),
-      new Promise((resolve) => {
-        setTimeout(() => resolve(false), 1500);
-      }),
-    ]);
-  } catch {
-    console.error('[unica] document write', 'failed');
-  }
-  return true;
+  const people = { ...asPeople(current.payload), [login]: { salt, hash: hashPassword(next, salt) } };
+  return writeDurableDocument('account-passwords', { people });
 }

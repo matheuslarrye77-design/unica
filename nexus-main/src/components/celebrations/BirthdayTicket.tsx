@@ -848,7 +848,7 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
     }
     setSaving(true);
     setSavedFlash(false);
-    let keep = editingId;
+    const keep = editingId;
     try {
       if (editingId) {
         const result = await updateBirthdaySticker(editingId, { message });
@@ -885,7 +885,7 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
         copyNote.current = '';
       }
       setSavedFlash(true);
-    } catch (error) {
+    } catch {
       toast.error('Não foi possível salvar o recado.');
     } finally {
       setSaving(false);
@@ -1710,9 +1710,9 @@ export const BirthdayTicket: FC<{ embedded?: boolean; personId?: string }> = ({ 
             {composing && !editingText && letter.trim() ? (
               <div ref={textLive ? textScaleRef : undefined} className={cn('group absolute z-20 w-max max-w-[92%]', textLive && 'cursor-grab touch-none', (draftArt || editingId) && 'pointer-events-none')} style={{ left: `${letterPos.x}%`, top: `${letterPos.y}%`, transform: pose(look.rotation) }} onPointerDown={(event) => {  if (textLive) beginLetterDrag(event); else event.stopPropagation(); }}>
                 <div className="relative">
-                  {textLive ? <SelectionBox label="texto" onMove={beginLetterDrag} onResize={beginLetterResize} onRotate={beginLetterRotate} onDuplicate={() => void copyLetter()} /> : true ? (
+                  {textLive ? <SelectionBox label="texto" onMove={beginLetterDrag} onResize={beginLetterResize} onRotate={beginLetterRotate} onDuplicate={() => void copyLetter()} /> : (
                     <button type="button" aria-label="Editar texto" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setTextLive(true); setEditingId(null); setSelectedMark(null); setDraftLive(false); }} className="pointer-events-none absolute -right-1 -top-1 z-20 grid h-7 w-7 place-items-center rounded-full border border-gray-100 bg-white text-gray-700 opacity-0 shadow-[0_8px_24px_rgba(15,23,42,0.06)] group-hover:pointer-events-auto group-hover:opacity-100"><Pencil className="h-3.5 w-3.5" /></button>
-                  ) : null}
+                  )}
                   <p style={letterStyle(look)}>{letter}</p>
                 </div>
               </div>

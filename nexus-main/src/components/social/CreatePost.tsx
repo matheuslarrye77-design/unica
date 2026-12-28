@@ -2,9 +2,11 @@ import { AudioLines, FileText, ImagePlus, ListChecks, Loader2, Lock, Mic, Plus, 
 import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FC, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { Emoji, EmojiText } from '@/components/Emoji';
+import { ComposerEmojiText, Emoji } from '@/components/Emoji';
+import { snapCaret, snapFieldCaret } from '@/lib/emojiCaret';
 import { MOODS } from '@/components/shell/TeamMood';
 import { isImageFile, uploadMedia } from '@/lib/feed';
+import { pollCloseBlocked } from '@/lib/pollClose';
 import { clipboardText, pasteFieldText, pastedTopics } from '@/lib/fieldPaste';
 import { actor, useLivePhoto } from '@/lib/session';
 import { AudioTrim } from './AudioTrim';
@@ -96,6 +98,7 @@ function readRevision(post?: SocialPost) {
     pollOpen,
     question: pollOpen ? post.body : '',
     options: post.poll?.map((item) => item.label).filter(Boolean) ?? ['', ''],
+    optionIds: post.poll?.map((item) => item.id).filter(Boolean) ?? [],
     multiple: Boolean(post.pollMultiple),
     showVoters: Boolean(post.pollShowVoters),
     closes: dateField(post.pollClosesAt),
@@ -151,6 +154,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const [pollDraft, setPollDraft] = useState<{ question: string; options: string[]; multiple: boolean; showVoters: boolean; closes: string } | null>(null);
   const [pollTried, setPollTried] = useState(false);
   const [options, setOptions] = useState(seed?.options.length ? seed.options : ['', '']);
+  const [optionIds, setOptionIds] = useState(seed?.optionIds ?? []);
   const [over, setOver] = useState(false);
   const [moodId, setMoodId] = useState<string | null>(seed?.moodId ?? null);
   const [menu, setMenu] = useState<'face' | 'lock' | 'add' | null>(null);
@@ -169,6 +173,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   const audioRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const menuBtn = useRef<HTMLElement | null>(null);
+  const composerBox = useRef<HTMLDivElement | null>(null);
 
   function markSpot() {
     const rim = caretFocus.current;
@@ -501,9 +506,21 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const body = pollOpen && question ? question : composed;
     const images = content.flatMap((block) => block.type === 'image' ? [block.url] : []);
     const labels = pollOpen ? options.map((label) => label.trim()).filter(Boolean) : [];
-    const poll = labels.map((label, index) => ({ id: `opt-${index + 1}`, label, votes: 0 }));
+    const poll = labels.map((label, index) => ({ id: optionIds[index] || `opt-${index + 1}`, label, votes: 0 }));
+    if (content.length > 20) {
+      toast.error('A publicação pode ter até 20 blocos.');
+      return;
+    }
+    if (content.some((block) => block.type === 'text' && block.text.length > 4000) || body.length > 4000) {
+      toast.error('Cada texto pode ter até 4000 caracteres.');
+      return;
+    }
     if (pollOpen && new Set(labels.map((label) => label.toLowerCase())).size !== labels.length) {
       toast.error('As opções da enquete não podem se repetir.');
+      return;
+    }
+    if (pollOpen && pollCloseBlocked(pollCloses, seed?.closes ?? '')) {
+      toast.error('A data de encerramento precisa ser no futuro.');
       return;
     }
     const hasMedia = images.length > 0 || files.length > 0 || Boolean(journal);
@@ -540,6 +557,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       setPollMultiple(false);
       setPollCloses('');
       setOptions(['', '']);
+      setOptionIds([]);
       setMoodId(null);
       setMenu(null);
       setAudience('team');
@@ -558,7 +576,8 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   function rememberTextCaret(field: HTMLTextAreaElement, id: string) {
     focusId.current = id;
     caretFocus.current = null;
-    spot.current = { kind: 'text', id, offset: field.selectionStart, atEnd: field.selectionStart === field.value.length };
+    const offset = snapFieldCaret(field);
+    spot.current = { kind: 'text', id, offset, atEnd: offset === field.value.length };
   }
 
   function insertEmoji(emoji: string) {
@@ -573,8 +592,10 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const block = blocks.find((item) => item.id === id && item.type === 'text');
     if (!block || block.type !== 'text') return;
     const focused = Boolean(field && document.activeElement === field);
-    const start = focused && field ? field.selectionStart : saved?.kind === 'text' && saved.id === id ? saved.offset : (field?.selectionStart ?? block.text.length);
-    const end = focused && field ? field.selectionEnd : start;
+    const rawStart = focused && field ? field.selectionStart : saved?.kind === 'text' && saved.id === id ? saved.offset : (field?.selectionStart ?? block.text.length);
+    const rawEnd = focused && field ? field.selectionEnd : rawStart;
+    const start = snapCaret(block.text, rawStart);
+    const end = snapCaret(block.text, rawEnd);
     const next = block.text.slice(0, start) + emoji + block.text.slice(end);
     const caret = Math.min(start + emoji.length, next.length);
     spot.current = { kind: 'text', id, offset: caret, atEnd: caret === next.length };
@@ -656,6 +677,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       setPollShowVoters(false);
       setPollCloses('');
       setOptions(['', '']);
+      setOptionIds([]);
     }
     if (target && (target.type === 'video' || target.type === 'audio') && target.url.startsWith('blob:')) URL.revokeObjectURL(target.url);
     setBlocks((current) => withoutPiece(current, id));
@@ -952,6 +974,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     setPollShowVoters(false);
     setPollCloses('');
     setOptions(['', '']);
+    setOptionIds([]);
     setBlocks((current) => current.filter((block) => block.type !== 'poll'));
   }
 
@@ -962,13 +985,15 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const question = pollDraft.question.trim();
     const values = pollDraft.options.map((item) => item.trim());
     const repeated = values.every(Boolean) && new Set(values.map((item) => item.toLowerCase())).size !== values.length;
-    if (!question || values.some((item) => !item) || repeated) {
+    if (!question || values.some((item) => !item) || repeated || pollCloseBlocked(pollDraft.closes, seed?.closes ?? '')) {
       setPollTried(true);
       if (repeated) toast.error('As opções da enquete não podem se repetir.');
+      if (pollCloseBlocked(pollDraft.closes, seed?.closes ?? '')) toast.error('A data de encerramento precisa ser no futuro.');
       return;
     }
     setPollQuestion(question);
     setOptions(values);
+    setOptionIds((current) => values.map((_, index) => current[index] || ''));
     setPollMultiple(pollDraft.multiple);
     setPollShowVoters(pollDraft.showVoters);
     setPollCloses(pollDraft.closes);
@@ -1024,7 +1049,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     return (
       <div key={block.id} data-text-field={block.id} className="relative w-full" style={{ height }}>
         <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-[14.5px] leading-[22px]">
-          {block.text.replace(/\n/g, '') ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : null}
+          {block.text.replace(/\n/g, '') ? <ComposerEmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : null}
         </div>
         <textarea
           ref={(node) => { fields.current[block.id] = node; }}
@@ -1052,7 +1077,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
       <div key={block.id} data-text-field={block.id} className={compact === 'tail' ? 'relative min-h-9 min-w-[8rem] flex-1' : compact ? 'relative h-8 w-4 shrink-0' : 'relative min-h-9 w-full text-left'}>
         {compact === true ? null : (
           <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
-            {block.text ? <EmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 && !blocks.some((item) => item.type !== 'text' || item.text) ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
+            {block.text ? <ComposerEmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 && !blocks.some((item) => item.type !== 'text' || item.text) ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
             {block.text.endsWith('\n') ? <br /> : null}
           </div>
         )}
@@ -1181,16 +1206,17 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
     const width = next === 'face' ? Math.min(360, window.innerWidth - 16) : next === 'lock' ? Math.min(250, window.innerWidth - 16) : Math.min(230, window.innerWidth - 16);
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
     const below = window.innerHeight - rect.bottom - 8;
-    const above = rect.top - 8;
-    const need = next === 'add' ? 460 : 320;
-    const openAbove = below < need && above > below;
-    const maxHeight = Math.min(next === 'add' ? 480 : 360, Math.max(0, openAbove ? above : below));
+    const box = composerBox.current?.getBoundingClientRect();
+    const aboveField = box ? box.top - 16 : rect.top - 8;
+    const cap = next === 'add' ? 480 : 360;
+    const openBelow = below >= 180 || below >= aboveField;
+    const room = openBelow ? below : aboveField;
     setAnchor({
-      top: openAbove ? undefined : rect.bottom + 8,
-      bottom: openAbove ? window.innerHeight - rect.top + 8 : undefined,
+      top: openBelow ? rect.bottom + 8 : undefined,
+      bottom: openBelow ? undefined : window.innerHeight - (box?.top ?? rect.top) + 8,
       left,
       width,
-      maxHeight,
+      maxHeight: Math.min(cap, Math.max(0, room)),
     });
   }
   function toggleMenu(next: 'face' | 'lock' | 'add', event: MouseEvent<HTMLButtonElement>) {
@@ -1246,6 +1272,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
             </div>
           ) : null}
           <div
+            ref={composerBox}
             className={`relative ${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}
             onMouseDown={(event) => {
               const target = event.target instanceof Element ? event.target : null;
@@ -1388,7 +1415,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
           </div>,
         document.body,
       ) : null}
-      <PollDraftDialog draft={pollDraft} tried={pollTried} onChange={setPollDraft} onClose={() => setPollDraft(null)} onSubmit={savePoll} />
+      <PollDraftDialog draft={pollDraft} tried={pollTried} originalCloses={seed?.closes ?? ''} onChange={setPollDraft} onClose={() => setPollDraft(null)} onSubmit={savePoll} />
       {editing ? <ImageAdjust holdCrop file={editing} onCancel={() => { photoQueue.current = []; setEditing(null); }} onConfirm={(file) => void confirmImage(file)} /> : null}
       {audioFile ? <AudioTrim file={audioFile} onCancel={() => setAudioFile(null)} onConfirm={(clipFile, clip) => { setAudioFile(null); void uploadAttachment(clipFile, 'audio', clip); }} /> : null}
     </form>

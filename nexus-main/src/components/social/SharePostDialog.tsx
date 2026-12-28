@@ -2,6 +2,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
 import { shownAvatar, useLivePhoto } from '@/lib/session';
+import { photoSrc } from '@/lib/photoSrc';
 import type { SocialPost } from './types';
 
 function initials(name: string) {
@@ -15,7 +16,7 @@ function shareCopy(post: SocialPost) {
   const text = fromBlock || post.body.trim() || post.bannerTitle?.trim() || post.journalExcerpt?.trim() || '';
   const title = post.bannerTitle?.trim() || text.split('\n')[0]?.slice(0, 120) || `Post de ${post.author}`;
   const imageBlock = post.blocks?.find((item) => item.type === 'image' && item.display !== 'sticker');
-  const image = (imageBlock && imageBlock.type === 'image' ? imageBlock.url : '') || post.image || post.images?.[0] || '';
+  const image = photoSrc((imageBlock && imageBlock.type === 'image' ? imageBlock.url : '') || post.image || post.images?.[0] || '');
   return { title, text, image };
 }
 

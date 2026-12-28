@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { MenuContext, ShellContext } from '@/lib/shellContext';
 import {
   Award,
   CalendarDays,
@@ -53,24 +54,6 @@ function readFlag(key: string) {
   }
 }
 
-type Shell = {
-  leftCollapsed: boolean;
-  rightCollapsed: boolean;
-  toggleLeft: () => void;
-  toggleRight: () => void;
-};
-
-const ShellContext = createContext<Shell>({
-  leftCollapsed: false,
-  rightCollapsed: false,
-  toggleLeft: () => {},
-  toggleRight: () => {},
-});
-
-export function useShell() {
-  return useContext(ShellContext);
-}
-
 function isActive(pathname: string, search: string, path?: string) {
   if (!path) return false;
   const [targetPath, targetQuery] = path.split('?');
@@ -85,12 +68,6 @@ function isActive(pathname: string, search: string, path?: string) {
     if (current.get(key) !== value) return false;
   }
   return true;
-}
-
-const MenuContext = createContext<() => void>(() => {});
-
-export function useOpenMenu() {
-  return useContext(MenuContext);
 }
 
 export const AppFrame: FC<{ children: ReactNode }> = ({ children }) => {

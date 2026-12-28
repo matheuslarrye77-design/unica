@@ -9,8 +9,8 @@ export function passwordRules(password: string): { up: boolean; len: boolean; nu
 export function passwordOk(password: string): boolean;
 export function validBirthDate(value: string, now?: Date): string;
 export function personNeedsFirstAccess(person: { onboarded?: boolean; birthDate?: string } | undefined): boolean;
-export function readFirstAccess(dir: string, userId: string, done?: Record<string, { birthDate?: string; onboarded?: boolean }>, email?: string): { needed: boolean; birthDate: string };
-export function saveFirstAccess(dir: string, userId: string, birthDate: string): Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }>;
+export function readFirstAccess(dir: string, userId: string, done?: Record<string, { birthDate?: string; onboarded?: boolean }>, email?: string): Promise<{ needed: boolean; birthDate: string }>;
+export function saveFirstAccess(dir: string, userId: string, birthDate: string): Promise<Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }> | null>;
 export function respondFirstAccess(
   req: IncomingMessage,
   res: ServerResponse,

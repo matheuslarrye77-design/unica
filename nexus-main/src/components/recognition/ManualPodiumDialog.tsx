@@ -2,8 +2,8 @@ import { PodiumPreview } from '@/components/recognition/PodiumStage';
 import { foldTeam } from '@/lib/teamDirectory';
 import { refreshTeam, useTeamDirectory } from '@/lib/useTeamDirectory';
 import { cn } from '@/lib/utils';
-import { Eye, Mail, MessageCircle, Phone, Search, Send, Trophy, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FC } from 'react';
+import { Calendar, ChevronDown, Eye, Mail, MessageCircle, Phone, Search, Send, Trophy, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 
 const CHANNELS = [
@@ -11,6 +11,21 @@ const CHANNELS = [
   { id: 'Chat' as const, Icon: MessageCircle },
   { id: 'E-mail' as const, Icon: Mail },
 ];
+const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+function currentPeriod() {
+  const now = new Date();
+  return { month: now.getMonth() + 1, year: now.getFullYear() };
+}
+
+function periodKeyOf(month: number, year: number) {
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function yearChoices() {
+  const start = Math.max(2025, currentPeriod().year - 1);
+  return Array.from({ length: 5 }, (_, index) => start + index);
+}
 
 type Channel = (typeof CHANNELS)[number]['id'];
 type Pick = { id: string; name: string } | null;
@@ -22,10 +37,14 @@ export const ManualPodiumDialog: FC<{
   open: boolean;
   busy: boolean;
   onClose: () => void;
-  onSave: (payload: { title: string; channel: Channel; places: { userId: string; description: string }[] }) => Promise<void>;
+  onSave: (payload: { title: string; channel: Channel; periodKey: string; places: { userId: string; description: string }[] }) => Promise<void>;
 }> = ({ open, busy, onClose, onSave }) => {
   const roster = useTeamDirectory();
   const [title, setTitle] = useState('');
+  const [month, setMonth] = useState(() => currentPeriod().month);
+  const [year, setYear] = useState(() => currentPeriod().year);
+  const [monthOpen, setMonthOpen] = useState(false);
+  const [yearOpen, setYearOpen] = useState(false);
   const [channel, setChannel] = useState<Channel>('Ligação');
   const [picks, setPicks] = useState<Pick[]>([null, null, null]);
   const [queries, setQueries] = useState(['', '', '']);
@@ -35,12 +54,21 @@ export const ManualPodiumDialog: FC<{
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const monthBtn = useRef<HTMLButtonElement>(null);
+  const yearBtn = useRef<HTMLButtonElement>(null);
   const picksRef = useRef(picks);
+  const [listBox, setListBox] = useState<{ top: number; left: number; width: number } | null>(null);
   picksRef.current = picks;
 
   useEffect(() => {
     if (!open) return;
+    const period = currentPeriod();
     setTitle('');
+    setMonth(period.month);
+    setYear(period.year);
+    setMonthOpen(false);
+    setYearOpen(false);
     setChannel('Ligação');
     setPicks([null, null, null]);
     setQueries(['', '', '']);
@@ -60,6 +88,30 @@ export const ManualPodiumDialog: FC<{
       return person ? { id: person.id, name: person.name } : pick;
     }));
   }, [open, roster]);
+
+  useLayoutEffect(() => {
+    if (!open || (!monthOpen && !yearOpen)) {
+      setListBox(null);
+      return;
+    }
+    const place = () => {
+      const trigger = monthOpen ? monthBtn.current : yearBtn.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const height = monthOpen ? 230 : 5 * 44 + 16;
+      const below = rect.bottom + 8;
+      const top = below + height > window.innerHeight - 8 ? Math.max(8, rect.top - 8 - height) : below;
+      setListBox({ top, left: rect.left, width: rect.width });
+    };
+    place();
+    const body = bodyRef.current;
+    body?.addEventListener('scroll', place);
+    window.addEventListener('resize', place);
+    return () => {
+      body?.removeEventListener('scroll', place);
+      window.removeEventListener('resize', place);
+    };
+  }, [open, monthOpen, yearOpen]);
 
   const people = useMemo(() => roster
     .filter((person) => person.funcao === channel)
@@ -103,22 +155,40 @@ export const ManualPodiumDialog: FC<{
     await onSave({
       title: title.trim(),
       channel,
+      periodKey: periodKeyOf(month, year),
       places: picks.map((pick, index) => ({ userId: pick!.id, description: notes[index].trim() })),
     });
   }
 
   if (!open || typeof document === 'undefined') return null;
 
-  return createPortal(
+  return (
+    <>
+      {createPortal(
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#1b163a66] p-4" onClick={onClose}>
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby="podio-manual-titulo" className="flex max-h-[92vh] w-full max-w-[820px] flex-col overflow-hidden rounded-[28px] bg-white shadow-[0_30px_80px_rgba(27,22,58,0.33)]" onClick={(event) => event.stopPropagation()}>
-        <div className="min-h-0 flex-1 overflow-auto px-6 pt-5 pb-3">
+        <div ref={bodyRef} className="min-h-0 flex-1 overflow-auto px-6 pt-5 pb-3">
           <div className="flex items-center justify-between gap-3">
             <h2 id="podio-manual-titulo" className="flex items-center gap-2 text-[20px] font-medium text-[#241B33]"><Trophy className="h-5 w-5 text-[#4600F3]" /> Novo pódio manual</h2>
             <button type="button" aria-label="Fechar" onClick={onClose} className={cn('grid h-8 w-8 place-items-center rounded-full text-[#8A7C98] hover:bg-[#F6F3FF] hover:text-[#4600F3]', lift)}><X className="h-4 w-4" /></button>
           </div>
           <p className="mt-5 text-[11.5px] font-semibold tracking-[0.07em] text-[#8A7C98] uppercase">Título</p>
           <input value={title} maxLength={60} placeholder="Título do pódio" onChange={(event) => setTitle(event.target.value)} className={cn('mt-2', field)} />
+          <p className="mt-5 flex items-center gap-2 text-[11.5px] font-semibold tracking-[0.07em] text-[#8A7C98] uppercase"><Calendar className="h-3.5 w-3.5 text-[#4600F3]" /> Período</p>
+          <div className="relative mt-2 grid grid-cols-2 gap-2 overflow-visible">
+            <div className="relative">
+              <button ref={monthBtn} type="button" aria-label="Mês do pódio" aria-haspopup="listbox" aria-expanded={monthOpen} onClick={() => { setMonthOpen((open) => !open); setYearOpen(false); setOpenSlot(null); }} className={cn(field, 'flex items-center justify-between text-left')}>
+                <span>{MONTHS[month - 1]}</span>
+                <ChevronDown className="h-4 w-4 text-[#8A7C98]" />
+              </button>
+            </div>
+            <div className="relative">
+              <button ref={yearBtn} type="button" aria-label="Ano do pódio" aria-haspopup="listbox" aria-expanded={yearOpen} onClick={() => { setYearOpen((open) => !open); setMonthOpen(false); setOpenSlot(null); }} className={cn(field, 'flex items-center justify-between text-left')}>
+                <span>{year}</span>
+                <ChevronDown className="h-4 w-4 text-[#8A7C98]" />
+              </button>
+            </div>
+          </div>
           <p className="mt-5 text-[11.5px] font-semibold tracking-[0.07em] text-[#8A7C98] uppercase">Categoria</p>
           <div className="mt-2 flex gap-2">
             {CHANNELS.map((item) => {
@@ -159,8 +229,8 @@ export const ManualPodiumDialog: FC<{
                     value={queries[slot]}
                     placeholder="Buscar pessoa..."
                     autoComplete="off"
-                    onFocus={(event) => { event.currentTarget.select(); setOpenSlot(slot); void refreshTeam(); }}
-                    onClick={() => { setOpenSlot(slot); void refreshTeam(); }}
+                    onFocus={(event) => { event.currentTarget.select(); setMonthOpen(false); setYearOpen(false); setOpenSlot(slot); void refreshTeam(); }}
+                    onClick={() => { setMonthOpen(false); setYearOpen(false); setOpenSlot(slot); void refreshTeam(); }}
                     onChange={(event) => {
                       const value = event.target.value;
                       setQueries((current) => current.map((item, index) => (index === slot ? value : item)));
@@ -229,12 +299,60 @@ export const ManualPodiumDialog: FC<{
               <h2 id="podio-manual-preview" className="flex items-center gap-2 text-[20px] font-medium text-[#241B33]"><Eye className="h-5 w-5 text-[#4600F3]" /> Pré-visualização</h2>
               <button type="button" aria-label="Fechar pré-visualização" onClick={() => setPreview(false)} className={cn('grid h-8 w-8 place-items-center rounded-full text-[#8A7C98] hover:bg-[#F6F3FF] hover:text-[#4600F3]', lift)}><X className="h-4 w-4" /></button>
             </div>
-            {title.trim() ? <p className="mt-3 text-center text-[13px] text-[#8A7C98]">{title.trim()}</p> : null}
+            {title.trim() ? <p className="mt-3 text-center text-[13px] text-[#8A7C98]">{title.trim()} · {MONTHS[month - 1]}/{year}</p> : <p className="mt-3 text-center text-[13px] text-[#8A7C98]">{MONTHS[month - 1]}/{year}</p>}
             <PodiumPreview ranking={ranking} mode="manual" channel={channel} />
           </div>
         </div>
       ) : null}
     </div>,
     document.body,
+      )}
+      {monthOpen && listBox ? createPortal(
+        <div
+          role="listbox"
+          aria-label="Meses do pódio"
+          style={{ top: listBox.top, left: listBox.left, width: listBox.width }}
+          className="fixed z-[90] max-h-[230px] overflow-auto rounded-[22px] bg-white p-2 shadow-[0_14px_40px_rgba(70,0,243,0.19)]"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {MONTHS.map((name, index) => (
+            <button
+              key={name}
+              type="button"
+              role="option"
+              aria-selected={month === index + 1}
+              onClick={() => { setMonth(index + 1); setMonthOpen(false); }}
+              className={cn('flex w-full items-center rounded-2xl px-3 py-2.5 text-left text-[15px] hover:bg-[#F8F6FF] hover:shadow-[0_6px_20px_rgba(70,0,243,0.15)]', lift, month === index + 1 ? 'bg-[#F4F0FE]' : '')}
+            >
+              <span className="min-w-0 flex-1 truncate">{name}</span>
+            </button>
+          ))}
+        </div>,
+        document.body,
+      ) : null}
+      {yearOpen && listBox ? createPortal(
+        <div
+          role="listbox"
+          aria-label="Anos do pódio"
+          style={{ top: listBox.top, left: listBox.left, width: listBox.width }}
+          className="fixed z-[90] max-h-[230px] overflow-auto rounded-[22px] bg-white p-2 shadow-[0_14px_40px_rgba(70,0,243,0.19)]"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {yearChoices().map((item) => (
+            <button
+              key={item}
+              type="button"
+              role="option"
+              aria-selected={year === item}
+              onClick={() => { setYear(item); setYearOpen(false); }}
+              className={cn('flex w-full items-center rounded-2xl px-3 py-2.5 text-left text-[15px] hover:bg-[#F8F6FF] hover:shadow-[0_6px_20px_rgba(70,0,243,0.15)]', lift, year === item ? 'bg-[#F4F0FE]' : '')}
+            >
+              <span className="min-w-0 flex-1 truncate">{item}</span>
+            </button>
+          ))}
+        </div>,
+        document.body,
+      ) : null}
+    </>
   );
 };

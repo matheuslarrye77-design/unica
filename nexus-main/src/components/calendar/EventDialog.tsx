@@ -7,6 +7,7 @@ import { createEvent, notifyEvents, updateEvent, type AgendaEvent, type AgendaTy
 import { pasteFieldText } from '@/lib/fieldPaste';
 import { cn } from '@/lib/utils';
 import { useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
 const TYPES: { id: AgendaType; label: string; color: string }[] = [
@@ -86,6 +87,7 @@ export const EventDialog: FC<{
   const [query, setQuery] = useState('');
   const [personQuery, setPersonQuery] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [filterBox, setFilterBox] = useState<{ left: number; bottom: number } | null>(null);
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [birthdayOpen, setBirthdayOpen] = useState(false);
   const [titleError, setTitleError] = useState(false);
@@ -93,6 +95,7 @@ export const EventDialog: FC<{
   const [saving, setSaving] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
+  const filterMenuRef = useRef<HTMLDivElement>(null);
   const birthdayRef = useRef<HTMLDivElement>(null);
 
   const roster = useTeamDirectory();
@@ -141,12 +144,39 @@ export const EventDialog: FC<{
     const close = (pointer: MouseEvent) => {
       const target = pointer.target as Node;
       if (!searchRef.current?.contains(target)) setPeopleOpen(false);
-      if (!filterRef.current?.contains(target)) setFilterOpen(false);
+      if (!filterRef.current?.contains(target) && !filterMenuRef.current?.contains(target)) setFilterOpen(false);
       if (!birthdayRef.current?.contains(target)) setBirthdayOpen(false);
     };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
+
+  useEffect(() => {
+    if (!filterOpen) {
+      setFilterBox(null);
+      return;
+    }
+    const place = () => {
+      const rect = filterRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setFilterBox({
+        left: Math.min(Math.max(12, rect.right - 200), window.innerWidth - 212),
+        bottom: window.innerHeight - rect.top + 10,
+      });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    if (filterRef.current) observer.observe(filterRef.current);
+    const dialog = filterRef.current?.closest('[role="dialog"]');
+    if (dialog) observer.observe(dialog);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [filterOpen, sectors, picked, mode]);
 
   const birthday = form.type === 'aniversario';
   const dates = useMemo(() => {
@@ -268,14 +298,14 @@ export const EventDialog: FC<{
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} overlayClassName="bg-[rgba(31,27,46,0.45)]" className={cn('!flex max-h-[min(92vh,760px)] w-[min(560px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !rounded-[22px] !border-0 !bg-white !p-0 text-[#1f1b2e] shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35),0_2px_6px_rgba(31,27,46,0.06)]', peopleOpen || filterOpen || birthdayOpen ? '!overflow-visible' : '!overflow-hidden')}>
+      <DialogContent showCloseButton={false} overlayClassName="bg-[rgba(31,27,46,0.45)]" className={cn('!flex max-h-[min(92vh,760px)] w-[min(560px,calc(100%-2rem))] !max-w-none !flex-col !gap-0 !rounded-[22px] !border-0 !bg-white !p-0 text-[#1f1b2e] shadow-[0_30px_80px_-20px_rgba(79,51,184,0.35),0_2px_6px_rgba(31,27,46,0.06)]', peopleOpen || birthdayOpen ? '!overflow-visible' : '!overflow-hidden')} onPointerDownOutside={(event) => { if ((event.target as HTMLElement | null)?.closest('[data-event-filter]')) event.preventDefault(); }} onInteractOutside={(event) => { if ((event.target as HTMLElement | null)?.closest('[data-event-filter]')) event.preventDefault(); }}>
         <form className="flex min-h-0 flex-1 flex-col px-6 pt-[22px] pb-5 sm:px-[26px]" onSubmit={(submitEvent) => void submit(submitEvent)}>
           <div className="mb-3.5 flex items-center justify-between">
             <DialogTitle className="text-[18px] font-bold tracking-tight">{event ? 'Editar evento' : 'Novo evento'}</DialogTitle>
             <DialogDescription className="sr-only">Tipo, data, local e participantes do evento.</DialogDescription>
             <button type="button" aria-label="Fechar" onClick={() => onOpenChange(false)} className="grid h-[30px] w-[30px] place-items-center rounded-full text-lg leading-none text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
           </div>
-          <div className={cn('min-h-0 flex-1 pr-1 [scrollbar-color:#d9ccff_transparent] [scrollbar-width:thin]', peopleOpen || filterOpen || birthdayOpen ? 'overflow-visible' : 'overflow-y-auto')}>
+          <div className={cn('min-h-0 flex-1 pr-1 [scrollbar-color:#d9ccff_transparent] [scrollbar-width:thin]', peopleOpen || birthdayOpen ? 'overflow-visible' : 'overflow-y-auto')}>
             <div className="mb-3">
               <span className={label}>Tipo</span>
               <div className="flex items-center gap-1.5">
@@ -403,28 +433,29 @@ export const EventDialog: FC<{
                     )}
                     {mode === 'all' ? null : (
                       <div ref={filterRef} className="relative shrink-0">
-                        <button type="button" aria-label="Filtrar por equipe" aria-pressed={sectors.length > 0} onClick={() => { setFilterOpen((value) => !value); setPeopleOpen(false); }} className={cn('relative grid h-[42px] w-[42px] place-items-center rounded-[11px] border border-[#e8e4f4] bg-white text-[#6b6682] hover:border-[#d9ccff] hover:bg-[#f6f3ff] hover:text-[#6644e0]', sectors.length > 0 && 'border-[#9b82ff] bg-[#f6f3ff] text-[#6644e0]')}>
+                        <button type="button" aria-label="Filtrar por equipe" aria-pressed={sectors.length > 0 || filterOpen} onClick={() => { setFilterOpen((value) => !value); setPeopleOpen(false); }} className={cn('relative grid h-[42px] w-[42px] place-items-center rounded-[11px] border border-[#e8e4f4] bg-white text-[#6b6682] hover:border-[#d9ccff] hover:bg-[#f6f3ff] hover:text-[#6644e0]', (sectors.length > 0 || filterOpen) && 'border-[#9b82ff] bg-[#f6f3ff] text-[#6644e0]')}>
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8z" /></svg>
                           {sectors.length ? <span className="absolute -top-1.5 -right-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-white bg-[#6644e0] px-[5px] text-[10.5px] font-bold text-white">{sectors.length}</span> : null}
                         </button>
-                        {filterOpen ? (
-                          <div className="absolute right-0 bottom-[calc(100%+10px)] z-30 flex w-[200px] flex-col gap-[7px] rounded-[22px] bg-white p-2.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
-                            {SECTORS.map((sector) => {
-                              const count = people.filter((person) => person.sector === sector.id).length;
-                              const on = sectors.includes(sector.id);
-                              return (
-                                <button key={sector.id} type="button" aria-pressed={on} onClick={() => { setMode('pick'); setSectors((current) => on ? current.filter((item) => item !== sector.id) : [...current, sector.id]); }} className={cn('flex h-[38px] items-center justify-between rounded-full border-0 bg-white px-3.5 text-[13px] font-medium text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]', on && 'bg-[#f6f3ff] font-semibold text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]')}>
-                                  {sector.label}<em className="text-[11.5px] font-normal not-italic opacity-70">{count}</em>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : null}
                       </div>
                     )}
                     <button type="button" aria-pressed={mode === 'all'} onClick={() => { setMode(mode === 'all' ? 'me' : 'all'); setSectors([]); setPicked([]); setFilterOpen(false); setPeopleOpen(false); }} className={cn(actionChip, mode === 'all' && actionOn)}>Todos</button>
                     <button type="button" aria-pressed={onlyOrganizer} onClick={() => { setMode('me'); setSectors([]); setPicked([]); setFilterOpen(false); setPeopleOpen(false); }} className={cn(actionChip, onlyOrganizer && actionOn)}>Só eu</button>
                   </div>
+                  {filterOpen && mode !== 'all' && filterBox ? createPortal(
+                    <div ref={filterMenuRef} data-event-filter className="pointer-events-auto fixed z-[80] flex w-[200px] flex-col gap-[7px] rounded-[22px] bg-white p-2.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]" style={{ left: filterBox.left, bottom: filterBox.bottom, pointerEvents: 'auto' }} onMouseDown={(event) => event.stopPropagation()}>
+                      {SECTORS.map((sector) => {
+                        const count = people.filter((person) => person.sector === sector.id).length;
+                        const on = sectors.includes(sector.id);
+                        return (
+                          <button key={sector.id} type="button" aria-pressed={on} onClick={() => { setMode('pick'); setSectors((current) => on ? current.filter((item) => item !== sector.id) : [...current, sector.id]); }} className={cn('flex h-[38px] items-center justify-between rounded-full border-0 bg-white px-3.5 text-[13px] font-medium text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]', on && 'bg-[#f6f3ff] font-semibold text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]')}>
+                            {sector.label}<em className="text-[11.5px] font-normal not-italic opacity-70">{count}</em>
+                          </button>
+                        );
+                      })}
+                    </div>,
+                    document.body,
+                  ) : null}
                   {mode === 'all' || (sectors.length === 0 && picked.length === 0) ? null : (
                     <div className="mt-3 flex max-h-[74px] flex-wrap content-start gap-2 overflow-y-auto p-[3px] [scrollbar-color:#d9ccff_transparent] [scrollbar-width:thin]">
                       {sectors.map((name) => (

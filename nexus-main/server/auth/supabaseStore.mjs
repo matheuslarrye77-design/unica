@@ -160,6 +160,11 @@ export function supabaseAuthStore(env = process.env) {
     async deleteSession(hash) {
       await run(db.from('unica_sessions').delete().eq('token_hash', hash));
     },
+    async deleteSessionsForUser(userId) {
+      const id = String(userId ?? '').trim();
+      if (!id) return;
+      await run(db.from('unica_sessions').delete().eq('user_id', id));
+    },
     async updatePassword(currentPassword, nextPassword, email) {
       const loginId = normalizeLoginId(email);
       if (!loginId) return false;

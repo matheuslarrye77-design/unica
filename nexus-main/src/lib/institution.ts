@@ -90,9 +90,10 @@ function subscribe(listener: () => void) {
 }
 
 export function isLeader(user: { role: string; department?: string }) {
-  return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(user.role)
-    || /comunica/i.test(user.department ?? '');
+  return /admin|líder|lider|supervis|coordena|diret|vp\b|chief|head|gerente/i.test(user.role);
 }
+
+export { canDeleteAnySuggestion } from '@/lib/suggestionDelete';
 
 export function allows(user: { id: string; role: string; department?: string }, policy: Policy) {
   if (policy.mode === 'everyone') return true;
@@ -108,7 +109,8 @@ function headers() {
 
 const API_ERRORS: Record<string, string> = {
   forbidden: 'Você não tem permissão para esta ação.',
-  message: 'Escreva a resposta antes de enviar.',
+  message: 'Escreva a mensagem antes de enviar.',
+  length: 'A mensagem pode ter no máximo 10.000 caracteres.',
   missing: 'Esta sugestão não está mais disponível.',
   unknown: 'Não foi possível identificar o seu perfil.',
   title: 'Informe um título para a sugestão.',
@@ -164,22 +166,11 @@ export async function loadInstitution() {
     request<{ moods: Record<string, string> }>('/api/moods'),
     request<{ people: Snapshot['people'] }>('/api/people'),
   ]);
-  let nextMoods = moods.moods;
-  try {
-    const legacy = JSON.parse(localStorage.getItem('unica-moods') ?? '{}') as Record<string, string>;
-    const emoji = legacy[currentUser.id];
-    if (emoji && !nextMoods[currentUser.id]) {
-      const saved = await request<{ moods: Record<string, string> }>('/api/moods', { method: 'PUT', body: JSON.stringify({ emoji }) });
-      nextMoods = saved.moods;
-    }
-  } catch {
-    nextMoods = moods.moods;
-  }
   emit({
     ready: true,
     settings: settings.settings,
     hasWallpaper: settings.hasWallpaper,
-    moods: nextMoods,
+    moods: moods.moods,
     people: keepCompletedAccess(people.people, snapshot.people),
   });
 }
@@ -191,7 +182,7 @@ export function useInstitution() {
   return {
     ...value,
     isLeader: isLeader(user),
-    canRecognize: isLeader(user),
+    canRecognize: value.ready ? allows(user, value.settings.recognition) || isLeader(user) : isLeader(user),
     canUploadDocuments: value.ready ? allows(user, value.settings.documents) : isLeader(user),
     muralAvailable: !value.ready || value.settings.muralEnabled || isLeader(user),
   };
@@ -218,11 +209,19 @@ export async function assertPermission(action: 'recognition' | 'documents') {
 
 const FEEDBACK_CACHE = 'unica-suggestions';
 let feedbackCache: FeedbackItem[] | null = null;
+let feedbackOwner = '';
+
+function cacheKey() {
+  return `${FEEDBACK_CACHE}:${actor().id || 'anon'}`;
+}
 
 function readFeedbackCache() {
-  if (feedbackCache) return feedbackCache;
+  const owner = cacheKey();
+  if (feedbackCache && feedbackOwner === owner) return feedbackCache;
+  feedbackCache = null;
+  feedbackOwner = owner;
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(FEEDBACK_CACHE) ?? 'null') as FeedbackItem[] | null;
+    const parsed = JSON.parse(sessionStorage.getItem(owner) ?? 'null') as FeedbackItem[] | null;
     if (Array.isArray(parsed)) feedbackCache = parsed;
   } catch {
     feedbackCache = null;
@@ -235,9 +234,22 @@ export function peekFeedback() {
 }
 
 export function rememberFeedback(items: FeedbackItem[]) {
+  feedbackOwner = cacheKey();
   feedbackCache = items;
-  try { sessionStorage.setItem(FEEDBACK_CACHE, JSON.stringify(items)); } catch { /* a lista continua na memória */ }
+  try { sessionStorage.setItem(feedbackOwner, JSON.stringify(items)); } catch { /* a lista continua na memória */ }
   return items;
+}
+
+export function clearFeedbackCache() {
+  feedbackCache = null;
+  feedbackOwner = '';
+  try {
+    sessionStorage.removeItem(FEEDBACK_CACHE);
+    for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith(`${FEEDBACK_CACHE}:`)) sessionStorage.removeItem(key);
+    }
+  } catch { /* a sessão segue sem a lista antiga */ }
 }
 
 export async function submitFeedback(input: { destination: FeedbackItem['destination']; type: FeedbackItem['type']; title: string; message: string; anonymous: boolean; images?: SuggestionAttachment[]; blocks?: SuggestionBlock[] }) {
@@ -247,9 +259,7 @@ export async function submitFeedback(input: { destination: FeedbackItem['destina
 }
 
 export async function loadFeedback() {
-  const data = await request<{ feedback: FeedbackItem[] }>('/api/feedback');
-  rememberFeedback(data.feedback);
-  return data;
+  return request<{ feedback: FeedbackItem[] }>('/api/feedback');
 }
 
 export async function updateFeedbackStatus(id: string, status: FeedbackItem['status']) {

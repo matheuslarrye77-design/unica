@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { PageWrapper, PageSection } from '@/components/PageWrapper';
-import { usePageSearch } from '@/lib/pageSearch';
+import { usePageSearch } from '@/lib/pageSearchContext';
 import { forYouFeed, type FeedItem } from '@/data/mockData';
 import { formatRelativeTime } from '@/lib/utils';
 import { FileText, Bell, CheckSquare, Info, ArrowLeft, Filter, Search } from 'lucide-react';

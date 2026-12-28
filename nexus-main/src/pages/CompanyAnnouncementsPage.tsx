@@ -1,13 +1,15 @@
 import { JournalEditor } from '@/components/journal/JournalEditor';
 import { JournalCover } from '@/components/journal/JournalVisual';
-import { journalBorder } from '@/components/social/JournalNewsCard';
+import { journalBorder } from '@/lib/journalTone';
+import { PageFilterButton, PageFilterMenu, PageFilterOption } from '@/components/shell/PageFilter';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { useJournalArticles, useJournalSaved } from '@/components/journal/useJournal';
 import { archiveJournalArticle, articleSummary, canManageJournal, deleteJournalArticle, journalPlainText, purgeJournalArticle, readingMinutes, restoreJournalArticle, toggleJournalPin, toggleJournalSave, type JournalArticle, type JournalCategory } from '@/data/journal';
 import { actor } from '@/lib/session';
+import { usePageSearch } from '@/lib/pageSearchContext';
 import { cn } from '@/lib/utils';
 import { PageHero } from '@/components/social/LilacWash';
-import { Bookmark, Calendar, ChevronDown, ChevronRight, Clock, Filter, Newspaper, Pin, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { Bookmark, Calendar, ChevronRight, Clock, Newspaper, Pin, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -88,38 +90,67 @@ export const CompanyAnnouncementsPage: FC = () => {
   const articles = useJournalArticles();
   const savedIds = useJournalSaved();
   const [params, setParams] = useSearchParams();
-  const category = params.get('categoria') ?? 'todos';
+  const requested = params.get('categoria') ?? 'todos';
+  const category = JOURNAL_FILTERS.some((item) => item.id === requested) ? requested : 'todos';
   const [search, setSearch] = useState('');
+  const headerQuery = usePageSearch().query;
   const [filterOpen, setFilterOpen] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<JournalArticle | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
-  const [seenTrash, setSeenTrash] = useState(0);
+  const [seenTrashIds, setSeenTrashIds] = useState<string[]>([]);
+  const trashReady = useRef(false);
   const canManage = canManageJournal(actor());
 
   const published = useMemo(
     () => articles.filter((article) => article.status === 'published').sort((a, b) => b.date.localeCompare(a.date)),
     [articles],
   );
-  const query = search.trim().toLowerCase();
+  function foldJournal(value: string) {
+    return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+  const query = foldJournal((search.trim() || headerQuery.trim()));
   const showingDefault = category === 'todos' && !query;
   const visible = published.filter((article) => {
     const matchesCategory = category === 'todos' || article.category === category;
-    const matchesSearch = `${article.title} ${journalPlainText(article.content)} ${article.author}`.toLowerCase().includes(query);
+    const matchesSearch = foldJournal(`${article.title} ${journalPlainText(article.content)} ${article.author}`).includes(query);
     return matchesCategory && matchesSearch;
   });
   const featured = [...visible.filter((article) => article.pinned)].sort((a, b) => (b.pinnedAt ?? b.date).localeCompare(a.pinnedAt ?? a.date)).slice(0, 3);
   const featuredIds = new Set(featured.map((article) => article.id));
   const cards = showingDefault ? featured : visible;
   const recent = showingDefault ? published.filter((article) => !featuredIds.has(article.id)) : [];
-  const drafts = articles.filter((article) => article.status === 'draft');
+  const drafts = articles.filter((article) => article.status === 'draft' && (!query || foldJournal(`${article.title} ${journalPlainText(article.content)} ${article.author}`).includes(query)));
   const removed = articles.filter((article) => article.status === 'removed').sort((a, b) => b.date.localeCompare(a.date));
   const savedPublished = savedIds
     .map((id) => published.find((article) => article.id === id))
     .filter((article): article is JournalArticle => Boolean(article));
-  const savedArticles = savedPublished.filter((article) => (category === 'todos' || article.category === category) && `${article.title} ${journalPlainText(article.content)} ${article.author}`.toLowerCase().includes(query));
+  const savedArticles = savedPublished.filter((article) => (category === 'todos' || article.category === category) && foldJournal(`${article.title} ${journalPlainText(article.content)} ${article.author}`).includes(query));
+
+  useEffect(() => {
+    if (!canManage || trashReady.current || articles.length === 0) return;
+    trashReady.current = true;
+    const key = `unica-journal-trash:${actor().id}`;
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) as unknown : null;
+      if (Array.isArray(parsed)) {
+        setSeenTrashIds(parsed.filter((id): id is string => typeof id === 'string'));
+        return;
+      }
+    } catch {
+      /* primeira visita ou armazenamento indisponível */
+    }
+    const ids = removed.map((article) => article.id);
+    setSeenTrashIds(ids);
+    try {
+      localStorage.setItem(key, JSON.stringify(ids));
+    } catch {
+      /* navegador sem armazenamento */
+    }
+  }, [canManage, articles.length, removed]);
 
   useEffect(() => {
     if (!filterOpen) return;
@@ -159,9 +190,9 @@ export const CompanyAnnouncementsPage: FC = () => {
               subtitle="Notícias e comunicados internos da Única"
               aside={canManage ? (
                 <div className="flex items-center gap-2">
-                  <button type="button" aria-pressed={trashOpen} aria-label="Lixeira" onClick={() => { setTrashOpen((current) => !current); setSeenTrash(removed.length); }} className={cn('relative grid h-11 w-11 place-items-center rounded-2xl border bg-white text-gray-500 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600', trashOpen ? 'border-blue-600 bg-blue-600 text-white hover:text-white' : 'border-gray-100')}>
+                  <button type="button" aria-pressed={trashOpen} aria-label="Lixeira" onClick={() => { setTrashOpen((current) => !current); const ids = removed.map((article) => article.id); setSeenTrashIds(ids); try { localStorage.setItem(`unica-journal-trash:${actor().id}`, JSON.stringify(ids)); } catch { /* navegador sem armazenamento */ } }} className={cn('relative grid h-11 w-11 place-items-center rounded-2xl border bg-white text-gray-500 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600', trashOpen ? 'border-blue-600 bg-blue-600 text-white hover:text-white' : 'border-gray-100')}>
                     <Trash2 className="h-4 w-4" />
-                    {removed.length > seenTrash ? <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#DB2777] px-1 text-[10px] font-semibold text-white">{removed.length - seenTrash}</span> : null}
+                    {removed.some((article) => !seenTrashIds.includes(article.id)) ? <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#DB2777] px-1 text-[10px] font-semibold text-white">{removed.filter((article) => !seenTrashIds.includes(article.id)).length}</span> : null}
                   </button>
                   <button type="button" onClick={openCreate} className="inline-flex h-11 items-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-semibold text-white shadow-[0_10px_15px_-3px_rgba(37,99,235,0.25),0_4px_6px_-4px_rgba(37,99,235,0.25)] hover:bg-blue-500">
                     <Plus className="h-4 w-4" />
@@ -202,7 +233,7 @@ export const CompanyAnnouncementsPage: FC = () => {
             </section>
           ) : null}
 
-          {canManage && drafts.length > 0 && showingDefault ? (
+          {canManage && drafts.length > 0 && !savedOnly && (showingDefault || Boolean(query)) ? (
             <section className="unica-surface mb-4 px-5 py-5">
               <h2 className="text-lg font-bold text-gray-800">Rascunhos</h2>
               <div className="mt-4 flex flex-col gap-2">
@@ -227,28 +258,15 @@ export const CompanyAnnouncementsPage: FC = () => {
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar notícias" className="h-[42px] w-full rounded-full bg-white pr-4 pl-10 text-sm shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] outline-none placeholder:text-[#b4b0c6] focus:shadow-[0_0_0_1.5px_#9b82ff]" />
             </div>
             <div className="relative" ref={filterRef}>
-              <button type="button" aria-expanded={filterOpen} aria-haspopup="true" onClick={() => setFilterOpen((value) => !value)} className={cn('inline-flex h-[42px] items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', filterOpen && 'text-[#4f33b8]')}>
-                <Filter className="h-4 w-4" />
-                Filtros
-                <span className={cn('inline-flex items-center rounded-full px-3 py-1 text-[12.5px] font-semibold', category !== 'todos' ? 'bg-[#6644e0] text-white' : 'bg-[#f6f3ff] text-[#4f33b8]')}>{filterLabel}</span>
-                <ChevronDown className={cn('h-4 w-4 text-[#8a85a0] transition-transform', filterOpen && 'rotate-180')} />
-              </button>
+              <PageFilterButton open={filterOpen} label={filterLabel} onClick={() => setFilterOpen((value) => !value)} />
               {filterOpen ? (
-                <div className="absolute right-0 z-20 mt-2.5 flex w-[236px] flex-col gap-2 rounded-[22px] bg-white p-2.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+                <PageFilterMenu mobileStart>
                   {JOURNAL_FILTERS.map((item) => {
                     const pool = savedOnly ? savedPublished : published;
                     const count = item.id === 'todos' ? pool.length : pool.filter((article) => article.category === item.id).length;
-                    const on = category === item.id;
-                    return (
-                      <button key={item.id} type="button" onClick={() => { selectCategory(item.id); setFilterOpen(false); }} className={cn('flex h-10 items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', on && 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]')}>
-                        <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.dot }} />
-                        {item.label}
-                        <em className={cn('ml-auto grid h-6 min-w-6 place-items-center rounded-xl bg-[#f6f5fa] px-1.5 text-[11.5px] not-italic text-[#8a85a0]', on && 'bg-[#6644e0] text-white')}>{count}</em>
-                      </button>
-                    );
+                    return <PageFilterOption key={item.id} label={item.label} count={count} selected={category === item.id} dot={item.dot} onClick={() => { selectCategory(item.id); setFilterOpen(false); }} />;
                   })}
-                  {category !== 'todos' ? <button type="button" className="self-end rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#6644e0] hover:bg-[#f6f3ff]" onClick={() => { selectCategory('todos'); setFilterOpen(false); }}>Limpar filtros</button> : null}
-                </div>
+                </PageFilterMenu>
               ) : null}
             </div>
           </div>
@@ -258,13 +276,13 @@ export const CompanyAnnouncementsPage: FC = () => {
               <h2 className="text-lg font-bold text-gray-800">{savedOnly ? 'Salvas' : showingDefault ? 'Em destaque' : 'Publicações'}</h2>
               <button type="button" aria-pressed={savedOnly} onClick={() => setSavedOnly((value) => !value)} className={cn('inline-flex h-11 items-center rounded-2xl px-4 text-base font-semibold', savedOnly ? 'bg-blue-600 text-white shadow-[0_10px_15px_-3px_rgba(37,99,235,0.25),0_4px_6px_-4px_rgba(37,99,235,0.25)]' : 'bg-white text-gray-600 shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')}>Salvos</button>
             </div>
-            {(savedOnly ? savedArticles : cards).length === 0 ? (
+            {(savedOnly ? savedArticles : showingDefault ? featured : cards).length === 0 && !(showingDefault && !savedOnly && recent.length > 0) ? (
               <p className="rounded-2xl border border-gray-100 bg-white px-4 py-10 text-center text-sm text-gray-500 shadow-[0_8px_24px_rgba(15,23,42,0.06)]">{savedOnly && !query && category === 'todos' ? 'Nenhuma publicação salva.' : 'Nenhuma publicação encontrada.'}</p>
-            ) : (
+            ) : (savedOnly ? savedArticles : showingDefault ? featured : cards).length > 0 ? (
               <div className="grid items-stretch gap-3 md:grid-cols-3">
-                {(savedOnly ? savedArticles : cards).map((article) => <FeaturedCard key={article.id} article={article} saved={savedIds.includes(article.id)} onPin={canManage ? () => { const result = toggleJournalPin(article.id); if (result.replacedId) toast.success('A publicação mais antiga saiu do destaque.'); } : undefined} onRemove={canManage ? () => { if (window.confirm('Mover esta publicação para a lixeira?')) archiveJournalArticle(article.id); } : undefined} />)}
+                {(savedOnly ? savedArticles : showingDefault ? featured : cards).map((article) => <FeaturedCard key={article.id} article={article} saved={savedIds.includes(article.id)} onPin={canManage ? () => { const result = toggleJournalPin(article.id); if (result.replacedId) toast.success('A publicação mais antiga saiu do destaque.'); } : undefined} onRemove={canManage ? () => { if (window.confirm('Mover esta publicação para a lixeira?')) archiveJournalArticle(article.id); } : undefined} />)}
               </div>
-            )}
+            ) : null}
           </section>
           {!savedOnly && recent.length > 0 ? (
             <section className="mt-8">

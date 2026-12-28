@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react';
 import { type FC } from 'react';
-import { usePageSearch } from '@/lib/pageSearch';
+import { usePageSearch } from '@/lib/pageSearchContext';
 
 export const GlobalSearch: FC<{ paper?: boolean }> = ({ paper = false }) => {
   const { query, setQuery, placeholder } = usePageSearch();

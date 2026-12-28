@@ -1,38 +1,14 @@
-import { shownBesideMedia } from '@/components/social/composerBreak';
 import { EmojiText } from '@/components/Emoji';
+import { shownBesideMedia } from '@/components/social/composerBreak';
 import { FeedPhoto } from '@/components/social/PhotoGallery';
 import { WaveAudio } from '@/components/social/WaveAudio';
+import { photoSrc } from '@/lib/photoSrc';
 import { articleCover, categoryLabel, parseJournalPieces, resolveJournalAsset, type JournalArticle, type JournalCategory, type JournalMedia } from '@/data/journal';
 import { cn } from '@/lib/utils';
 import { FileText, GraduationCap, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import type { FC } from 'react';
 
-export const categoryTone: Record<JournalCategory, { badge: string; badgeText: string; header: string; icon: string }> = {
-  social: {
-    badge: 'bg-[#EDE7FE] text-[#3600C2]',
-    badgeText: 'text-[#3600C2]',
-    header: 'bg-[linear-gradient(105deg,#F7EDFC_0%,#E9D2F7_100%)]',
-    icon: 'text-[#4600F3]',
-  },
-  processos: {
-    badge: 'bg-[#E4EEF9] text-[#1E4E8C]',
-    badgeText: 'text-[#1E4E8C]',
-    header: 'bg-[linear-gradient(105deg,#EEF4FD_0%,#D5E5F8_100%)]',
-    icon: 'text-[#3A6AAD]',
-  },
-  urgente: {
-    badge: 'bg-[#FDE7EE] text-[#9D174D]',
-    badgeText: 'text-[#BE123C]',
-    header: 'bg-[linear-gradient(105deg,#FDECEF_0%,#F6D0D9_100%)]',
-    icon: 'text-[#E11D48]',
-  },
-  treinamentos: {
-    badge: 'bg-[#E5F6EC] text-[#166534]',
-    badgeText: 'text-[#166534]',
-    header: 'bg-[linear-gradient(105deg,#F1FAF4_0%,#D4F0E0_100%)]',
-    icon: 'text-[#15803D]',
-  },
-};
+import { categoryTone } from '@/lib/journalTone';
 
 const categoryIcon: Record<JournalCategory, LucideIcon> = {
   social: Users,
@@ -75,10 +51,10 @@ export const JournalRichText: FC<{ content: string; media?: JournalMedia[]; clas
             return <div key={piece.id} className="my-3"><WaveAudio url={resolveJournalAsset(piece.url)} start={piece.start ?? known?.start} duration={piece.duration ?? known?.duration} /></div>;
           }
           if (piece.kind === 'video') {
-            return <video key={piece.id} controls playsInline preload="auto" src={resolveJournalAsset(piece.url)} className="my-3 block h-auto max-h-[420px] w-full rounded-2xl bg-black object-contain" />;
+            return <video key={piece.id} controls playsInline preload="auto" src={photoSrc(resolveJournalAsset(piece.url))} className="my-3 block h-auto max-h-[420px] w-full rounded-2xl bg-black object-contain" />;
           }
           return (
-            <a key={piece.id} href={resolveJournalAsset(piece.url)} download={name} className="my-3 flex w-full max-w-full items-center justify-between rounded-xl border border-border bg-white px-3 py-2 text-sm">
+            <a key={piece.id} href={photoSrc(resolveJournalAsset(piece.url))} download={name} className="my-3 flex w-full max-w-full items-center justify-between rounded-xl border border-border bg-white px-3 py-2 text-sm">
               <span className="flex min-w-0 items-center gap-2"><FileText className="h-4 w-4 shrink-0 text-primary" /><span className="min-w-0 truncate">{name}</span></span>
             </a>
           );
@@ -106,7 +82,7 @@ export const JournalCover: FC<{ article: Pick<JournalArticle, 'title' | 'content
   if (photo && art) {
     return (
       <div className="relative overflow-hidden rounded-[18px]">
-        <img src={photo} alt="" className="block aspect-[1400/320] h-auto w-full object-cover" />
+        <img src={photoSrc(photo)} alt="" className="block aspect-[1400/320] h-auto w-full object-cover" />
         <span className={cn('absolute flex items-center justify-center rounded-full bg-white text-center font-semibold leading-none', art.label, tone.badgeText, compact ? 'text-lg' : 'text-xl')}>
           {categoryLabel(article.category)}
         </span>
@@ -129,7 +105,7 @@ export const JournalCover: FC<{ article: Pick<JournalArticle, 'title' | 'content
   if (image) {
     return (
       <div className={cn('relative overflow-hidden rounded-[18px]', height)}>
-        <img src={image} alt="" className="h-full w-full object-cover" />
+        <img src={photoSrc(image)} alt="" className="h-full w-full object-cover" />
         <JournalBadge category={article.category} onHeader className="absolute top-3 left-3" />
       </div>
     );

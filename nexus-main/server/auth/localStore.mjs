@@ -83,6 +83,17 @@ export function createLocalStore(file, accounts) {
       delete auth.sessionExpiry[hash];
       writeAuth(file, auth);
     },
+    async deleteSessionsForUser(userId) {
+      const id = String(userId ?? '').trim();
+      if (!id) return;
+      const auth = readAuth(file);
+      for (const [hash, owner] of Object.entries(auth.sessions)) {
+        if (owner !== id) continue;
+        delete auth.sessions[hash];
+        delete auth.sessionExpiry[hash];
+      }
+      writeAuth(file, auth);
+    },
     async updatePassword(currentPassword, nextPassword) {
       const auth = readAuth(file);
       const passwords = auth.passwords ?? {};

@@ -1,12 +1,11 @@
 import { NotificationDropdown } from '@/components/NotificationDropdown';
 import { MOODS } from '@/components/shell/TeamMood';
-import { calendarEvents } from '@/data/mockData';
-import { teamRoster } from '@/data/team';
 import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { CHANNEL_LABEL, STATUS_LABEL, canSeeActivity, hydrateActivities, loadActivityStore, missionChannels, type Activity } from '@/data/activities';
-import { parseAgendaDate, readDeletedEvents, useAgendaEvents } from '@/lib/events';
+import { parseAgendaDate, useAgendaEvents } from '@/lib/events';
 import { saveMood, useInstitution } from '@/lib/institution';
-import { actor, useLivePhoto } from '@/lib/session';
+import { toast } from 'sonner';
+import { actor, shownAvatar, useLivePhoto } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -23,7 +22,9 @@ import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 
-const ORDER_KEY = 'unica-avatar-order';
+function orderKey(userId: string) {
+  return `unica-avatar-order:${userId || 'anon'}`;
+}
 const WEEKDAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 
 type Person = { id: string; name: string; avatar: string };
@@ -52,9 +53,9 @@ function inBirthdayWeek(month: number, day: number, date: Date) {
   return false;
 }
 
-function readOrder() {
+function readOrder(userId: string) {
   try {
-    const parsed = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]') as unknown;
+    const parsed = JSON.parse(localStorage.getItem(orderKey(userId)) ?? '[]') as unknown;
     return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : [];
   } catch {
     return [];
@@ -70,7 +71,7 @@ const Face: FC<{ person: Person; self?: boolean; mood?: string; birthday?: boole
     <span className="relative block aspect-square w-full">
       {birthday ? <span className={cn('unica-spin absolute rounded-full bg-[conic-gradient(#ec6fb0,#7c5cf5,#3b82f6,#22b8a0,#ec6fb0)]', picked ? '-inset-[5px]' : '-inset-[3px]')} /> : null}
       {picked && !birthday ? <span className="absolute -inset-[3px] rounded-full bg-[#6644e0]" /> : null}
-      {person.avatar ? <img src={person.avatar} alt="" className="relative z-[1] h-full w-full rounded-full border-[3px] border-white bg-[#ece6ff] object-cover shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff] transition-transform duration-200 hover:scale-[1.07]" /> : <span className="relative z-[1] grid h-full w-full place-items-center rounded-full border-[3px] border-white bg-[#ece6ff] text-[#8a85a0] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff]"><UserRound className="h-5 w-5" /></span>}
+      {shownAvatar(person.id, person.name, person.avatar) ? <img src={shownAvatar(person.id, person.name, person.avatar)} alt="" className="relative z-[1] h-full w-full rounded-full border-[3px] border-white bg-[#ece6ff] object-cover shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff] transition-transform duration-200 hover:scale-[1.07]" /> : <span className="relative z-[1] grid h-full w-full place-items-center rounded-full border-[3px] border-white bg-[#ece6ff] text-[#8a85a0] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff]"><UserRound className="h-5 w-5" /></span>}
       {mood ? (
         <span className="absolute bottom-0 left-0 z-[3] grid h-7 w-7 place-items-center rounded-full bg-white ring-2 ring-white" aria-hidden="true"><Emoji emoji={mood} className="h-4 w-4" /></span>
       ) : null}
@@ -122,10 +123,11 @@ export const MuralTop: FC = () => {
   const agenda = useAgendaEvents();
   const [activityTick, setActivityTick] = useState(0);
   useEffect(() => {
-    const refresh = () => { void hydrateActivities().then(() => setActivityTick((value) => value + 1)); };
+    const sync = () => setActivityTick((value) => value + 1);
+    const refresh = () => { void hydrateActivities().then(sync).catch(() => undefined); };
     refresh();
-    window.addEventListener('unica-activities', refresh);
-    return () => window.removeEventListener('unica-activities', refresh);
+    window.addEventListener('unica-activities', sync);
+    return () => window.removeEventListener('unica-activities', sync);
   }, []);
   const [cursor, setCursor] = useState(() => startOfWeek(new Date()));
   const [selected, setSelected] = useState(() => {
@@ -137,7 +139,8 @@ export const MuralTop: FC = () => {
   const [card, setCard] = useState<{ person: Person; label: string; today: boolean; left: number; top: number; axis: number; birthday: boolean } | null>(null);
   const hideCard = useRef<number | null>(null);
   const [moodOpen, setMoodOpen] = useState(false);
-  const [order, setOrder] = useState<string[]>(readOrder);
+  const [order, setOrder] = useState<string[]>(() => readOrder(user.id));
+  useEffect(() => { setOrder(readOrder(user.id)); }, [user.id]);
   const [avatarEdges, setAvatarEdges] = useState({ left: false, right: false });
   const stripRef = useRef<HTMLDivElement>(null);
   const draggingFace = useRef(false);
@@ -158,46 +161,35 @@ export const MuralTop: FC = () => {
       date: event.type === 'aniversario' ? nextOccurrenceDate(event.date) : parseAgendaDate(event.date),
       time: event.startTime,
     }));
-    const deleted = new Set(readDeletedEvents());
-    const seeded = calendarEvents
-      .filter((event) => event.type !== 'birthday' && !deleted.has(event.id))
-      .map((event) => ({ id: event.id, title: event.title, date: event.date, time: event.time }));
-    return [...saved, ...seeded];
+    return saved;
   }, [agenda]);
 
   const birthdays = useMemo(() => {
     const map = new Map<string, { label: string; month: number; day: number }>();
-    for (const event of calendarEvents) {
-      if (event.type !== 'birthday' || !event.personName) continue;
-      map.set(event.personName.toLowerCase(), {
-        label: event.date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }),
-        month: event.date.getMonth(),
-        day: event.date.getDate(),
-      });
-    }
     for (const event of agenda) {
-      if (event.type !== 'aniversario' || !event.personName) continue;
+      if (event.type !== 'aniversario') continue;
       const date = parseAgendaDate(event.date);
-      map.set(event.personName.toLowerCase(), {
+      const hit = {
         label: date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }),
         month: date.getMonth(),
         day: date.getDate(),
-      });
+      };
+      if (event.personId) map.set(event.personId, hit);
+      else if (event.personName) map.set(`name:${event.personName.toLowerCase()}`, hit);
     }
     return map;
   }, [agenda]);
 
   const people = useMemo(() => {
-    const seeds = new Set(teamRoster.map((person) => person.id));
-    const roster: Person[] = directory.filter((person) => !seeds.has(person.id)).map((person) => ({ id: person.id, name: person.name, avatar: person.avatar }));
-    const others = roster.filter((person) => person.name !== user.name && person.id !== user.id);
+    const roster: Person[] = directory.map((person) => ({ id: person.id, name: person.name, avatar: person.avatar }));
+    const others = roster.filter((person) => person.id !== user.id);
     const ranked = [...others].sort((a, b) => {
       const ai = order.indexOf(a.id);
       const bi = order.indexOf(b.id);
       return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
     });
     return ranked;
-  }, [directory, order, user.id, user.name]);
+  }, [directory, order, user.id]);
 
   const missionItems = loadActivityStore().activities.filter((activity) => activity.status !== 'done' && canSeeActivity(activity));
   void activityTick;
@@ -206,8 +198,8 @@ export const MuralTop: FC = () => {
   const mine = moods[user.id];
 
   useEffect(() => {
-    localStorage.setItem(ORDER_KEY, JSON.stringify(people.map((person) => person.id)));
-  }, [people]);
+    localStorage.setItem(orderKey(user.id), JSON.stringify(people.map((person) => person.id)));
+  }, [people, user.id]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setCard(null); };
@@ -309,7 +301,7 @@ export const MuralTop: FC = () => {
   }
 
   function birthdayOf(person: Person) {
-    return birthdays.get(person.name.toLowerCase());
+    return birthdays.get(person.id) ?? birthdays.get(`name:${person.name.toLowerCase()}`);
   }
 
   function celebrates(person: Person, date = selected) {
@@ -447,7 +439,7 @@ export const MuralTop: FC = () => {
         {moodOpen ? (
           <div className="absolute top-16 left-0 z-30 w-44 rounded-2xl border border-gray-100 bg-white p-1 shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
             {MOODS.map((mood) => (
-              <button key={mood.id} type="button" className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[13px] hover:bg-[#F6F4FC]" onClick={() => { void saveMood(mood.emoji).finally(() => setMoodOpen(false)); }}>
+              <button key={mood.id} type="button" className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[13px] hover:bg-[#F6F4FC]" onClick={() => { void saveMood(mood.emoji).then(() => setMoodOpen(false)).catch(() => toast.error('Não foi possível salvar o humor.')); }}>
                 <Emoji emoji={mood.emoji} className="h-5 w-5" />
                 {mood.label}
               </button>
@@ -467,7 +459,7 @@ export const MuralTop: FC = () => {
         >
           <span className="absolute -top-[7px] h-3.5 w-3.5 -translate-x-1/2 rotate-45 rounded-[3px] border-t border-l border-[#e8e4f4] bg-white" style={{ left: card.axis }} />
           <div className="flex items-center gap-3">
-            {card.person.avatar ? <img src={card.person.avatar} alt="" className="h-11 w-11 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" /> : <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#8a85a0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]"><UserRound className="h-5 w-5" /></span>}
+            {shownAvatar(card.person.id, card.person.name, card.person.avatar) ? <img src={shownAvatar(card.person.id, card.person.name, card.person.avatar)} alt="" className="h-11 w-11 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" /> : <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#8a85a0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]"><UserRound className="h-5 w-5" /></span>}
             <div className="min-w-0">
               <b className="block truncate text-[14.5px]">{card.person.name}</b>
               <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-[3px] text-[11px] font-bold text-[#c2377e] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]">{giftIcon('h-3 w-3')}Aniversariante</span>

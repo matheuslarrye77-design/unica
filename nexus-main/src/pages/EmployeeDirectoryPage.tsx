@@ -1,4 +1,5 @@
 import { PageHero } from '@/components/social/LilacWash';
+import { PageFilterButton, PageFilterMenu, PageFilterOption } from '@/components/shell/PageFilter';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { TEAM_FUNCOES, type TeamFuncao, type TeamMember } from '@/data/team';
@@ -6,10 +7,10 @@ import { foldTeam } from '@/lib/teamDirectory';
 import { currentTeam, refreshTeam, rememberTeam, useTeamDirectory } from '@/lib/useTeamDirectory';
 import { cn } from '@/lib/utils';
 import { isLeader, saveBirthDate, useInstitution } from '@/lib/institution';
-import { actor, authHeaders, getDemoId } from '@/lib/session';
+import { actor, authHeaders, getDemoId, shownAvatar, useLivePhoto } from '@/lib/session';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
-import { ChevronDown, FileText, Filter, KeyRound, LayoutGrid, List, Mail, MessageCircle, Pencil, Phone, Plus, Search, Trash2, User, UserRound } from 'lucide-react';
-import { usePageSearch } from '@/lib/pageSearch';
+import { FileText, KeyRound, LayoutGrid, List, Mail, MessageCircle, Pencil, Phone, Plus, Search, Trash2, User, UserRound } from 'lucide-react';
+import { usePageSearch } from '@/lib/pageSearchContext';
 import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
@@ -72,7 +73,11 @@ function nextRamal(people: TeamMember[]) {
   return String(highest + 1);
 }
 
-const emptyForm = { name: '', email: '', funcao: 'Chat' as TeamFuncao, ramal: '', birthDate: '' };
+const emptyForm = { name: '', email: '', funcao: 'Chat' as TeamFuncao, ramal: '', birthDate: '', password: '' };
+
+function passwordReady(value: string) {
+  return /[A-ZÀ-Ý]/.test(value) && /\d/.test(value) && value.length >= 8 && value.length <= 72;
+}
 
 export const EmployeeDirectoryPage: FC = () => {
   const { query, setQuery } = usePageSearch();
@@ -80,18 +85,19 @@ export const EmployeeDirectoryPage: FC = () => {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const roster = useTeamDirectory();
+  useLivePhoto();
   const institution = useInstitution();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TeamMember | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [mailTouched, setMailTouched] = useState(false);
-  const [formError, setFormError] = useState({ name: false, email: false, ramal: false });
+  const [formError, setFormError] = useState({ name: false, email: false, ramal: false, password: false });
   const [aliasFor, setAliasFor] = useState<TeamMember | null>(null);
   const [aliasText, setAliasText] = useState('');
   const [pwFor, setPwFor] = useState<TeamMember | null>(null);
   const [pwMethod, setPwMethod] = useState<'link' | 'temp'>('link');
   const [pwForce, setPwForce] = useState(true);
-  const [pwTemp, setPwTemp] = useState('');
+  const [pwPassword, setPwPassword] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [aliasSaving, setAliasSaving] = useState(false);
@@ -130,7 +136,7 @@ export const EmployeeDirectoryPage: FC = () => {
   function openAdd() {
     setEditing(null);
     setMailTouched(false);
-    setFormError({ name: false, email: false, ramal: false });
+    setFormError({ name: false, email: false, ramal: false, password: false });
     setForm({ ...emptyForm, ramal: nextRamal(roster), birthDate: '' });
     setOpen(true);
   }
@@ -138,13 +144,14 @@ export const EmployeeDirectoryPage: FC = () => {
   function openEdit(person: TeamMember) {
     setEditing(person);
     setMailTouched(true);
-    setFormError({ name: false, email: false, ramal: false });
+    setFormError({ name: false, email: false, ramal: false, password: false });
     setForm({
       name: person.name,
       email: person.email,
       funcao: person.funcao,
       ramal: person.ramal,
       birthDate: institution.people[person.id]?.birthDate ?? '',
+      password: '',
     });
     setOpen(true);
   }
@@ -173,9 +180,10 @@ export const EmployeeDirectoryPage: FC = () => {
       name: !name,
       email: !/^\S+@\S+\.\S+$/.test(email),
       ramal: !ramal,
+      password: !editing && !passwordReady(form.password),
     };
     setFormError(nextError);
-    if (nextError.name || nextError.email || nextError.ramal) return;
+    if (nextError.name || nextError.email || nextError.ramal || nextError.password) return;
     savingRef.current = true;
     setSaving(true);
     try {
@@ -183,7 +191,7 @@ export const EmployeeDirectoryPage: FC = () => {
         method: editing ? 'PUT' : 'POST',
         credentials: 'include',
         headers: authHeaders(),
-        body: JSON.stringify({ name, email, ramal, funcao: form.funcao, role: form.funcao }),
+        body: JSON.stringify({ name, email, ramal, funcao: form.funcao, role: form.funcao, ...(editing ? {} : { password: form.password }) }),
       });
       if (response.status === 409) {
         const data = await response.json().catch(() => ({})) as { error?: string };
@@ -191,7 +199,7 @@ export const EmployeeDirectoryPage: FC = () => {
         return;
       }
       if (!response.ok) {
-        toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail e função.');
+        toast.error(response.status === 403 ? 'Somente a gestão pode alterar a equipe.' : 'Preencha nome, e-mail, função e uma senha inicial com maiúscula, número e 8 caracteres.');
         return;
       }
       const saved = await response.json().catch(() => ({})) as { colleague?: TeamMember };
@@ -216,7 +224,7 @@ export const EmployeeDirectoryPage: FC = () => {
       void refreshTeam();
       closeForm();
       setForm(emptyForm);
-      toast.success(editing ? 'Membro atualizado.' : 'Colaborador adicionado. Senha inicial: Senha123@.', { id: 'team-member-save' });
+      toast.success(editing ? 'Membro atualizado.' : 'Colaborador adicionado. A senha inicial não é exibida novamente.', { id: 'team-member-save' });
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -290,17 +298,16 @@ export const EmployeeDirectoryPage: FC = () => {
 
   function openPassword(person: TeamMember) {
     setPwFor(person);
-    setPwMethod('link');
+    setPwMethod('temp');
     setPwForce(true);
-    setPwTemp('');
+    setPwPassword('');
     setPwBusy(false);
   }
 
   async function resetPassword() {
     if (!pwFor || pwBusy) return;
-    if (pwTemp) {
-      if (await copyText(pwTemp)) toast.success('Senha copiada.');
-      else toast.error('Selecione e copie a senha manualmente.');
+    if (pwMethod === 'temp' && !passwordReady(pwPassword)) {
+      toast.error('A senha temporária precisa de maiúscula, número e pelo menos 8 caracteres.');
       return;
     }
     setPwBusy(true);
@@ -309,19 +316,16 @@ export const EmployeeDirectoryPage: FC = () => {
         method: 'POST',
         credentials: 'include',
         headers: authHeaders(),
-        body: JSON.stringify({ email: pwFor.email, method: pwMethod, forceChange: pwMethod === 'temp' ? pwForce : true }),
+        body: JSON.stringify({ email: pwFor.email, method: pwMethod, forceChange: pwMethod === 'temp' ? pwForce : true, ...(pwMethod === 'temp' ? { password: pwPassword } : {}) }),
       });
-      const data = await response.json().catch(() => ({})) as { password?: string };
+      await response.json().catch(() => ({}));
       if (!response.ok) {
-        toast.error(response.status === 403 ? 'Somente a gestão pode redefinir senhas.' : 'Não foi possível redefinir a senha.');
+        toast.error(response.status === 403 ? 'Somente a gestão pode redefinir senhas.' : pwMethod === 'link' ? 'O envio de link por e-mail ainda não está disponível.' : 'Não foi possível redefinir a senha.');
         return;
       }
-      if (pwMethod === 'link') {
-        setPwFor(null);
-        toast.success('Link de redefinição enviado.');
-        return;
-      }
-      setPwTemp(data.password ?? '');
+      setPwFor(null);
+      setPwPassword('');
+      toast.success('Senha temporária gravada. Ela não é exibida novamente.');
     } catch {
       toast.error('Não foi possível redefinir a senha.');
     } finally {
@@ -349,33 +353,20 @@ export const EmployeeDirectoryPage: FC = () => {
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por nome, e-mail ou ramal" className="h-[42px] w-full rounded-full bg-white pr-4 pl-10 text-sm shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] outline-none focus:shadow-[0_0_0_1.5px_#9b82ff]" />
           </div>
           <div className="relative" ref={filterRef}>
-            <button type="button" aria-expanded={filtersOpen} aria-haspopup="true" onClick={() => setFiltersOpen((value) => !value)} className={cn('inline-flex h-[42px] items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', filtersOpen && 'text-[#4f33b8]')}>
-              <Filter className="h-4 w-4" />
-              Filtros
-              <span className={cn('inline-flex items-center rounded-full px-3 py-1 text-[12.5px] font-semibold', selected.length ? 'bg-[#6644e0] text-white' : 'bg-[#f6f3ff] text-[#4f33b8]')}>{filterLabel}</span>
-              <ChevronDown className={cn('h-4 w-4 text-[#8a85a0] transition-transform', filtersOpen && 'rotate-180')} />
-            </button>
+            <PageFilterButton open={filtersOpen} label={filterLabel} onClick={() => setFiltersOpen((value) => !value)} />
             {filtersOpen ? (
-              <div className="absolute right-0 z-20 mt-2.5 flex w-[264px] flex-col gap-2 rounded-[22px] bg-white p-3 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+              <PageFilterMenu wide mobileStart>
                 {FILTER_GROUPS.map((group) => (
                   <div key={group.title} className="flex flex-col gap-2">
                     <p className="px-2 pt-1 text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">{group.title}</p>
                     {group.items.map((funcao) => {
                       const Icon = ROLE_ICON[funcao];
-                      const on = selected.includes(funcao);
                       const count = roster.filter((person) => person.funcao === funcao).length;
-                      return (
-                        <button key={funcao} type="button" onClick={() => toggleRole(funcao)} className={cn('flex h-10 items-center gap-2.5 rounded-full bg-white pr-2 pl-3.5 text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', on && 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]')}>
-                          <Icon className="h-4 w-4 shrink-0 text-[#9b82ff]" />
-                          {funcao}
-                          <em className={cn('ml-auto grid h-6 min-w-6 place-items-center rounded-xl bg-[#f6f5fa] px-1.5 text-[11.5px] not-italic text-[#8a85a0]', on && 'bg-[#6644e0] text-white')}>{count}</em>
-                        </button>
-                      );
+                      return <PageFilterOption key={funcao} label={funcao} count={count} selected={selected.includes(funcao)} icon={<Icon className="h-4 w-4 shrink-0 text-[#9b82ff]" />} onClick={() => toggleRole(funcao)} />;
                     })}
                   </div>
                 ))}
-                {selected.length ? <button type="button" className="self-end rounded-[9px] px-2.5 py-1.5 text-[13px] font-semibold text-[#6644e0] hover:bg-[#f6f3ff]" onClick={() => setSelected([])}>Limpar filtros</button> : null}
-              </div>
+              </PageFilterMenu>
             ) : null}
           </div>
         </div>
@@ -402,8 +393,8 @@ export const EmployeeDirectoryPage: FC = () => {
               return (
                 <article key={person.id} className={cn('rounded-[26px] bg-white px-[22px] pt-5 pb-[22px] shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]', row && 'flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5')}>
                   <div className="flex min-w-0 items-center gap-3.5">
-                    {person.avatar ? (
-                      <img src={person.avatar} alt="" className="h-14 w-14 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" />
+                    {shownAvatar(person.id, person.name, person.avatar) ? (
+                      <img src={shownAvatar(person.id, person.name, person.avatar)} alt="" className="h-14 w-14 shrink-0 rounded-full bg-[#ece6ff] object-cover shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" />
                     ) : (
                       <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#ece6ff] text-[#8a85a0] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]" aria-hidden="true"><UserRound className="h-7 w-7" /></span>
                     )}
@@ -480,7 +471,12 @@ export const EmployeeDirectoryPage: FC = () => {
                 <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Data de nascimento</span>
                 <input type="date" value={form.birthDate} onChange={(event) => setForm({ ...form, birthDate: event.target.value })} className={field} />
               </label>
-            ) : null}
+            ) : (
+              <label className="mb-3.5 block">
+                <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Senha inicial</span>
+                <input type="password" value={form.password} onChange={(event) => { setForm({ ...form, password: event.target.value }); setFormError((current) => ({ ...current, password: false })); }} placeholder="Maiúscula, número e 8 caracteres" className={cn(field, formError.password && 'border-[#e5484d]')} />
+              </label>
+            )}
             <div className="mb-3.5">
               <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Função</span>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -509,56 +505,46 @@ export const EmployeeDirectoryPage: FC = () => {
             <button type="button" aria-label="Fechar" onClick={() => setPwFor(null)} className="grid h-[30px] w-[30px] place-items-center rounded-full text-lg leading-none text-[#8a85a0] hover:bg-[#f6f3ff] hover:text-[#6644e0]">×</button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-[26px] pt-4">
-            {pwTemp ? (
-              <div className="mb-3.5 rounded-[22px] bg-white p-4 shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]">
-                <div className="flex items-center gap-3">
-                  <span className="grid h-11 w-11 place-items-center rounded-full bg-[#ece6ff] text-[13px] font-bold text-[#4f33b8]">{initials(pwFor?.name ?? '')}</span>
-                  <div>
-                    <h3 className="text-[15px] font-semibold">{pwFor?.name}</h3>
-                    <small className="text-[12.5px] text-[#8a85a0]">Senha temporária gerada</small>
-                  </div>
+            <div className="mb-3.5 rounded-[22px] bg-white p-4 shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]">
+              <div className="flex items-center gap-3">
+                <span className="grid h-11 w-11 place-items-center rounded-full bg-[#ece6ff] text-[13px] font-bold text-[#4f33b8]">{initials(pwFor?.name ?? '')}</span>
+                <div className="min-w-0">
+                  <h3 className="truncate text-[15px] font-semibold">{pwFor?.name}</h3>
+                  <small className="block truncate text-[12.5px] text-[#8a85a0]">{pwFor?.email}</small>
                 </div>
-                <p className="py-2.5 text-center font-mono text-2xl font-semibold tracking-wider text-[#4f33b8] select-all">{pwTemp}</p>
-                <p className="text-center text-[12.5px] leading-normal text-[#8a85a0]">Envie ao colaborador por um canal seguro. Ela não será exibida novamente.</p>
               </div>
-            ) : (
+            </div>
+            <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Como redefinir</span>
+            <div className="mb-3 flex gap-1.5">
+              {([['link', 'Enviar link por e-mail'], ['temp', 'Definir senha temporária']] as const).map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={pwMethod === id} onClick={() => setPwMethod(id)} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[12.5px] font-medium outline-none', pwMethod === id ? 'border border-[#6644e0] bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>
+                  <span className={cn('h-1.5 w-1.5 rounded-full', pwMethod === id ? 'bg-white' : 'bg-[#9b82ff]')} />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="mb-3 text-[12.5px] leading-normal text-[#8a85a0]">
+              {pwMethod === 'link'
+                ? 'O envio de link por e-mail ainda não está disponível. Defina uma senha temporária para a pessoa entrar.'
+                : 'Digite a senha temporária. Ela será gravada e não voltará na resposta da API.'}
+            </p>
+            {pwMethod === 'temp' ? (
               <>
-                <div className="mb-3.5 rounded-[22px] bg-white p-4 shadow-[10px_10px_24px_#d8d2ee,-6px_-6px_18px_#fff,0_0_0_1px_#e8e4f4]">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-11 w-11 place-items-center rounded-full bg-[#ece6ff] text-[13px] font-bold text-[#4f33b8]">{initials(pwFor?.name ?? '')}</span>
-                    <div className="min-w-0">
-                      <h3 className="truncate text-[15px] font-semibold">{pwFor?.name}</h3>
-                      <small className="block truncate text-[12.5px] text-[#8a85a0]">{pwFor?.email}</small>
-                    </div>
-                  </div>
-                </div>
-                <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Como redefinir</span>
-                <div className="mb-3 flex gap-1.5">
-                  {([['link', 'Enviar link por e-mail'], ['temp', 'Gerar senha temporária']] as const).map(([id, label]) => (
-                    <button key={id} type="button" aria-pressed={pwMethod === id} onClick={() => setPwMethod(id)} className={cn('choice-chip flex items-center justify-center gap-1.5 rounded-[11px] text-[12.5px] font-medium outline-none', pwMethod === id ? 'border border-[#6644e0] bg-[#6644e0] text-white shadow-[0_6px_14px_-6px_rgba(102,68,224,0.7)]' : 'border border-[#e8e4f4] bg-white text-[#4a4560]')}>
-                      <span className={cn('h-1.5 w-1.5 rounded-full', pwMethod === id ? 'bg-white' : 'bg-[#9b82ff]')} />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <p className="mb-3 text-[12.5px] leading-normal text-[#8a85a0]">
-                  {pwMethod === 'link'
-                    ? `Enviaremos um link para ${pwFor?.email} para a pessoa criar uma nova senha.`
-                    : 'Uma senha temporária será gerada para você repassar ao colaborador.'}
-                </p>
-                {pwMethod === 'temp' ? (
-                  <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[#4a4560] select-none">
-                    <input type="checkbox" className="peer sr-only" checked={pwForce} onChange={(event) => setPwForce(event.target.checked)} />
-                    <span className="relative h-5 w-[34px] shrink-0 rounded-full bg-[#d9d5e8] transition peer-checked:bg-[#7c5cf5] after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(0,0,0,0.2)] after:transition peer-checked:after:translate-x-3.5" />
-                    Exigir troca de senha no próximo acesso
-                  </label>
-                ) : null}
+                <label className="mb-3 block">
+                  <span className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Senha temporária</span>
+                  <input type="password" value={pwPassword} onChange={(event) => setPwPassword(event.target.value)} placeholder="Maiúscula, número e 8 caracteres" className={field} />
+                </label>
+                <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[#4a4560] select-none">
+                  <input type="checkbox" className="peer sr-only" checked={pwForce} onChange={(event) => setPwForce(event.target.checked)} />
+                  <span className="relative h-5 w-[34px] shrink-0 rounded-full bg-[#d9d5e8] transition peer-checked:bg-[#7c5cf5] after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(0,0,0,0.2)] after:transition peer-checked:after:translate-x-3.5" />
+                  Exigir troca de senha no próximo acesso
+                </label>
               </>
-            )}
+            ) : null}
           </div>
           <div className="flex justify-end gap-2 border-t border-[#e8e4f4] px-[26px] py-3.5">
-            <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={() => setPwFor(null)}>{pwTemp ? 'Fechar' : 'Cancelar'}</button>
-            <button type="button" className={mainBtn} disabled={pwBusy} onClick={() => void resetPassword()}>{pwTemp ? 'Copiar senha' : pwBusy ? 'Redefinindo...' : 'Redefinir senha'}</button>
+            <button type="button" className="rounded-[11px] px-4 py-2.5 text-sm font-semibold text-[#6b6682] hover:bg-[#f6f3ff]" onClick={() => setPwFor(null)}>Cancelar</button>
+            <button type="button" className={mainBtn} disabled={pwBusy} onClick={() => void resetPassword()}>{pwBusy ? 'Redefinindo...' : 'Redefinir senha'}</button>
           </div>
         </DialogContent>
       </Dialog>

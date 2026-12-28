@@ -38,6 +38,7 @@ export const ActivityDialog: FC<{
   const bodyRef = useRef<HTMLDivElement>(null);
   const scrollTimer = useRef<number | undefined>(undefined);
 
+  const activityId = activity?.id ?? '';
   useEffect(() => {
     if (!open) return;
     setTitle(activity?.title ?? '');
@@ -50,7 +51,9 @@ export const ActivityDialog: FC<{
     setMissionMode(canMission && (leadership || activity?.origin === 'leadership'));
     setError('');
     setGrown(null);
-  }, [open, activity, categories, mode, leadership, canMission]);
+    // A lista de categorias e o quadro atualizam em segundo plano; isso não pode apagar o que já foi digitado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, activityId, mode, leadership, canMission]);
 
   useEffect(() => () => window.clearTimeout(scrollTimer.current), []);
 

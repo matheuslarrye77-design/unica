@@ -1,34 +1,22 @@
 import '../server/net.mjs';
-import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import path from 'node:path';
 import { applyAuthResult } from '../server/auth/http.mjs';
 import { persistAccountPassword } from '../server/auth/persistPassword.mjs';
 import { holdsPersonalPassword, readPasswordCookie } from '../server/auth/rememberedAccess.mjs';
 import { resolveRequestUser } from '../server/auth/requestUser.mjs';
 import { supabaseConfigError } from '../server/auth/supabaseStore.mjs';
 import { INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD } from '../server/auth/teamAccounts.mjs';
-import { dataDir } from '../server/dataDir.mjs';
-import { readDocument, writeDurableDocument } from '../server/durable.mjs';
+import { commitDocument, readDocument } from '../server/durable.mjs';
 import { respondFirstAccess } from '../server/firstAccess.mjs';
 import { mergeFirstAccessPeople, readFirstAccessPeople, saveFirstAccessPerson } from '../server/firstAccessStore.mjs';
 
-async function persistInstitution(dir: string) {
-  const file = path.join(dir, 'institution.json');
-  const local = JSON.parse(fs.readFileSync(file, 'utf8')) as { people?: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }> };
-  if (!local || typeof local !== 'object') return false;
+async function persistInstitution() {
   const remote = await readDocument('institution');
-  const remoteStore = remote.ok && remote.payload && typeof remote.payload === 'object' ? remote.payload as { people?: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }> } : {};
-  const done = await readFirstAccessPeople(dir);
-  const people = mergeFirstAccessPeople({ ...(remoteStore.people ?? {}), ...(local.people ?? {}) }, done);
-  const payload = { ...remoteStore, ...local, people };
-  fs.writeFileSync(file, JSON.stringify(payload));
-  try {
-    await writeDurableDocument('institution', payload);
-  } catch {
-    console.error('[unica] document write', 'failed');
-  }
-  return true;
+  if (!remote.ok) return false;
+  const remoteStore = remote.payload && typeof remote.payload === 'object' ? remote.payload as { people?: Record<string, { ramal?: string; birthDate?: string; onboarded?: boolean }> } : {};
+  const done = await readFirstAccessPeople();
+  const people = mergeFirstAccessPeople(remoteStore.people ?? {}, done);
+  return commitDocument('institution', { ...remoteStore, people });
 }
 
 export const config = {
@@ -43,16 +31,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     applyAuthResult(res, missing);
     return;
   }
-  const dir = dataDir();
   try {
-    const user = await resolveRequestUser(req, path.join(dir, 'auth.json'), []);
+    const user = await resolveRequestUser(req, '', []);
     await respondFirstAccess(req, res, {
-      dir,
+      dir: '',
       user,
-      setPassword: async (account, password) => persistAccountPassword(account, password, dir),
+      setPassword: async (account, password) => persistAccountPassword(account, password, ''),
       persist: persistInstitution,
-      readDone: async (folder) => {
-        const done = await readFirstAccessPeople(folder);
+      readDone: async () => {
+        const done = await readFirstAccessPeople();
         const email = String(user?.email ?? '').trim().toLowerCase();
         const personal = Boolean(email) && holdsPersonalPassword(readPasswordCookie(req.headers.cookie), email, [INITIAL_TEAM_PASSWORD, PREVIOUS_TEAM_PASSWORD]);
         if (!personal || !user?.id) return done;

@@ -32,6 +32,14 @@ test('reconhecimento aparece para a gestão e para quem recebeu', () => {
   assert.equal(canSeePost(post, { id: 'helena', name: 'Helena Duarte', role: 'Gerente' }), true);
 });
 
+test('reconhecimento com recognizedId não abre para homônimo', () => {
+  const post = { id: 'rec', kind: 'recognition', authorId: 'helena', recognizedId: 'camila', recognizedName: 'Camila Souza', body: 'parabéns' };
+  const winner = { id: 'camila', name: 'Camila Souza', role: 'Colaborador', department: 'Chat' };
+  const twin = { id: 'camila-2', name: 'Camila Souza', role: 'Colaborador', department: 'Chat' };
+  assert.equal(canSeePost(post, winner), true);
+  assert.equal(canSeePost(post, twin), false);
+});
+
 test('sentimento privado não volta para colegas nem para a gestão quando é só do autor', () => {
   const mine = { authorId: '1', mood: '😔', moodAudience: 'self' };
   const management = { authorId: '1', mood: '😔', moodAudience: 'management' };

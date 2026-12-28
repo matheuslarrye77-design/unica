@@ -85,15 +85,6 @@ function findFallbackAccount(dir, loginId) {
   return null;
 }
 
-function sharedPasswordMatches(file, password) {
-  try {
-    const auth = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return Boolean(auth?.salt && auth?.passwordHash && passwordMatches(password, auth.salt, auth.passwordHash));
-  } catch {
-    return false;
-  }
-}
-
 function localPersonalStored(dir, email) {
   return authFiles(dir).some((file) => {
     try {
@@ -118,9 +109,8 @@ export function rememberedPersonalPassword(dir, email, cookieHeader, remember) {
 function fallbackPasswordMatches(dir, email, password, cookieHeader, remember) {
   if (passwordCookieMatches(cookieHeader, email, password)) return true;
   if (passwordTokenMatches(remember, email, password)) return true;
-  if (authFiles(dir).some((file) => localPasswordMatches(file, email, password) || sharedPasswordMatches(file, password))) return true;
-  if (rememberedPersonalPassword(dir, email, cookieHeader, remember)) return false;
-  return password === INITIAL_TEAM_PASSWORD || password === PREVIOUS_TEAM_PASSWORD;
+  if (authFiles(dir).some((file) => localPasswordMatches(file, email, password))) return true;
+  return false;
 }
 
 function signedLogin(user) {

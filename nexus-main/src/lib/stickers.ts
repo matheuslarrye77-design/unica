@@ -129,7 +129,6 @@ function readShelf(): SavedSticker[] {
 function writeShelf(items: SavedSticker[]) {
   const next = orderedStickers(items).slice(0, 40);
   localStorage.setItem(SHELF_KEY, JSON.stringify(next));
-  libraryVersion += 1;
   publishLibrary(next);
   return next;
 }
@@ -175,7 +174,6 @@ export async function saveSticker(file: File) {
 }
 
 let libraryItems: SavedSticker[] | null = null;
-let libraryVersion = 0;
 const libraryListeners = new Set<(items: SavedSticker[]) => void>();
 
 function publishLibrary(items: SavedSticker[]) {
@@ -268,7 +266,7 @@ async function touchSticker(field: 'use' | 'priority', url: string) {
   return sticker;
 }
 
-export function useSticker(url: string) {
+export function markStickerUsed(url: string) {
   return touchSticker('use', url);
 }
 

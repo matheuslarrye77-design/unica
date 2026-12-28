@@ -1,6 +1,6 @@
-const SUPABASE_TIMEOUT_MS = 2500;
-const BLOB_TIMEOUT_MS = 2000;
-const COOLDOWN_MS = 20000;
+const SUPABASE_TIMEOUT_MS = 12000;
+const BLOB_TIMEOUT_MS = 8000;
+const COOLDOWN_MS = 0;
 
 let supabaseDownUntil = 0;
 let blobDownUntil = 0;

@@ -2,6 +2,7 @@ import { EmojiText } from '@/components/Emoji';
 import { FileText, Heart, MoreHorizontal, Reply, Star, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FC, type ReactNode } from 'react';
 import { forgetSticker, keepSticker, stickerIsSaved } from '@/lib/stickers';
+import { photoSrc } from '@/lib/photoSrc';
 import { WaveAudio } from './WaveAudio';
 import { shownBesideMedia } from './composerBreak';
 import { FeedPhoto, FrameVideo, ZoomImage } from './PhotoGallery';
@@ -24,20 +25,6 @@ export type ThreadComment = {
   replies: ThreadComment[];
 };
 
-export function commentClock(label: string, createdAt?: string) {
-  if (createdAt) {
-    const date = new Date(createdAt);
-    if (!Number.isNaN(date.getTime())) {
-      return {
-        time: date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-        timeTitle: date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
-      };
-    }
-  }
-  const parts = label.split(', ');
-  if (parts.length === 2 && parts[1]) return { time: parts[1], timeTitle: label };
-  return { time: label, timeTitle: label };
-}
 
 export const ReplyChip: FC<{ name: string; onCancel: () => void }> = ({ name, onCancel }) => (
   <div className="mb-2 flex items-center justify-between gap-2 rounded-[14px] bg-[#f6f3ff] py-1.5 pr-1.5 pl-3.5 text-[12.5px] font-semibold text-[#4f33b8]">
@@ -230,7 +217,7 @@ function CommentMediaBlock({ media, saveStickers }: { media?: CommentMedia[]; sa
         <div className="mt-1.5 flex w-full flex-col gap-1.5">
           {files.map((item, index) => item.kind === 'audio'
             ? <WaveAudio key={`${item.url}-${index}`} url={item.url} />
-            : <a key={`${item.url}-${index}`} href={item.url} download={item.name} className="flex w-full items-center gap-2 rounded-xl border border-[#e7e3f2] bg-white px-3 py-2 text-sm text-[#1f1b2e]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" /><span className="min-w-0 truncate">{item.name || 'Arquivo'}</span></a>)}
+            : <a key={`${item.url}-${index}`} href={photoSrc(item.url)} download={item.name} className="flex w-full items-center gap-2 rounded-xl border border-[#e7e3f2] bg-white px-3 py-2 text-sm text-[#1f1b2e]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" /><span className="min-w-0 truncate">{item.name || 'Arquivo'}</span></a>)}
         </div>
       ) : null}
       {visuals.some((item) => item.kind === 'sticker' || item.kind === 'gif') ? (

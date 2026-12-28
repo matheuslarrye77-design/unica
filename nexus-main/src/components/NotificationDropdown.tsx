@@ -6,12 +6,16 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { loadNotifications, noticeWhen, readNotifications, type NoticeItem, type NoticePayload } from '@/lib/notifications';
+import { shownAvatar, useLivePhoto } from '@/lib/session';
+import { useTeamDirectory } from '@/lib/useTeamDirectory';
 import { Bell } from 'lucide-react';
 import { type FC, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 export const NotificationDropdown: FC<{ compact?: boolean }> = ({ compact = false }) => {
   const navigate = useNavigate();
+  useLivePhoto();
+  useTeamDirectory();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NoticeItem[]>([]);
   const [unread, setUnread] = useState(0);
@@ -99,7 +103,7 @@ export const NotificationDropdown: FC<{ compact?: boolean }> = ({ compact = fals
                   className={`flex w-full gap-3 p-4 text-left hover:bg-muted/40 transition-colors ${item.read ? '' : 'bg-primary/5'}`}
                 >
                   <div className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[#ede9fe] text-[11px] font-semibold text-[#4f00ff]">
-                    {item.actorAvatar ? <img src={item.actorAvatar} alt="" className="h-full w-full object-cover" /> : item.actorName.slice(0, 2).toUpperCase()}
+                    {shownAvatar(item.actorId, item.actorName, item.actorAvatar) ? <img src={shownAvatar(item.actorId, item.actorName, item.actorAvatar)} alt="" className="h-full w-full object-cover" /> : item.actorName.slice(0, 2).toUpperCase()}
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-start justify-between gap-3">

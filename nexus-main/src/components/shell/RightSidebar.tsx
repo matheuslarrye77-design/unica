@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { ChevronLeft, ChevronRight, PanelRight } from 'lucide-react';
 import { useState, type FC, type ReactNode } from 'react';
-import { useShell } from '@/components/Sidebar';
+import { useShell } from '@/lib/shellContext';
 
 export const RightSidebar: FC<{ children: ReactNode; dock?: boolean; locked?: boolean; fill?: boolean; chrome?: ReactNode }> = ({ children, fill = false, chrome = null }) => {
   const { rightCollapsed, toggleRight } = useShell();

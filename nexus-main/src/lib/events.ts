@@ -29,23 +29,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function loadEvents() {
-  const result = await request<{ events: AgendaEvent[]; deletedIds?: string[] }>('/api/events');
-  const remoteDeleted = result.deletedIds ?? [];
-  const missing = readDeletedEvents().filter((id) => !remoteDeleted.includes(id));
-  for (const id of missing) {
-    await request<{ ok: boolean }>(`/api/events/${id}`, { method: 'DELETE' }).catch(() => undefined);
-  }
-  if (!missing.length) return result;
   return request<{ events: AgendaEvent[]; deletedIds?: string[] }>('/api/events');
-}
-
-export function readDeletedEvents() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem('unica-events-deleted') ?? '[]') as unknown;
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
 }
 
 export function createEvent(draft: AgendaDraft) {
@@ -69,13 +53,12 @@ export function useAgendaEvents() {
   useEffect(() => {
     const refresh = () => {
       void loadEvents().then((result) => {
-        const deleted = [...new Set([...readDeletedEvents(), ...(result.deletedIds ?? [])])];
-        localStorage.setItem('unica-events-deleted', JSON.stringify(deleted));
-        setEvents(result.events.filter((event) => !deleted.includes(event.id)));
-      }).catch(() => setEvents([]));
+        const deleted = new Set(result.deletedIds ?? []);
+        setEvents(result.events.filter((event) => !deleted.has(event.id)));
+      }).catch(() => undefined);
     };
     refresh();
-    const timer = window.setInterval(refresh, 8000);
+    const timer = window.setInterval(refresh, 20000);
     window.addEventListener('unica-events', refresh);
     window.addEventListener('focus', refresh);
     return () => {

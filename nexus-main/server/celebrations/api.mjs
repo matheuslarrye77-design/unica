@@ -1,5 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { commitDocument, readDocument } from '../durable.mjs';
 import { activeBirthdayYear, birthdayWindow, canReadMessage, canWrite, expiredIds, phase } from './rules.mjs';
 
 const THEMES = ['natal', 'anonovo', 'carnaval', 'halloween', 'namorados', 'pascoa', 'maes', 'pais', 'trabalhador', 'extra'];
@@ -13,18 +12,15 @@ function todayIn(timeZone, now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
-function read(file) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return { ...empty(), ...parsed, people: parsed.people ?? {}, editions: parsed.editions ?? [], ornaments: parsed.ornaments ?? [] };
-  } catch {
-    return empty();
-  }
+async function read() {
+  const remote = await readDocument('celebrations');
+  if (!remote?.ok) return null;
+  const parsed = remote.payload && typeof remote.payload === 'object' ? remote.payload : empty();
+  return { ...empty(), ...parsed, people: parsed.people ?? {}, editions: parsed.editions ?? [], ornaments: parsed.ornaments ?? [] };
 }
 
-function write(file, store) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(store, null, 2));
+async function write(_file, store) {
+  return commitDocument('celebrations', store);
 }
 
 function send(res, status, body) {
@@ -46,7 +42,7 @@ function windowOf(edition) {
   return { prepareFrom: edition.prepareFrom, messageUntil: edition.messageUntil, openAt: edition.openAt, viewUntil: edition.viewUntil };
 }
 
-function purge(store, today, dir) {
+function purge(store, today, _dir) {
   const gone = new Set(expiredIds(store.editions, today));
   if (gone.size === 0) return false;
   const removed = store.ornaments.filter((item) => gone.has(item.editionId));
@@ -56,17 +52,16 @@ function purge(store, today, dir) {
     const url = ornament.media?.url ?? '';
     const match = /^\/api\/uploads\/(up-[a-f0-9]{16})$/.exec(url);
     if (!match || used.has(url)) continue;
-    fs.rmSync(path.join(dir, 'uploads', match[1]), { force: true });
-    fs.rmSync(path.join(dir, 'uploads', `${match[1]}.json`), { force: true });
+    /* o arquivo permanece no Storage; a celebração só deixa de referenciá-lo */
   }
   store.editions = store.editions.filter((edition) => !gone.has(edition.id));
   store.ornaments = kept;
   return true;
 }
 
-function seedCollective(store, today) {
+function collectiveTemplates(today) {
   const year = Number(today.slice(0, 4));
-  const templates = [
+  return [
     ['natal', 'Natal', `${year}-11-01`, `${year}-12-24`, `${year}-12-25`, `${year + 1}-01-06`],
     ['anonovo', 'Ano Novo', `${year}-12-01`, `${year}-12-31`, `${year + 1}-01-01`, `${year + 1}-01-15`],
     ['carnaval', 'Carnaval', `${year}-02-01`, `${year}-02-20`, `${year}-02-21`, `${year}-03-05`],
@@ -76,15 +71,47 @@ function seedCollective(store, today) {
     ['maes', 'Dia das Mães', `${year}-04-20`, `${year}-05-10`, `${year}-05-10`, `${year}-05-25`],
     ['pais', 'Dia dos Pais', `${year}-07-20`, `${year}-08-09`, `${year}-08-09`, `${year}-08-25`],
     ['trabalhador', 'Dia do Trabalhador', `${year}-04-15`, `${year}-05-01`, `${year}-05-01`, `${year}-05-08`],
-  ];
+  ].map(([theme, title, prepareFrom, messageUntil, openAt, viewUntil]) => ({
+    id: `${theme}-${openAt.slice(0, 4)}`,
+    scope: 'collective',
+    theme,
+    title,
+    year: Number(openAt.slice(0, 4)),
+    prepareFrom,
+    messageUntil,
+    openAt,
+    viewUntil,
+  }));
+}
+
+function seedCollective(store, today) {
   let added = false;
-  for (const [theme, title, prepareFrom, messageUntil, openAt, viewUntil] of templates) {
-    const id = `${theme}-${openAt.slice(0, 4)}`;
-    if (store.editions.some((edition) => edition.id === id)) continue;
-    store.editions.push({ id, scope: 'collective', theme, title, year: Number(openAt.slice(0, 4)), prepareFrom, messageUntil, openAt, viewUntil });
+  for (const edition of collectiveTemplates(today)) {
+    if (store.editions.some((item) => item.id === edition.id)) continue;
+    store.editions.push(edition);
     added = true;
   }
   return added;
+}
+
+function viewStore(store, today) {
+  const view = {
+    ...store,
+    people: { ...store.people },
+    editions: store.editions.map((edition) => ({ ...edition })),
+    ornaments: store.ornaments.map((ornament) => ({ ...ornament })),
+  };
+  seedCollective(view, today);
+  purge(view, today);
+  return view;
+}
+
+function personFromQuery(query, personId) {
+  const name = String(query.get('name') ?? '').trim().slice(0, 80);
+  const month = Number(query.get('month'));
+  const day = Number(query.get('day'));
+  if (!personId || !name || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return { name, avatar: String(query.get('avatar') ?? ''), month, day };
 }
 
 function publicEdition(edition, today) {
@@ -126,12 +153,11 @@ function cleanMedia(value) {
 }
 
 export async function handleCelebrations(req, res, url, user, dir, leader) {
-  const file = path.join(dir, 'celebrations.json');
-  const store = read(file);
+  const file = 'celebrations';
+  const store = await read();
+  if (!store) return send(res, 503, { error: 'storage' });
   const today = todayIn(store.settings.timezone);
-  const seeded = seedCollective(store, today);
-  const purged = purge(store, today, dir);
-  if (purged || seeded) write(file, store);
+  const visible = viewStore(store, today);
 
   if (req.method === 'GET' && url === '/api/celebrations') {
     const query = new URL(req.url ?? '', 'http://local').searchParams;
@@ -139,15 +165,15 @@ export async function handleCelebrations(req, res, url, user, dir, leader) {
     let edition = null;
     if (scope === 'birthday') {
       const personId = String(query.get('personId') ?? '');
-      const person = store.people[personId];
+      const person = visible.people[personId] ?? personFromQuery(query, personId);
       if (!person) {
-        send(res, 200, { today, settings: store.settings, edition: null, ornaments: [], editions: [] });
+        send(res, 200, { today, settings: visible.settings, edition: null, ornaments: [], editions: [] });
         return;
       }
       const year = activeBirthdayYear(person.month, person.day, today, store.settings.viewMonths);
       const window = birthdayWindow(person.month, person.day, year, store.settings.viewMonths);
       const id = `bday-${personId}-${year}`;
-      edition = store.editions.find((item) => item.id === id) ?? {
+      edition = visible.editions.find((item) => item.id === id) ?? {
         id,
         scope: 'birthday',
         theme: 'bolo',
@@ -158,21 +184,17 @@ export async function handleCelebrations(req, res, url, user, dir, leader) {
         year,
         ...window,
       };
-      if (!store.editions.some((item) => item.id === id) && phase(today, window) !== 'expired' && phase(today, window) !== 'upcoming') {
-        store.editions.push(edition);
-        write(file, store);
-      }
     } else {
       const editionId = String(query.get('editionId') ?? '');
-      edition = store.editions.find((item) => item.scope === 'collective' && item.id === editionId) ?? null;
+      edition = visible.editions.find((item) => item.scope === 'collective' && item.id === editionId) ?? null;
     }
-    const editions = store.editions.filter((item) => item.scope === 'collective').map((item) => publicEdition(item, today));
+    const editions = visible.editions.filter((item) => item.scope === 'collective').map((item) => publicEdition(item, today));
     const ornaments = edition
-      ? store.ornaments.filter((item) => item.editionId === edition.id).map((item) => publicOrnament(item, edition, user, leader, today))
+      ? visible.ornaments.filter((item) => item.editionId === edition.id).map((item) => publicOrnament(item, edition, user, leader, today))
       : [];
     send(res, 200, {
       today,
-      settings: store.settings,
+      settings: visible.settings,
       edition: edition ? publicEdition(edition, today) : null,
       ornaments,
       editions,
@@ -188,11 +210,11 @@ export async function handleCelebrations(req, res, url, user, dir, leader) {
     const month = Number(body.month);
     const day = Number(body.day);
     if (!personId || !name || month < 1 || month > 12 || day < 1 || day > 31) return send(res, 400, { error: 'person' });
-    if (!store.people[personId]) {
-      store.people[personId] = { name, avatar: String(body.avatar ?? ''), month, day };
-      write(file, store);
+    if (store.people[personId]) {
+      send(res, 200, { person: store.people[personId] });
+      return;
     }
-    send(res, 200, { person: store.people[personId] });
+    send(res, 200, { person: { name, avatar: String(body.avatar ?? ''), month, day } });
     return;
   }
 
@@ -202,7 +224,7 @@ export async function handleCelebrations(req, res, url, user, dir, leader) {
     const viewMonths = Number(body.viewMonths);
     if (![1, 2, 3, 6].includes(viewMonths)) return send(res, 400, { error: 'months' });
     store.settings.viewMonths = viewMonths;
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 200, { settings: store.settings });
     return;
   }
@@ -228,14 +250,49 @@ export async function handleCelebrations(req, res, url, user, dir, leader) {
       viewUntil,
     };
     store.editions.push(edition);
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 201, { edition: publicEdition(edition, today) });
     return;
   }
 
   if (req.method === 'POST' && url === '/api/celebrations/ornaments') {
     const body = JSON.parse(await readBody(req) || '{}');
-    const edition = store.editions.find((item) => item.id === body.editionId);
+    let edition = store.editions.find((item) => item.id === body.editionId);
+    if (!edition && String(body.editionId ?? '').startsWith('bday-')) {
+      const personId = String(body.editionId).slice(5).replace(/-\d{4}$/, '');
+      const incoming = body.person && typeof body.person === 'object' ? body.person : {};
+      const person = store.people[personId] ?? personFromQuery(new URLSearchParams({
+        name: String(incoming.name ?? ''),
+        month: String(incoming.month ?? ''),
+        day: String(incoming.day ?? ''),
+        avatar: String(incoming.avatar ?? ''),
+      }), personId);
+      if (person) {
+        if (!store.people[personId]) store.people[personId] = person;
+        const year = activeBirthdayYear(person.month, person.day, today, store.settings.viewMonths);
+        const window = birthdayWindow(person.month, person.day, year, store.settings.viewMonths);
+        edition = {
+          id: `bday-${personId}-${year}`,
+          scope: 'birthday',
+          theme: 'bolo',
+          title: `Aniversário de ${person.name}`,
+          personId,
+          personName: person.name,
+          avatar: person.avatar,
+          year,
+          ...window,
+        };
+        if (edition.id === body.editionId) store.editions.push(edition);
+        else edition = null;
+      }
+    }
+    if (!edition) {
+      const template = collectiveTemplates(today).find((item) => item.id === body.editionId);
+      if (template) {
+        edition = template;
+        store.editions.push(edition);
+      }
+    }
     if (!edition) return send(res, 404, { error: 'edition' });
     if (!canWrite(today, windowOf(edition))) return send(res, 403, { error: 'closed' });
     const kind = KINDS.includes(body.kind) ? body.kind : '';
@@ -258,7 +315,7 @@ export async function handleCelebrations(req, res, url, user, dir, leader) {
       updatedAt: new Date().toISOString(),
     };
     store.ornaments.push(ornament);
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 201, { ornament: publicOrnament(ornament, edition, user, leader, today) });
     return;
   }
@@ -273,7 +330,7 @@ export async function handleCelebrations(req, res, url, user, dir, leader) {
     if (req.method === 'DELETE') {
       if (!leader && !canWrite(today, windowOf(edition))) return send(res, 403, { error: 'closed' });
       store.ornaments = store.ornaments.filter((item) => item.id !== ornament.id);
-      write(file, store);
+      if (!await write(file, store)) return send(res, 503, { error: 'storage' });
       send(res, 200, { ok: true });
       return;
     }
@@ -289,7 +346,7 @@ export async function handleCelebrations(req, res, url, user, dir, leader) {
     if (body.scale !== undefined) ornament.scale = Math.min(1.4, Math.max(0.7, Number(body.scale) || ornament.scale));
     if (body.media !== undefined) ornament.media = cleanMedia(body.media);
     ornament.updatedAt = new Date().toISOString();
-    write(file, store);
+    if (!await write(file, store)) return send(res, 503, { error: 'storage' });
     send(res, 200, { ornament: publicOrnament(ornament, edition, user, leader, today) });
     return;
   }

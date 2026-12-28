@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { accessCookie, passwordCookie, passwordToken, readAccessCookie } from './auth/rememberedAccess.mjs';
+import { commitDocument, readDocument } from './durable.mjs';
 
 export function passwordRules(password) {
   const value = String(password ?? '');
@@ -37,21 +36,14 @@ export function personNeedsFirstAccess(person) {
   return true;
 }
 
-function institutionFile(dir) {
-  return path.join(dir, 'institution.json');
+async function loadInstitution() {
+  const remote = await readDocument('institution');
+  if (!remote?.ok) return null;
+  return remote.payload && typeof remote.payload === 'object' ? remote.payload : {};
 }
 
-function loadInstitution(dir) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(institutionFile(dir), 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-export function readFirstAccess(dir, userId, done, email = '') {
-  const store = loadInstitution(dir);
+export async function readFirstAccess(_dir, userId, done, email = '') {
+  const store = await loadInstitution() ?? {};
   const login = String(email ?? '').trim().toLowerCase();
   const person = store.people?.[userId] || (login ? store.people?.[login] : null);
   const record = done?.[userId] || (login ? done?.[login] : null);
@@ -63,13 +55,13 @@ export function readFirstAccess(dir, userId, done, email = '') {
   };
 }
 
-export function saveFirstAccess(dir, userId, birthDate) {
-  const store = loadInstitution(dir);
+export async function saveFirstAccess(_dir, userId, birthDate) {
+  const store = await loadInstitution();
+  if (!store) return null;
   store.people = store.people && typeof store.people === 'object' ? store.people : {};
   store.people[userId] = { ...(store.people[userId] ?? {}), birthDate, onboarded: true };
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(institutionFile(dir), JSON.stringify(store, null, 2));
-  return store.people;
+  const saved = await commitDocument('institution', store);
+  return saved ? store.people : null;
 }
 
 function send(res, status, body, cookies) {
@@ -107,14 +99,14 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
   if (req.method === 'GET') {
     const done = typeof readDone === 'function' ? await readDone(dir) : {};
     if (remembered) done[user.id] = remembered;
-    const current = readFirstAccess(dir, user.id, done, user.email);
+    const current = await readFirstAccess(dir, user.id, done, user.email);
     const cookies = !current.needed && current.birthDate ? [accessCookie(user.id, current.birthDate, process.env, user.email)].filter(Boolean) : undefined;
     return send(res, 200, current, cookies);
   }
   if (req.method !== 'POST') return send(res, 405, { error: 'method' });
 
   const done = remembered ? { [user.id]: remembered } : {};
-  const current = readFirstAccess(dir, user.id, done, user.email);
+  const current = await readFirstAccess(dir, user.id, done, user.email);
   if (!current.needed) return send(res, 200, { ok: true, needed: false, birthDate: current.birthDate });
 
   let body = {};
@@ -132,30 +124,15 @@ export async function respondFirstAccess(req, res, { dir, user, setPassword, per
   try {
     const saved = await setPassword(user, password);
     if (!saved) return send(res, 503, { error: 'unavailable' });
-    saveFirstAccess(dir, user.id, birthDate);
+    const people = await saveFirstAccess(dir, user.id, birthDate);
+    if (!people) return send(res, 503, { error: 'unavailable' });
     if (typeof writeDone === 'function') {
-      try {
-        await Promise.race([
-          writeDone(dir, user.id, birthDate, user.email),
-          new Promise((resolve) => {
-            setTimeout(resolve, 1500);
-          }),
-        ]);
-      } catch {
-        console.error('[unica] first access write', 'failed');
-      }
+      const doneSaved = await writeDone(dir, user.id, birthDate, user.email);
+      if (!doneSaved) return send(res, 503, { error: 'unavailable' });
     }
     if (typeof persist === 'function') {
-      try {
-        await Promise.race([
-          persist(dir),
-          new Promise((resolve) => {
-            setTimeout(resolve, 1500);
-          }),
-        ]);
-      } catch {
-        console.error('[unica] first access write', 'failed');
-      }
+      const persisted = await persist(dir);
+      if (!persisted) return send(res, 503, { error: 'unavailable' });
     }
     return send(res, 200, { ok: true, needed: false, birthDate, remember: passwordToken(user.email ?? '', password) }, [
       accessCookie(user.id, birthDate, process.env, user.email),

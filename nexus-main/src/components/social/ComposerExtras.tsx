@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { MURAL_FIGURINES } from '@/data/muralStickers';
 import { fitSticker } from '@/lib/cutout';
-import { forgetSticker, listStickers, prioritizeSticker, saveSticker, subscribeStickerLibrary, useSticker, type SavedSticker } from '@/lib/stickers';
+import { forgetSticker, listStickers, markStickerUsed, prioritizeSticker, saveSticker, subscribeStickerLibrary, type SavedSticker } from '@/lib/stickers';
 import { StickerImage } from './StickerImage';
 import { EMOJI_LIBRARY } from '@/data/emojiLibrary';
 import { GifPicker } from './GifPicker';
@@ -231,7 +231,7 @@ export const ComposerExtras: FC<{
                     <ArrowUp className="h-3 w-3" />
                   </button>
                 ) : (
-                  <button type="button" className="absolute inset-0 z-10" aria-label="Minha figurinha" onClick={() => { void useSticker(item.url).catch(() => undefined); onSticker?.(item.url); setPanel(null); onPicked?.(); }} />
+                  <button type="button" className="absolute inset-0 z-10" aria-label="Minha figurinha" onClick={() => { void markStickerUsed(item.url).catch(() => undefined); onSticker?.(item.url); setPanel(null); onPicked?.(); }} />
                 )}
                 <button type="button" aria-label="Excluir figurinha" className="absolute right-0.5 top-0.5 z-20 grid h-5 w-5 place-items-center rounded-full bg-white text-[#9D174D] shadow" onClick={() => { void forgetSticker(item.url).then(() => setSavedStickers((current) => current.filter((entry) => entry.url !== item.url))).catch(() => setUploadError('Não foi possível remover a figurinha.')); }}>
                   <X className="h-3 w-3" />

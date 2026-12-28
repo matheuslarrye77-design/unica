@@ -1,20 +1,22 @@
 import { EmojiText } from '@/components/Emoji';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
+import { PageFilterButton, PageFilterMenu, PageFilterOption } from '@/components/shell/PageFilter';
 import { PageFrame } from '@/components/shell/PageFrame';
 import { shownBesideMedia } from '@/components/social/composerBreak';
 import { PageHero } from '@/components/social/LilacWash';
-import { FeedPhoto } from '@/components/social/PhotoGallery';
+import { FeedPhoto, FrameVideo } from '@/components/social/PhotoGallery';
 import { WaveAudio } from '@/components/social/WaveAudio';
+import { photoSrc } from '@/lib/photoSrc';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { type JournalCommentBlock } from '@/data/journal';
-import { deleteFeedback, isLeader, loadFeedback, peekFeedback, rememberFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionBlock, type SuggestionStatus } from '@/lib/institution';
+import { canDeleteAnySuggestion, deleteFeedback, isLeader, loadFeedback, peekFeedback, rememberFeedback, replyToFeedback, updateFeedbackStatus, type FeedbackItem, type SuggestionBlock, type SuggestionStatus } from '@/lib/institution';
 import { LOGIN_REQUIRED } from '@/lib/loginGate';
-import { usePageSearch } from '@/lib/pageSearch';
+import { usePageSearch } from '@/lib/pageSearchContext';
 import { actor, useDemoProfile } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { JournalCommentBox } from '@/pages/JournalCommentBox';
-import { ChevronDown, ChevronRight, ChevronUp, FileText, Filter, Headset, MessageSquare, Plus } from 'lucide-react';
+import { ChevronRight, ChevronUp, FileText, Headset, MessageSquare, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FC, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -83,6 +85,16 @@ function replyLabel(count: number) {
   return count === 1 ? '1 resposta' : `${count} respostas`;
 }
 
+function shownStatus(status: string): SuggestionStatus {
+  if (status === 'analise') return 'analise';
+  if (status === 'resolvido' || status === 'respondido') return 'respondido';
+  return 'novo';
+}
+
+function blockText(blocks?: SuggestionBlock[]) {
+  return (blocks ?? []).flatMap((block) => (block.type === 'text' ? [block.text] : [])).join(' ');
+}
+
 function recent(iso: string) {
   const time = Date.parse(iso);
   return Number.isFinite(time) && Date.now() - time < 20000;
@@ -111,12 +123,11 @@ export const FeedbacksPage: FC = () => {
   const cached = peekFeedback();
   const [items, setItems] = useState<FeedbackItem[]>(cached ?? []);
   const [loading, setLoading] = useState(!cached);
+  const owner = `${demo}:${user.id}`;
   const [failed, setFailed] = useState(false);
   const { query, setQuery } = usePageSearch();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<SuggestionStatus | 'todos'>('todos');
-  const [authorFilter, setAuthorFilter] = useState('');
-  const [period, setPeriod] = useState<'todos' | '7' | '30'>('todos');
   const [openId, setOpenId] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [statusItem, setStatusItem] = useState<FeedbackItem | null>(null);
@@ -130,6 +141,13 @@ export const FeedbacksPage: FC = () => {
   }
 
   useEffect(() => {
+    const next = peekFeedback();
+    setItems(next ?? []);
+    setLoading(!next);
+    setFailed(false);
+    setOpenId(null);
+    setMenuId(null);
+    setStatusItem(null);
     let active = true;
     const load = (first: boolean) => {
       const ticket = ++listTicket.current;
@@ -152,7 +170,7 @@ export const FeedbacksPage: FC = () => {
     };
     load(true);
     const refresh = () => load(false);
-    const timer = window.setInterval(refresh, 8000);
+    const timer = window.setInterval(refresh, 20000);
     window.addEventListener('focus', refresh);
     const created = (event: Event) => {
       const item = (event as CustomEvent<FeedbackItem>).detail;
@@ -169,7 +187,7 @@ export const FeedbacksPage: FC = () => {
       window.removeEventListener('focus', refresh);
       window.removeEventListener('unica-suggestion', created);
     };
-  }, [demo, gestao]);
+  }, [demo, gestao, owner]);
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -191,32 +209,29 @@ export const FeedbacksPage: FC = () => {
     return () => document.removeEventListener('mousedown', close);
   }, [menuId]);
 
-  const narrowed = statusFilter !== 'todos' || Boolean(authorFilter.trim()) || period !== 'todos' || Boolean(query.trim());
-  const filtered = useMemo(() => {
+  const searched = useMemo(() => {
     const term = fold(query.trim());
-    const author = fold(authorFilter.trim());
-    const limit = period === 'todos' ? null : Date.now() - Number(period) * 86_400_000;
     return items.filter((item) => {
-      if (statusFilter !== 'todos' && item.status !== statusFilter) return false;
-      if (gestao && author && !fold(item.anonymous ? 'anonimo' : item.authorName ?? '').includes(author)) return false;
-      if (limit !== null && new Date(item.createdAt).getTime() < limit) return false;
       if (!term) return true;
-      const replies = (item.replies ?? []).map((reply) => `${reply.authorName ?? 'anonimo'} ${reply.text}`).join(' ');
-      const haystack = fold(`${item.title} ${item.message} ${item.anonymous ? 'anonimo' : item.authorName ?? ''} ${DESTINATION[item.destination] ?? ''} ${replies}`);
+      const replies = (item.replies ?? []).map((reply) => `${reply.authorName ?? 'anonimo'} ${reply.text} ${blockText(reply.blocks)}`).join(' ');
+      const haystack = fold(`${item.title ?? ''} ${item.message ?? ''} ${blockText(item.blocks)} ${item.anonymous ? 'anonimo' : item.authorName ?? ''} ${DESTINATION[item.destination] ?? ''} ${TYPE_LABEL[item.type] ?? ''} ${replies}`);
       return haystack.includes(term);
-    }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [items, query, statusFilter, authorFilter, period, gestao]);
+    });
+  }, [items, query]);
+  const filtered = useMemo(() => {
+    return searched
+      .filter((item) => statusFilter === 'todos' || shownStatus(item.status) === statusFilter)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [searched, statusFilter]);
 
   function clearFilters() {
     setStatusFilter('todos');
-    setAuthorFilter('');
-    setPeriod('todos');
     setQuery('');
   }
 
   async function changeStatus(item: FeedbackItem, status: SuggestionStatus) {
     setStatusItem(null);
-    if (!canChangeStatus || item.status === status || savingStatus) return;
+    if (!canChangeStatus || shownStatus(item.status) === status || savingStatus === item.id) return;
     setSavingStatus(item.id);
     try {
       const saved = await updateFeedbackStatus(item.id, status);
@@ -251,43 +266,14 @@ export const FeedbacksPage: FC = () => {
 
         <div className="mt-5 flex justify-end px-[3px]">
           <div className="relative" ref={filterRef}>
-            <button type="button" className={cn('inline-flex h-[42px] items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-sm font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff,0_0_0_1px_#e8e4f4] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', (filtersOpen || narrowed) && 'text-[#4f33b8]')} onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} aria-haspopup="true">
-              <Filter className="h-4 w-4" />
-              Filtros
-              <span className="inline-flex items-center rounded-full bg-[#f6f3ff] px-3 py-1 text-[12.5px] font-semibold text-[#4f33b8]">{statusFilter === 'todos' ? 'Todos' : STATUS[statusFilter].label}</span>
-              <ChevronDown className={cn('h-4 w-4 text-[#8a85a0] transition-transform', filtersOpen && 'rotate-180')} />
-            </button>
+            <PageFilterButton open={filtersOpen} label={statusFilter === 'todos' ? 'Todos' : STATUS[statusFilter].label} onClick={() => setFiltersOpen((open) => !open)} />
             {filtersOpen ? (
-              <div className="absolute right-0 z-20 mt-2.5 flex w-[236px] flex-col gap-2 rounded-[22px] bg-white p-2.5 shadow-[14px_14px_30px_#d8d2ee,-8px_-8px_22px_#fff,0_0_0_1px_#e8e4f4]">
+              <PageFilterMenu>
                 {STATUS_FILTERS.map((item) => {
-                  const count = item.id === 'todos' ? items.length : items.filter((entry) => entry.status === item.id).length;
-                  const on = statusFilter === item.id;
-                  return (
-                    <button key={item.id} type="button" className={cn('flex h-10 items-center gap-2.5 rounded-full bg-white pr-2 pl-4 text-[13.5px] font-semibold text-[#4a4560] shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff] hover:bg-[#f6f3ff] hover:text-[#4f33b8]', on && 'bg-[#f6f3ff] text-[#4f33b8] shadow-[0_0_0_1.5px_#7c5cf5]')} onClick={() => { setStatusFilter(item.id); setFiltersOpen(false); }}>
-                      <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.dot }} />
-                      {item.label}
-                      <em className={cn('ml-auto grid h-6 min-w-6 place-items-center rounded-xl bg-[#f6f5fa] px-1.5 text-[11.5px] not-italic text-[#8a85a0]', on && 'bg-[#6644e0] text-white')}>{count}</em>
-                    </button>
-                  );
+                  const count = item.id === 'todos' ? searched.length : searched.filter((entry) => shownStatus(entry.status) === item.id).length;
+                  return <PageFilterOption key={item.id} label={item.label} count={count} selected={statusFilter === item.id} dot={item.dot} onClick={() => { setStatusFilter(item.id); setFiltersOpen(false); }} />;
                 })}
-                {gestao ? (
-                  <>
-                    <label className="mt-1 block text-[12px] font-medium text-[#6B5A7A]">
-                      Colaborador
-                      <input className="mt-1 h-9 w-full rounded-lg border border-[#EFE6F4] bg-white px-2 text-[13px]" value={authorFilter} onChange={(event) => setAuthorFilter(event.target.value)} placeholder="Nome do autor" />
-                    </label>
-                    <label className="mt-3 block text-[12px] font-medium text-[#6B5A7A]">
-                      Período
-                      <select className="mt-1 h-9 w-full rounded-lg border border-[#EFE6F4] bg-white px-2 text-[13px]" value={period} onChange={(event) => setPeriod(event.target.value as 'todos' | '7' | '30')}>
-                        <option value="todos">Todo o período</option>
-                        <option value="7">Últimos 7 dias</option>
-                        <option value="30">Últimos 30 dias</option>
-                      </select>
-                    </label>
-                  </>
-                ) : null}
-                <button type="button" className="mt-1 text-[12px] font-medium text-[#6644e0]" onClick={clearFilters}>Limpar filtros</button>
-              </div>
+              </PageFilterMenu>
             ) : null}
           </div>
         </div>
@@ -309,7 +295,8 @@ export const FeedbacksPage: FC = () => {
             const name = item.anonymous ? 'Anônimo' : item.authorName || 'Colaborador';
             const open = openId === item.id;
             const count = item.replies?.length ?? 0;
-            const canDelete = item.mine || item.authorId === user.id;
+            const canDelete = item.mine || item.authorId === user.id || canDeleteAnySuggestion(user);
+            const status = shownStatus(item.status);
             return (
               <article key={item.id} className="flex flex-col gap-3.5 rounded-2xl bg-white px-6 pt-[22px] pb-2.5 shadow-[0_6px_24px_rgba(60,40,140,.09)]">
                 <div className="flex flex-wrap items-center gap-3.5">
@@ -328,9 +315,9 @@ export const FeedbacksPage: FC = () => {
                   </span>
                   {canDelete ? (
                     <div className="relative" data-suggestion-menu>
-                      <button type="button" aria-label="Mais opções" aria-expanded={menuId === item.id} className="grid h-11 w-11 place-items-center text-lg font-bold text-[#6b6780]" onClick={() => setMenuId((current) => current === item.id ? null : item.id)}>•••</button>
+                      <button type="button" aria-label="Mais opções" aria-expanded={menuId === item.id} className="grid h-[26px] w-[26px] place-items-center rounded-full text-[11px] font-semibold leading-none text-[#6b6780] hover:bg-[#f6f3ff]" onClick={() => setMenuId((current) => current === item.id ? null : item.id)}>•••</button>
                       {menuId === item.id ? (
-                        <div className="absolute top-11 right-0 z-20 min-w-[140px] rounded-2xl bg-white p-1.5 shadow-[0_8px_24px_rgba(60,40,140,.16)]">
+                        <div className="absolute top-[26px] right-0 z-20 min-w-[140px] rounded-2xl bg-white p-1.5 shadow-[0_8px_24px_rgba(60,40,140,.16)]">
                           <button type="button" className="w-full rounded-xl px-3 py-2 text-left text-[13px] font-semibold text-[#e5484d] hover:bg-[#fff1f2]" onClick={() => { setMenuId(null); if (!window.confirm('Excluir esta sugestão?')) return; void deleteFeedback(item.id).then(() => setItems((current) => rememberFeedback(current.filter((entry) => entry.id !== item.id)))).catch(() => toast.error('Não foi possível excluir.')); }}>Excluir</button>
                         </div>
                       ) : null}
@@ -338,7 +325,7 @@ export const FeedbacksPage: FC = () => {
                   ) : null}
                 </div>
                 <div>
-                  <h2 className="mb-2 text-xl font-bold break-words text-[#211d35]"><EmojiText text={item.title || item.message} /></h2>
+                  {item.title ? <h2 className="mb-2 text-xl font-bold break-words text-[#211d35]"><EmojiText text={item.title} className="h-[1.05em] w-[1.05em]" /></h2> : null}
                   <SuggestionBody item={item} />
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-[22px] border-t border-[#e4ddf7] pt-1.5">
@@ -346,18 +333,18 @@ export const FeedbacksPage: FC = () => {
                     <button
                       type="button"
                       className={cn('inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-semibold shadow-[0_3px_12px_rgba(80,50,180,.16)]', savingStatus === item.id && 'opacity-60')}
-                      style={{ color: STATUS[item.status].dot }}
+                      style={{ color: STATUS[status].dot }}
                       onClick={() => setStatusItem(item)}
                       disabled={savingStatus === item.id}
                       aria-label={`Alterar status de ${item.title || 'sugestão'}`}
                     >
-                      <i className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS[item.status].dot }} />
-                      {STATUS[item.status].label}
+                      <i className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS[status].dot }} />
+                      {STATUS[status].label}
                     </button>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-semibold shadow-[0_3px_12px_rgba(80,50,180,.16)]" style={{ color: STATUS[item.status].dot }}>
-                      <i className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS[item.status].dot }} />
-                      {STATUS[item.status].label}
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-semibold shadow-[0_3px_12px_rgba(80,50,180,.16)]" style={{ color: STATUS[status].dot }}>
+                      <i className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS[status].dot }} />
+                      {STATUS[status].label}
                     </span>
                   )}
                   <button type="button" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#4a00f0]" onClick={() => openReply(item.id)}>Responder</button>
@@ -375,7 +362,7 @@ export const FeedbacksPage: FC = () => {
                       return (
                         <div key={reply.id} className="flex gap-3">
                           <PersonFace name={replyName} anonymous={replyAnonymous} size={40} />
-                          <div className="min-w-0 max-w-full rounded-[4px_16px_16px_16px] bg-[#f6f4fb] px-[18px] py-3 text-sm leading-[1.45] text-[#211d35]">
+                          <div className="min-w-0 flex-1 rounded-[4px_16px_16px_16px] bg-[#f6f4fb] px-[18px] py-3 text-sm leading-[1.45] text-[#211d35]">
                             <b className="block text-sm font-bold text-[#211d35]">{replyName}</b>
                             <div className="mb-2 text-xs text-[#6b6780]">{whenLabel(reply.createdAt)}</div>
                             <ReplyBody reply={reply} />
@@ -402,8 +389,8 @@ export const FeedbacksPage: FC = () => {
           <p className="px-6 text-sm text-[#6b6682]">{statusItem?.title || 'Escolha o novo status.'}</p>
           <div className="flex flex-col gap-2 px-6 py-5">
             {(['novo', 'analise', 'respondido'] as SuggestionStatus[]).map((status) => (
-              <button key={status} type="button" className={cn('flex h-11 items-center gap-2 rounded-2xl px-4 text-left text-sm font-semibold', statusItem?.status === status ? 'bg-blue-600 text-white' : 'bg-white text-[#4a4560] shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')} onClick={() => { if (statusItem) void changeStatus(statusItem, status); }}>
-                <i className="h-2 w-2 rounded-full" style={{ background: statusItem?.status === status ? '#fff' : STATUS[status].dot }} />
+              <button key={status} type="button" className={cn('flex h-11 items-center gap-2 rounded-2xl px-4 text-left text-sm font-semibold', statusItem && shownStatus(statusItem.status) === status ? 'bg-blue-600 text-white' : 'bg-white text-[#4a4560] shadow-[0_8px_24px_rgba(15,23,42,0.06)] hover:text-blue-600')} onClick={() => { if (statusItem) void changeStatus(statusItem, status); }}>
+                <i className="h-2 w-2 rounded-full" style={{ background: statusItem && shownStatus(statusItem.status) === status ? '#fff' : STATUS[status].dot }} />
                 {STATUS[status].label}
               </button>
             ))}
@@ -435,10 +422,18 @@ export const FeedbacksPage: FC = () => {
 };
 
 function SuggestionBody({ item }: { item: FeedbackItem }) {
-  if (item.blocks?.length) return <ReplyBlocks blocks={item.blocks} />;
+  if (item.blocks?.length) {
+    const hasText = item.blocks.some((block) => block.type === 'text' && block.text.trim());
+    return (
+      <>
+        {!hasText && item.message && !(item.message === 'Imagem' && (item.images?.length || item.blocks?.some((block) => block.type === 'image'))) ? <p className="text-[15px] leading-[1.45] break-words whitespace-pre-wrap text-[#4b4761]"><EmojiText text={item.message} className="h-[1.1em] w-[1.1em]" /></p> : null}
+        <ReplyBlocks blocks={item.blocks} />
+      </>
+    );
+  }
   return (
     <>
-      {item.message ? <p className="text-[15px] leading-[1.45] break-words whitespace-pre-wrap text-[#4b4761]"><EmojiText text={item.message} /></p> : null}
+      {item.message && !(item.message === 'Imagem' && item.images?.length) ? <p className="text-[15px] leading-[1.45] break-words whitespace-pre-wrap text-[#4b4761]"><EmojiText text={item.message} className="h-[1.1em] w-[1.1em]" /></p> : null}
       {item.images?.length ? <div className="mt-2 grid gap-2">{item.images.filter((file) => file.kind === 'image').map((file) => <FeedPhoto key={file.url} src={file.url} alt={file.name || 'Imagem'} className="rounded-xl" />)}</div> : null}
     </>
   );
@@ -454,7 +449,7 @@ function ReplyBlocks({ blocks }: { blocks: SuggestionBlock[] }) {
     rows.push(
       <div key={`figuras-${rows.length}`} className="flex w-full flex-wrap gap-2">
         {items.map((block, index) => block.type === 'text' ? null : (
-          <img key={`${block.url}-${index}`} src={block.url} alt={block.type === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />
+          <img key={`${block.url}-${index}`} src={photoSrc(block.url)} alt={block.type === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />
         ))}
       </div>,
     );
@@ -474,29 +469,37 @@ function ReplyBlocks({ blocks }: { blocks: SuggestionBlock[] }) {
         if (blanks) rows.push(<div key={`quebra-${index}`} style={{ height: blanks * 22 }} />);
         return;
       }
-      rows.push(<p key={`texto-${index}`} className="text-[15px] leading-[1.45] whitespace-pre-wrap break-words text-[#4b4761]"><EmojiText text={shown} /></p>);
+      rows.push(<p key={`texto-${index}`} className="text-[15px] leading-[1.45] whitespace-pre-wrap break-words text-[#4b4761]"><EmojiText text={shown} className="h-[1.1em] w-[1.1em]" /></p>);
       return;
     }
     if (block.type === 'image') {
-      rows.push(<FeedPhoto key={`${block.url}-${index}`} src={block.url} alt={block.name || 'Foto'} className="rounded-xl" />);
+      rows.push(<div key={`${block.url}-${index}`} className="w-full"><FeedPhoto src={block.url} alt={block.name || 'Foto'} className="rounded-xl" /></div>);
       return;
     }
     if (block.type === 'video') {
-      rows.push(<video key={`${block.url}-${index}`} src={block.url} controls playsInline preload="metadata" className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
+      rows.push(<FrameVideo key={`${block.url}-${index}`} src={block.url} className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
       return;
     }
     if (block.type === 'audio') {
       rows.push(<WaveAudio key={`${block.url}-${index}`} url={block.url} />);
       return;
     }
-    rows.push(<a key={`${block.url}-${index}`} href={block.url} download={block.name} className="inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{block.name || 'Arquivo'}</a>);
+    rows.push(<a key={`${block.url}-${index}`} href={photoSrc(block.url)} download={block.name} className="inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{block.name || 'Arquivo'}</a>);
   });
   flush();
   return <div className="flex min-w-0 flex-col gap-1.5">{rows}</div>;
 }
 
 function ReplyBody({ reply }: { reply: FeedbackItem['replies'][number] }) {
-  if (reply.blocks?.length) return <ReplyBlocks blocks={reply.blocks} />;
+  if (reply.blocks?.length) {
+    const hasText = reply.blocks.some((block) => block.type === 'text' && block.text.trim());
+    return (
+      <>
+        {!hasText && reply.text ? <p className="whitespace-pre-wrap break-words"><EmojiText text={reply.text} className="h-[1.1em] w-[1.1em]" /></p> : null}
+        <ReplyBlocks blocks={reply.blocks} />
+      </>
+    );
+  }
   const files = reply.attachments ?? [];
   const stickers = files.filter((file) => file.kind === 'sticker' || file.kind === 'gif');
   const photos = files.filter((file) => file.kind === 'image');
@@ -505,16 +508,16 @@ function ReplyBody({ reply }: { reply: FeedbackItem['replies'][number] }) {
   const docs = files.filter((file) => file.kind === 'document');
   return (
     <div className="min-w-0">
-      {reply.text ? <p className="whitespace-pre-wrap break-words"><EmojiText text={reply.text} /></p> : null}
+      {reply.text ? <p className="whitespace-pre-wrap break-words"><EmojiText text={reply.text} className="h-[1.1em] w-[1.1em]" /></p> : null}
       {stickers.length ? (
         <div className="mt-2 flex w-full flex-wrap gap-2">
-          {stickers.map((file, index) => <img key={`${file.url}-${index}`} src={file.url} alt={file.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />)}
+          {stickers.map((file, index) => <img key={`${file.url}-${index}`} src={photoSrc(file.url)} alt={file.kind === 'gif' ? 'GIF' : 'Figurinha'} className="h-24 w-24 shrink-0 rounded-xl bg-[#F5F1FF] object-contain" />)}
         </div>
       ) : null}
-      {photos.map((file, index) => <div key={`${file.url}-${index}`} className="mt-2"><FeedPhoto src={file.url} alt={file.name || 'Foto'} className="rounded-xl" /></div>)}
-      {videos.map((file, index) => <video key={`${file.url}-${index}`} src={file.url} controls playsInline preload="metadata" className="mt-2 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />)}
+      {photos.map((file, index) => <div key={`${file.url}-${index}`} className="mt-2 w-full"><FeedPhoto src={file.url} alt={file.name || 'Foto'} className="rounded-xl" /></div>)}
+      {videos.map((file, index) => <div key={`${file.url}-${index}`} className="mt-2"><FrameVideo src={file.url} className="block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" /></div>)}
       {audios.map((file, index) => <div key={`${file.url}-${index}`} className="mt-2"><WaveAudio url={file.url} /></div>)}
-      {docs.map((file, index) => <a key={`${file.url}-${index}`} href={file.url} download={file.name} className="mt-2 inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</a>)}
+      {docs.map((file, index) => <a key={`${file.url}-${index}`} href={photoSrc(file.url)} download={file.name} className="mt-2 inline-flex max-w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-[0_0_0_1px_#e8e4f4]"><FileText className="h-4 w-4 shrink-0 text-[#6644e0]" />{file.name || 'Arquivo'}</a>)}
     </div>
   );
 }
@@ -523,6 +526,10 @@ const ReplyComposer: FC<{ item: FeedbackItem; onSent: (item: FeedbackItem) => vo
   async function send(blocks: JournalCommentBlock[]) {
     const text = blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
     const attachments = blocks.flatMap((block) => (block.type === 'text' ? [] : [{ kind: block.type, url: block.url, ...(block.name ? { name: block.name } : {}) }]));
+    if (text.length > 10000) {
+      toast.error('A mensagem pode ter no máximo 10.000 caracteres.');
+      throw new Error('A mensagem pode ter no máximo 10.000 caracteres.');
+    }
     try {
       const saved = await replyToFeedback(item.id, text, attachments, blocks);
       onSent(saved.feedback);

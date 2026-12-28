@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { serverSecretKey, supabaseConfigError } from './auth/supabaseStore.mjs';
-import { mergeFeed } from './durable.mjs';
+import { mergeFeed, refusesIncompleteOverwrite } from './durable.mjs';
 import { ipv4Fetch } from './net.mjs';
 
 const require = createRequire(import.meta.url);
@@ -60,6 +60,52 @@ export function emptyFeed() {
   return { posts: [], reposts: [], saved: {}, deletedIds: [], deletedRepostIds: [] };
 }
 
+let lastFeedStampMs = 0;
+
+function nextFeedStamp() {
+  const now = Date.now();
+  lastFeedStampMs = now > lastFeedStampMs ? now : lastFeedStampMs + 1;
+  return new Date(lastFeedStampMs).toISOString();
+}
+
+function keepComments(post) {
+  return Array.isArray(post.comments) ? post.comments : [];
+}
+
+function keepReactions(post) {
+  if (Array.isArray(post.reactions)) return post.reactions;
+  return (Array.isArray(post.likedBy) ? post.likedBy : []).map((id) => ({ userId: id, name: 'Colaborador', kind: 'like' }));
+}
+
+function keepPost(post) {
+  const comments = keepComments(post);
+  const reactions = keepReactions(post);
+  return {
+    ...post,
+    comments,
+    reactions,
+    likedBy: [...new Set(reactions.map((item) => item.userId).filter(Boolean))],
+    likes: reactions.length,
+  };
+}
+
+function nestedKept(intended, loaded) {
+  const byId = new Map((loaded.posts ?? []).map((post) => [post.id, post]));
+  for (const post of intended.posts ?? []) {
+    const stored = byId.get(post.id);
+    if (!stored) return false;
+    const gotComments = new Set((stored.comments ?? []).map((comment) => comment.id));
+    for (const comment of post.comments ?? []) {
+      if (comment?.id && !gotComments.has(comment.id)) return false;
+    }
+    const gotReactions = new Set((stored.reactions ?? []).map((item) => `${item.userId}:${item.kind}`));
+    for (const item of post.reactions ?? []) {
+      if (item?.userId && !gotReactions.has(`${item.userId}:${item.kind}`)) return false;
+    }
+  }
+  return true;
+}
+
 export function normalizeFeed(parsed) {
   const source = parsed && typeof parsed === 'object' ? parsed : {};
   const deleted = new Set(Array.isArray(source.deletedIds) ? source.deletedIds : []);
@@ -70,7 +116,7 @@ export function normalizeFeed(parsed) {
   for (const post of posts) {
     if (seen.has(post.id)) continue;
     seen.add(post.id);
-    unique.push(post);
+    unique.push(keepPost(post));
   }
   const reposts = (Array.isArray(source.reposts) ? source.reposts : []).filter((item) => item?.id && !deletedReposts.has(item.id));
   return {
@@ -134,7 +180,7 @@ function hasFeed(store) {
 
 function writeLocal(dir, store) {
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(localFile(dir), JSON.stringify(store));
+  fs.writeFileSync(localFile(dir), JSON.stringify(normalizeFeed(store)));
 }
 
 function client(env) {
@@ -214,20 +260,12 @@ async function readBlobFeed(env) {
 export function createFeedStore(options = {}) {
   const env = options.env ?? process.env;
   const dir = options.dir ?? path.resolve(process.cwd(), 'data');
-  const timeoutMs = options.timeoutMs ?? 2500;
+  const timeoutMs = options.timeoutMs ?? 12000;
   const retries = options.retries ?? 8;
   const migrateBlob = options.migrateBlob ?? ((stageEnv) => readBlobFeed(stageEnv));
   const configured = Boolean(env.SUPABASE_URL && serverSecretKey(env));
   const remote = Boolean(options.remote) || Boolean(env.VERCEL) || configured;
-  const bundledFallback = Boolean(options.bundledFallback);
   const id = feedDocumentId(env);
-
-  function fallbackLoad(detail) {
-    const store = readFallback(dir, bundledFallback);
-    if (!hasFeed(store)) return unavailable(detail);
-    writeLocal(dir, store);
-    return { store, version: 'local', id };
-  }
 
   async function loadRow() {
     if (!remote) {
@@ -238,73 +276,54 @@ export function createFeedStore(options = {}) {
     try {
       const db = options.client ?? client(env);
       const result = await withTimeout(db.from('unica_documents').select('payload, updated_at').eq('id', id).maybeSingle(), timeoutMs);
-      if (result.error) return fallbackLoad(result.error.code || 'unknown');
+      if (result.error) return unavailable(result.error.code || 'unknown');
+      if (result.data && (result.data.payload == null || typeof result.data.payload !== 'object')) {
+        return unavailable('payload');
+      }
       if (result.data?.payload) {
-        const blob = id === 'feed' ? await migrateBlob(env) : { ok: true, payload: null };
-        const merged = blob.payload ? mergeFeed(blob.payload, result.data.payload) : result.data.payload;
         return {
-          store: normalizeFeed(merged),
+          store: normalizeFeed(result.data.payload),
           version: result.data.updated_at || '',
           id,
         };
       }
-      if (id === 'feed') {
-        const blob = await migrateBlob(env);
-        const local = withoutSeeds(readLocal(dir));
-        const remote = blob.ok ? blob.payload : null;
-        const migrated = normalizeFeed(mergeFeed(local, remote || emptyFeed()));
-        if (migrated.posts.length || migrated.reposts.length) {
-          const stamp = new Date().toISOString();
-          const written = await withTimeout(db.from('unica_documents').upsert({ id, payload: migrated, updated_at: stamp }), timeoutMs);
-          if (written.error) return unavailable(written.error.code || 'unknown');
-          return { store: migrated, version: stamp, id };
-        }
-      }
-      return { store: emptyFeed(), version: '', id };
+      return { store: emptyFeed(), version: '', id, missing: true };
     } catch (error) {
-      return fallbackLoad(error?.code === 'timeout' ? 'timeout' : 'network');
+      return unavailable(error?.code === 'timeout' ? 'timeout' : 'network');
     }
   }
 
-  async function saveRow(store, version) {
-    if (!remote || version === 'local') {
-      writeLocal(dir, store);
+  async function saveRow(store, version, current) {
+    const payload = normalizeFeed(store);
+    if (!remote) {
+      writeLocal(dir, payload);
       return { ok: true, version: 'local' };
     }
-    if (supabaseConfigError(env)) {
-      writeLocal(dir, store);
-      return { ok: true, version: 'local' };
+    if (supabaseConfigError(env)) return { ok: false, error: unavailable('config') };
+    if (version && current && refusesIncompleteOverwrite(current, payload)) {
+      return { ok: false, error: unavailable('incomplete') };
     }
-    const stamp = new Date().toISOString();
+    if (!version && !hasFeed(payload)) return { ok: false, error: unavailable('empty') };
+    const stamp = nextFeedStamp();
     try {
       const db = options.client ?? client(env);
       if (!version) {
-        const inserted = await withTimeout(db.from('unica_documents').insert({ id, payload: store, updated_at: stamp }).select('id'), timeoutMs);
+        const inserted = await withTimeout(db.from('unica_documents').insert({ id, payload, updated_at: stamp }).select('id'), timeoutMs);
         if (inserted.error && (inserted.error.code === '23505' || /duplicate/i.test(inserted.error.message || ''))) {
           return { ok: false, conflict: true };
         }
-        if (inserted.error) {
-          writeLocal(dir, store);
-          return { ok: true, version: 'local' };
-        }
-        await writeBlobFeed(env, store);
+        if (inserted.error) return { ok: false, error: unavailable(inserted.error.code || 'unknown') };
         return { ok: true, version: stamp };
       }
       const updated = await withTimeout(
-        db.from('unica_documents').update({ payload: store, updated_at: stamp }).eq('id', id).eq('updated_at', version).select('id'),
+        db.from('unica_documents').update({ payload, updated_at: stamp }).eq('id', id).eq('updated_at', version).select('id'),
         timeoutMs,
       );
-      if (updated.error) {
-        writeLocal(dir, store);
-        return { ok: true, version: 'local' };
-      }
+      if (updated.error) return { ok: false, error: unavailable(updated.error.code || 'unknown') };
       if (!updated.data?.length) return { ok: false, conflict: true };
-      await writeBlobFeed(env, store);
-      writeLocal(dir, store);
       return { ok: true, version: stamp };
     } catch (error) {
-      writeLocal(dir, store);
-      return { ok: true, version: 'local' };
+      return { ok: false, error: unavailable(error?.code === 'timeout' ? 'timeout' : 'network') };
     }
   }
 
@@ -322,8 +341,15 @@ export function createFeedStore(options = {}) {
         const next = await mutator(loaded.store);
         if (!next || next.skip) return next ?? { store: loaded.store };
         if (next.error && !next.store) return next;
-        const saved = await saveRow(next.store, loaded.version);
-        if (saved.ok) return { ...next, store: next.store };
+        const intended = normalizeFeed(next.store);
+        const saved = await saveRow(intended, loaded.version, loaded.store);
+        if (saved.ok) {
+          const checked = await loadRow();
+          if (checked.error) return checked;
+          if (!nestedKept(intended, checked.store)) return unavailable('nested');
+          const post = next.post ? checked.store.posts.find((item) => item.id === next.post.id) ?? next.post : next.post;
+          return { ...next, store: checked.store, post };
+        }
         if (saved.error) return saved.error;
         last = saved;
         await wait(25 * (attempt + 1));

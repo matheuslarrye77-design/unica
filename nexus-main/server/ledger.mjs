@@ -495,6 +495,12 @@ export function clearReportBank(store, options = {}) {
     if (all) return false;
     return wanted ? monthBucket(key) !== wanted : true;
   };
+  const removed = [
+    ...(store.ledger?.records ?? []).filter((record) => !keepRecord(record)).map((record) => String(record.id ?? '')),
+    ...(store.evaluations ?? []).filter((item) => !keepPeriod(item.periodKey)).map((item) => String(item.id || `${item.periodKey || ''}:${item.userId || ''}`)),
+    ...(store.podiums ?? []).filter((item) => !keepPeriod(item.periodKey)).map((item) => String(item.id || `${item.periodKey || ''}:${item.channel || ''}:${item.mode || ''}`)),
+    ...(store.overallReviews ?? []).filter((item) => !keepPeriod(item.periodKey)).map((item) => String(item.id ?? '')),
+  ].filter(Boolean);
   return {
     ...store,
     ledger: {
@@ -506,6 +512,7 @@ export function clearReportBank(store, options = {}) {
     overallReviews: (store.overallReviews ?? []).filter((item) => keepPeriod(item.periodKey)),
     evaluations: (store.evaluations ?? []).filter((item) => keepPeriod(item.periodKey)),
     podiums: (store.podiums ?? []).filter((item) => keepPeriod(item.periodKey)),
+    deletedIds: [...new Set([...(store.deletedIds ?? []), ...removed])],
   };
 }
 
