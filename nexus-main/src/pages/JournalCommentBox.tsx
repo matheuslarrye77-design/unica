@@ -24,7 +24,7 @@ function textPiece(text = ''): Extract<Piece, { type: 'text' }> {
 }
 
 function commentTool(on: boolean) {
-  return `grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full transition ${on ? 'bg-[#6644e0] text-white shadow-none' : 'bg-transparent text-[#6b6682] hover:bg-white hover:text-[#6644e0] hover:shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]'}`;
+  return `grid h-8 w-8 shrink-0 place-items-center rounded-full transition ${on ? 'bg-[#6644e0] text-white shadow-none' : 'bg-transparent text-[#6b6682] hover:bg-white hover:text-[#6644e0] hover:shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]'}`;
 }
 
 function blocksOf(pieces: Piece[]): JournalCommentBlock[] {
@@ -362,7 +362,7 @@ export const JournalCommentBox: FC<{
 
   const tools = (
     <div className="relative flex shrink-0 items-center">
-      <button type="button" aria-label="Adicionar conteúdo" aria-expanded={addOpen} onClick={() => { setAddOpen((open) => !open); setPanel(null); }} className={commentTool(addOpen)}><Plus className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      <button type="button" aria-label="Adicionar conteúdo" aria-expanded={addOpen} onClick={() => { setAddOpen((open) => !open); setPanel(null); }} className={commentTool(addOpen)}><Plus className="h-[17px] w-[17px]" strokeWidth={2} /></button>
       {addOpen ? (
         <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-12 left-0 z-30 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]">
           <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('emoji'); }}><Smile className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Emojis</button>
@@ -380,8 +380,8 @@ export const JournalCommentBox: FC<{
   function field(piece: Extract<Piece, { type: 'text' }>, roomy: boolean, beforeMedia = false) {
     const showPlaceholder = !written.trim() && files.length === 0;
     return (
-      <div key={piece.id} data-text-field={piece.id} className={`relative ${roomy ? 'min-h-[28px] w-full shrink-0' : 'min-h-[38px] min-w-0 flex-1'}`}>
-        <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words px-1 py-2 text-sm leading-5 text-[#1f1b2e]">
+      <div key={piece.id} data-text-field={piece.id} className={`relative ${roomy ? 'min-h-[24px] w-full shrink-0' : 'min-h-[32px] min-w-0 flex-1'}`}>
+        <div aria-hidden className={`pointer-events-none whitespace-pre-wrap break-words px-1 text-sm leading-5 text-[#1f1b2e] ${roomy ? 'py-1' : 'py-1.5'}`}>
           {piece.text ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : showPlaceholder ? <span className="text-[#a8a3bd]">{placeholder}</span> : null}
         </div>
         <textarea
@@ -404,7 +404,7 @@ export const JournalCommentBox: FC<{
             revealComposer();
           }}
           onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { pasteFieldText(event); }}
-          className="absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent px-1 py-2 text-sm leading-5 text-transparent outline-none placeholder:text-transparent"
+          className={`absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent px-1 text-sm leading-5 text-transparent outline-none placeholder:text-transparent ${roomy ? 'py-1' : 'py-1.5'}`}
         />
       </div>
     );
@@ -547,17 +547,17 @@ export const JournalCommentBox: FC<{
           <div className="min-w-0 flex-1">
             <RecordingBar onDiscard={() => { dropped.current = true; if (recorder.current && recorder.current.state === 'recording') recorder.current.stop(); else setRecording(false); }} onStop={() => void toggleRecord()} />
           </div>
-          <button type="button" aria-label="Parar gravação" aria-pressed onClick={() => void toggleRecord()} className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#e5484d] text-white"><Mic className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+          <button type="button" aria-label="Parar gravação" aria-pressed onClick={() => void toggleRecord()} className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#e5484d] text-white"><Mic className="h-[17px] w-[17px]" strokeWidth={2} /></button>
         </div>
       ) : null}
-      <div className={`${recording ? 'hidden' : ''} border-[1.5px] border-transparent bg-[#f6f5fa] py-[5px] pr-1.5 pl-1.5 transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)] ${stacked ? 'flex flex-col gap-2 rounded-[22px]' : 'flex items-center gap-1 rounded-full'}`}>
+      <div className={`${recording ? 'hidden' : ''} border-[1.5px] border-transparent bg-[#f6f5fa] py-1 pr-1.5 pl-1.5 transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)] ${stacked ? 'flex flex-col gap-1.5 rounded-[22px]' : 'flex items-center gap-1 rounded-full'}`}>
         {stacked ? composerNodes() : null}
         <div className={`flex items-center gap-1 ${stacked ? '' : 'min-w-0 flex-1'}`}>
           <div className="flex shrink-0 items-center gap-0.5">{tools}</div>
           {stacked ? <span className="flex-1" /> : <span className="mx-1.5 h-[22px] w-px shrink-0 bg-[#e8e4f4]" />}
           {stacked ? null : pieces.filter((piece): piece is Extract<Piece, { type: 'text' }> => piece.type === 'text').slice(0, 1).map((piece) => field(piece, false))}
-          <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}><Mic className="h-[19px] w-[19px]" strokeWidth={2} /></button>
-          <button type="button" aria-label={label} disabled={busy || held || pending || blocksOf(pieces).length === 0} onClick={send} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
+          <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}><Mic className="h-[17px] w-[17px]" strokeWidth={2} /></button>
+          <button type="button" aria-label={label} disabled={busy || held || pending || blocksOf(pieces).length === 0} onClick={send} className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]"><Send className="h-4 w-4" strokeWidth={2.2} /></button>
         </div>
       </div>
       {progress !== null ? (

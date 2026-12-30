@@ -289,7 +289,7 @@ export const FeedbackDialog: FC<{ open: boolean; onOpenChange: (open: boolean) =
               </div>
               <div>
                 <label htmlFor="feedback-mensagem" className="mb-2 block text-[11px] font-semibold tracking-[0.08em] text-[#8a85a0] uppercase">Mensagem</label>
-                <div className={`suggestion-desc flex flex-col gap-2 rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 py-[11px] ${grown === 'desc' ? 'is-open' : ''}`} onFocus={() => setGrown('desc')}>
+                <div className={`suggestion-desc flex flex-col gap-2 rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3 py-2 ${grown === 'desc' ? 'is-open' : ''}`} onFocus={() => setGrown('desc')}>
                   {pieces.map((piece, index) => piece.type === 'text' ? (
                     <div key={piece.id} data-text-field={piece.id} className="relative min-h-[28px] w-full">
                       <div aria-hidden className="pointer-events-none whitespace-pre-wrap break-words text-sm leading-normal text-[#1f1b2e]">

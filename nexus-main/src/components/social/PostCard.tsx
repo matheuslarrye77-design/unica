@@ -254,8 +254,8 @@ export const PostCard: FC<{
 
       {post.kind === 'announcement' ? <AnnouncementPost post={post} expandId={`${domId}-noticia`} onVote={onVote} /> : null}
       {post.kind === 'recognition' ? <RecognitionPost post={post} expandId={`${domId}-reconhecimento`} onVote={onVote} /> : null}
-      {!inlinePoll && post.kind === 'poll' ? <PollPost post={post} onVote={onVote} expandId={`${domId}-enquete`} /> : null}
-      {!inlinePoll && post.kind !== 'poll' && !composed && post.poll && post.poll.length > 0 ? <PollPost post={post} onVote={onVote} optionsOnly expandId={`${domId}-enquete`} /> : null}
+      {!inlinePoll && post.kind === 'poll' ? <div className="mt-2"><PollPost post={post} onVote={onVote} expandId={`${domId}-enquete`} /></div> : null}
+      {!inlinePoll && post.kind !== 'poll' && !composed && post.poll && post.poll.length > 0 ? <div className="mt-2"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${domId}-enquete`} /></div> : null}
       {post.kind === 'event' ? <EventPost post={post} expandId={`${domId}-evento`} /> : null}
       </>
       )}

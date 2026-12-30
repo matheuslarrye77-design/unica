@@ -1073,8 +1073,9 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
   }
 
   function textField(block: Extract<DraftBlock, { type: 'text' }>, index: number, compact: boolean | 'tail') {
+    const besidePoll = compact === false && blocks[index + 1]?.type === 'poll';
     return (
-      <div key={block.id} data-text-field={block.id} className={compact === 'tail' ? 'relative min-h-9 min-w-[8rem] flex-1' : compact ? 'relative h-8 w-4 shrink-0' : 'relative min-h-9 w-full text-left'}>
+      <div key={block.id} data-text-field={block.id} className={compact === 'tail' ? 'relative min-h-[28px] min-w-[8rem] flex-1' : compact ? 'relative h-8 w-4 shrink-0' : besidePoll ? 'relative min-h-[22px] w-full text-left' : 'relative min-h-[28px] w-full text-left'}>
         {compact === true ? null : (
           <div aria-hidden className="pointer-events-none max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words text-left text-[14.5px] leading-normal [scrollbar-width:none]">
             {block.text ? <ComposerEmojiText text={block.text} className="h-[1.1em] w-[1.1em]" /> : <span className="block text-left text-[#b4b0c6]">{index === 0 && !blocks.some((item) => item.type !== 'text' || item.text) ? (journal ? 'Escreva uma legenda se quiser...' : 'Compartilhe algo com a equipe...') : ''}</span>}
@@ -1273,7 +1274,7 @@ export const CreatePost: FC<{ onPublish: (draft: NewPostDraft) => void | Promise
           ) : null}
           <div
             ref={composerBox}
-            className={`relative ${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-5 py-[15px] text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}
+            className={`relative ${recording ? 'hidden' : ''} rounded-[20px] border-[1.5px] bg-[#f6f5fa] px-4 py-2 text-left transition-all duration-[180ms] focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(124,92,245,.12)] ${over ? 'border-[#9b82ff] bg-white shadow-[0_0_0_4px_rgba(124,92,245,.12)]' : 'border-transparent'}`}
             onMouseDown={(event) => {
               const target = event.target instanceof Element ? event.target : null;
               if (!target || target.closest('button, textarea, input, video, audio, a')) return;

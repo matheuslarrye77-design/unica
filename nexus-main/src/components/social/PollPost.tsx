@@ -107,7 +107,7 @@ export const PollPost: FC<{ post: SocialPost; onVote: (optionId: string) => void
   const closes = post.pollClosesAt ? prazoLabel(post.pollClosesAt, Boolean(post.pollClosed)) : '';
   const hint = post.pollClosed ? 'Votação encerrada' : post.pollMultiple ? 'Selecione uma ou mais opções' : 'Selecione uma opção';
   return (
-    <div className="mt-3 w-full rounded-[14px] border border-[#ebe7f8] bg-white px-[22px] pt-[22px] pb-2 shadow-[0_8px_26px_rgba(60,40,140,.14)]">
+    <div className="w-full rounded-[14px] border border-[#ebe7f8] bg-white px-[22px] pt-[22px] pb-2 shadow-[0_8px_26px_rgba(60,40,140,.14)]">
       {optionsOnly ? (
         <p className="mb-4 text-[15px] text-[#5f5a75]">{hint}</p>
       ) : (

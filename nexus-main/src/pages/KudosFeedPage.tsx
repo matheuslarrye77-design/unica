@@ -142,7 +142,7 @@ function recognitionBoardBlocks(blocks: PostBlock[], pollNode?: ReactNode) {
     if (block.type === 'video') rows.push(<video key={`${block.url}-${index}`} src={photoSrc(block.url)} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-64 w-full rounded-xl bg-black object-contain" />);
     if (block.type === 'audio') rows.push(<div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>);
     if (block.type === 'document') rows.push(<a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm"><FileText className="h-4 w-4 text-blue-600" />{block.name}</a>);
-    if (block.type === 'poll' && pollNode) rows.push(<div key={`enquete-${index}`} className="mt-3">{pollNode}</div>);
+    if (block.type === 'poll' && pollNode) rows.push(<div key={`enquete-${index}`} className="mt-2">{pollNode}</div>);
   });
   flush();
   return rows;
@@ -491,7 +491,7 @@ export const KudosFeedPage: FC = () => {
                         </div>
                         {!blockText && item.quote.trim() && item.quote.trim() !== headline ? <p className="mt-2 whitespace-pre-wrap text-base leading-7 text-gray-800"><EmojiText text={item.quote} /></p> : null}
                         {item.blocks?.length ? recognitionBoardBlocks(item.blocks, pollNode) : null}
-                        {pollNode && !inlinePoll ? <div className="mt-3">{pollNode}</div> : null}
+                        {pollNode && !inlinePoll ? <div className="mt-2">{pollNode}</div> : null}
                         {item.blocks?.some((block) => block.type !== 'text' && block.type !== 'poll') || !item.photos?.length ? null : (
                           <div className={`mt-3 grid gap-2 ${item.photos.length > 1 ? 'grid-cols-2' : ''}`}>
                             {item.photos.map((url) => <FeedPhoto key={url} src={url} className="rounded-xl" />)}

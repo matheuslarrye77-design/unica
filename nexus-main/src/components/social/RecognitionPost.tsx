@@ -57,7 +57,7 @@ function groupedRecognition(sequence: SocialPost['blocks'], post: SocialPost, on
     if (block.type === 'video') rows.push(<video key={`${block.url}-${index}`} src={photoSrc(block.url)} controls preload="metadata" playsInline className="mt-3 block h-auto max-h-[420px] w-full rounded-xl bg-black object-contain" />);
     if (block.type === 'audio') rows.push(<div key={`${block.url}-${index}`} className="mt-3"><WaveAudio url={block.url} start={block.start} duration={block.duration} /></div>);
     if (block.type === 'document') rows.push(<a key={`${block.url}-${index}`} href={block.url} download={block.name} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{block.name}</a>);
-    if (block.type === 'poll' && post.poll && post.poll.length > 0 && onVote) rows.push(<div key={`enquete-${index}`} className="mt-3"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /></div>);
+    if (block.type === 'poll' && post.poll && post.poll.length > 0 && onVote) rows.push(<div key={`enquete-${index}`} className="mt-2"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /></div>);
   });
   flush();
   return rows;
@@ -98,7 +98,7 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
           </div>
         ) : null}
         {groupedRecognition(sequence, post, onVote)}
-        {!inlinePoll && post.poll && post.poll.length > 0 && onVote ? <div className="mt-3"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /></div> : null}
+        {!inlinePoll && post.poll && post.poll.length > 0 && onVote ? <div className="mt-2"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /></div> : null}
         {name ? <div className="mt-3.5"><RecognitionArtCard name={name} avatar={personAvatar(name)} /></div> : null}
       </div>
     );
@@ -137,7 +137,7 @@ export const RecognitionPost: FC<{ post: SocialPost; expandId?: string; onVote?:
           {item.type === 'document' && item.url ? <a href={item.url} download={item.name} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><FileText className="h-4 w-4 text-primary" />{item.name}</a> : null}
         </div>
       ))}
-      {post.poll && post.poll.length > 0 && onVote ? <PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /> : null}
+      {post.poll && post.poll.length > 0 && onVote ? <div className="mt-2"><PollPost post={post} onVote={onVote} optionsOnly expandId={`${post.id}-enquete`} /></div> : null}
       {name ? (
         <div className="mt-3.5">
           <RecognitionArtCard name={name} avatar={personAvatar(name)} />

@@ -111,7 +111,7 @@ button{-webkit-tap-highlight-color:transparent}
 .rep .rx{margin:10px 0 2px}
 .rrow{display:flex;align-items:center}
 .rin{display:flex;gap:8px;align-items:center;padding:10px 0 14px}
-.rin input{flex:1;min-width:0;height:42px;background:#fff;border:1.5px solid #e6e3f0;border-radius:999px;padding:0 18px;font-size:14px;outline:0;transition:.15s}
+.rin input{flex:1;min-width:0;height:36px;background:#fff;border:1.5px solid #e6e3f0;border-radius:999px;padding:0 16px;font-size:14px;outline:0;transition:.15s}
 .rin input:focus{border-color:var(--p400);box-shadow:0 0 0 4px rgba(124,92,245,.12)}
 .sb{width:40px;height:40px;flex:none;border:0;border-radius:50%;background:#2563EB;color:#fff;cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:0 10px 15px -3px rgba(37,99,235,.25)}
 .sb:hover:not(:disabled){background:#3b82f6}
@@ -149,7 +149,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .flow .doc{display:inline-flex;align-items:center;gap:8px;border-radius:12px;border:1px solid #e8e4f4;padding:8px 12px;color:#1f1b2e;font-size:14px;font-weight:600;text-decoration:none}
 .editnote{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px;color:#4f33b8;font-size:13px;font-weight:700}
 .editnote button{border:0;background:transparent;color:#6b6682;font-weight:700;cursor:pointer}
-.sheet{position:relative;z-index:1;border-radius:20px;border:1.5px solid transparent;background:#f6f5fa;padding:15px 18px;transition:border-color .18s,background .18s,box-shadow .18s}
+.sheet{position:relative;z-index:1;border-radius:20px;border:1.5px solid transparent;background:#f6f5fa;padding:8px 16px;transition:border-color .18s,background .18s,box-shadow .18s}
 .sheet:focus-within,.comp.drag .sheet{border-color:#9b82ff;background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
 .pieces{display:flex;flex-direction:column;gap:8px;margin:0;background:transparent;border:0;padding:0;box-shadow:none;overflow:visible}
 .pieces:empty{display:none}
@@ -244,7 +244,7 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .pn{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:#ece6ff;color:#4f33b8;font-size:11px;font-weight:800;flex:none}
 .prow .f2{flex:1}
 .prow>button{width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:#8a85a0;cursor:pointer;font-size:17px}
-.pollcard{margin-top:4px;width:100%;border-radius:14px;border:1px solid #ebe7f8;background:#fff;padding:22px 22px 8px;box-shadow:0 8px 26px rgba(60,40,140,.14);color:#211d35}
+.pollcard{margin-top:0;width:100%;border-radius:14px;border:1px solid #ebe7f8;background:#fff;padding:22px 22px 8px;box-shadow:0 8px 26px rgba(60,40,140,.14);color:#211d35}
 .pollcard .titulo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .pollcard .pq{margin:0;font-size:21px;font-weight:700;color:#211d35}
 .pollcard .hint{margin:6px 0 16px;font-size:15px;color:#5f5a75}
@@ -294,8 +294,8 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .pc>button{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;font-size:16px;line-height:1}
 .pc>button:hover{background:#fff1f1;color:var(--red)}
 .comp > .bar{position:relative;z-index:30;display:flex;align-items:center;gap:10px;margin-top:10px}
-.comp > .bar .sheet{flex:1;min-width:0;margin:0;padding:10px 16px}
-.rb{position:relative;width:44px;height:44px;flex:none;border:0;border-radius:50%;background:#fff;color:var(--p600);cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:var(--sh2)}
+.comp > .bar .sheet{flex:1;min-width:0;margin:0;padding:6px 14px}
+.rb{position:relative;width:36px;height:36px;flex:none;border:0;border-radius:50%;background:#fff;color:var(--p600);cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:var(--sh2)}
 .rb:hover{background:var(--p50);transform:translateY(-1px)}
 .rb.on{background:var(--p50);box-shadow:0 0 0 1.5px var(--p500)}
 .rb.rec{background:var(--red);color:#fff;box-shadow:0 8px 18px -8px rgba(229,72,77,.8)}
@@ -306,13 +306,13 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .menu button{border:0;border-radius:999px;height:40px;padding:0 16px;display:flex;align-items:center;gap:12px;background:#fff;color:#4a4560;font-weight:600;font-size:13.5px;cursor:pointer;transition:.15s;box-shadow:var(--sh2);text-align:left}
 .menu button svg{color:var(--p500);flex:none}
 .menu button:hover{background:var(--p50);color:var(--p700);transform:translateX(2px)}
-.msgin{box-sizing:border-box;flex:1;min-width:0;min-height:44px;max-height:132px;resize:none;background:var(--field);border:1.5px solid transparent;border-radius:22px;padding:10px 18px;font-size:14.5px;line-height:1.45;outline:0;transition:border-color .15s,background .15s,box-shadow .15s;display:block}
+.msgin{box-sizing:border-box;flex:1;min-width:0;min-height:36px;max-height:132px;resize:none;background:var(--field);border:1.5px solid transparent;border-radius:22px;padding:6px 16px;font-size:14.5px;line-height:1.45;outline:0;transition:border-color .15s,background .15s,box-shadow .15s;display:block}
 .msgin::placeholder{color:#b4b0c6}
 .msgin:focus{border-color:var(--p400);background:#fff;box-shadow:0 0 0 4px rgba(124,92,245,.12)}
 .pieces .msgin{min-height:28px;background:transparent;border:0;border-radius:0;padding:2px 0;box-shadow:none}
 .pieces .msgin:focus{background:transparent;border:0;box-shadow:none}
 #mic{margin-left:0}
-.send{width:44px;height:44px;flex:none;border:0;border-radius:50%;background:#2563EB;color:#fff;cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:0 10px 15px -3px rgba(37,99,235,.25)}
+.send{width:36px;height:36px;flex:none;border:0;border-radius:50%;background:#2563EB;color:#fff;cursor:pointer;display:grid;place-items:center;transition:.2s;box-shadow:0 10px 15px -3px rgba(37,99,235,.25)}
 .send:hover:not(:disabled){background:#3b82f6;transform:translateY(-1px)}
 .send:disabled{background:#bfdbfe;box-shadow:none;cursor:default}
 .recbar{height:62px;border-radius:20px;background:#fff1f1;display:flex;align-items:center;gap:14px;padding:0 14px 0 12px;box-shadow:0 0 0 1.5px #f6c9cb;margin:0;flex:1;min-width:0}
@@ -368,9 +368,9 @@ span.em{width:auto;height:auto;font-family:"Segoe UI Emoji","Apple Color Emoji",
 .rcomp{margin:6px 0 14px}
 .rpend{display:flex;flex-wrap:wrap;gap:8px;padding:0 4px 8px}
 .rpend:empty{display:none}
-.rbar{display:flex;align-items:center;gap:2px;height:52px;background:#fff;border:1.5px solid #e6e3f0;border-radius:999px;padding:0 8px 0 12px;transition:.15s}
+.rbar{display:flex;align-items:center;gap:2px;height:42px;background:#fff;border:1.5px solid #e6e3f0;border-radius:999px;padding:0 8px 0 12px;transition:.15s}
 .rbar:focus-within{border-color:var(--p400);box-shadow:0 0 0 4px rgba(124,92,245,.12)}
-.ri{width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:#6b6682;cursor:pointer;display:grid;place-items:center;transition:.15s;flex:none}
+.ri{width:32px;height:32px;border:0;border-radius:50%;background:transparent;color:#6b6682;cursor:pointer;display:grid;place-items:center;transition:.15s;flex:none}
 .ri:hover{background:var(--p50);color:var(--p600)}
 .ri.rec{background:var(--red);color:#fff}
 .vsep{width:1px;height:22px;background:var(--line);margin:0 8px;flex:none}
@@ -600,6 +600,6 @@ textarea.f2{height:80px;padding:11px 14px;resize:none;line-height:1.5;display:bl
   </div>
 </div>
 <script src="/emoji-library.js?v=35"></script>
-<script src="/feedbacks.js?v=66"></script>
+<script src="/feedbacks.js?v=67"></script>
 </body>
 </html>

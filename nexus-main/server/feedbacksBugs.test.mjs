@@ -56,7 +56,7 @@ test('sincronizacao aceita exclusao remota e segura falha de gravacao', () => {
 
 test('busca do cabecalho filtra o chat e a mencao usa o nome completo', () => {
   assert.equal(page.includes("type: 'unica-search'"), true);
-  assert.equal(page.includes('/feedbacks.html?v=66'), true);
+  assert.equal(page.includes('/feedbacks.html?v=67'), true);
   assert.equal(search.includes("pathname.startsWith('/feedbacks')"), true);
   assert.equal(chat.includes("e.data.type==='unica-search'"), true);
   assert.equal(chat.includes("'@'+mention+' '"), true);

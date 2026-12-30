@@ -852,7 +852,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
 
   function pollChip(piece: Extract<FlowPiece, { type: 'poll' }>) {
     return (
-      <div key={piece.id} data-piece={piece.id} className="relative mt-1 flex w-full justify-start">
+      <div key={piece.id} data-piece={piece.id} className="relative flex w-full justify-start">
         <span className="relative inline-flex w-fit max-w-[280px] items-center justify-start gap-2.5 rounded-[18px] bg-white py-2 pr-9 pl-2 text-left text-[12.5px] font-semibold text-[#4a4560] shadow-[4px_4px_10px_#d8d2ee,-3px_-3px_8px_#fff,0_0_0_1px_#e8e4f4]">
           <EdgeCarets onKey={(event, before) => onFlowRim(event, piece.id, before)} onPaste={(event, before) => {
             const text = pastedTopics(event.clipboardData);
@@ -1076,7 +1076,7 @@ export const MuralPublishDialog: FC<Props> = (props) => {
             ) : (
               <>
                 {recording ? <RecordingBar onDiscard={discardRecording} onStop={() => void toggleRecord()} /> : (
-                  <div className={isRecognition ? 'relative overflow-visible rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-3 pb-8 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative overflow-visible rounded-2xl border border-gray-100 bg-white px-4 pt-3 pb-8 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
+                  <div className={isRecognition ? 'relative overflow-visible rounded-[14px] border-[1.5px] border-transparent bg-[#f6f5fa] px-3.5 pt-2 pb-6 focus-within:border-[#9b82ff] focus-within:bg-white' : 'relative overflow-visible rounded-2xl border border-gray-100 bg-white px-4 pt-2 pb-6 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/10'}>
                     {flowNodes()}
                     {journal ? (
                       <div className="mt-1">

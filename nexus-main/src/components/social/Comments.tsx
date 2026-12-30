@@ -405,8 +405,8 @@ export const Comments: FC<{
     const empty = blocks.every((item) => item.type !== 'text' || item.text === '');
     const placeholder = empty && !blocks.some((item) => item.type !== 'text') && index === blocks.findIndex((item) => item.type === 'text') ? 'Escreva um comentário…' : '';
     return (
-      <div key={piece.id} data-text-field={piece.id} className={alone ? 'relative min-h-[38px] min-w-0 flex-1' : 'relative min-h-[32px] w-full'}>
-        <div aria-hidden className={`pointer-events-none whitespace-pre-wrap break-words text-sm leading-5 ${alone ? 'px-1 py-2' : 'px-1 py-1'}`}>
+      <div key={piece.id} data-text-field={piece.id} className={alone ? 'relative min-h-[32px] min-w-0 flex-1' : 'relative min-h-[28px] w-full'}>
+        <div aria-hidden className={`pointer-events-none whitespace-pre-wrap break-words text-sm leading-5 ${alone ? 'px-1 py-1.5' : 'px-1 py-1'}`}>
           {piece.text ? <ComposerEmojiText text={piece.text} className="h-[1.1em] w-[1.1em]" /> : placeholder ? <span className="text-[#a8a3bd]">{placeholder}</span> : null}
         </div>
         <textarea
@@ -425,7 +425,7 @@ export const Comments: FC<{
           onPaste={onPaste}
           onKeyDown={(event) => onKey(event, index)}
           placeholder={placeholder}
-          className={`absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent text-sm leading-5 text-transparent outline-none placeholder:text-transparent ${alone ? 'px-1 py-2' : 'px-1 py-1'}`}
+          className={`absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent text-sm leading-5 text-transparent outline-none placeholder:text-transparent ${alone ? 'px-1 py-1.5' : 'px-1 py-1'}`}
         />
       </div>
     );
@@ -569,7 +569,7 @@ export const Comments: FC<{
 
   const tools = (
     <div className="relative flex shrink-0 items-center gap-0.5">
-      <button type="button" data-comment-tool aria-label="Adicionar conteúdo" aria-expanded={addOpen} onMouseDown={() => { const id = place.current.id; const field = fields.current[id]; if (field) mark(field); }} onClick={() => { setAddOpen((open) => !open); setPanel(null); }} className={commentTool(addOpen)}><Plus className="h-[19px] w-[19px]" strokeWidth={2} /></button>
+      <button type="button" data-comment-tool aria-label="Adicionar conteúdo" aria-expanded={addOpen} onMouseDown={() => { const id = place.current.id; const field = fields.current[id]; if (field) mark(field); }} onClick={() => { setAddOpen((open) => !open); setPanel(null); }} className={commentTool(addOpen)}><Plus className="h-[17px] w-[17px]" strokeWidth={2} /></button>
       {addOpen ? (
         <div role="menu" aria-label="Adicionar conteúdo" className="absolute bottom-12 left-0 z-30 flex w-[220px] flex-col gap-[7px] rounded-[22px] bg-white p-3 shadow-[0_8px_20px_rgba(31,27,46,0.08),0_0_0_1px_#ece8f4]">
           <button type="button" role="menuitem" className={fileChoice} onClick={() => { setAddOpen(false); setPanel('emoji'); }}><Smile className="h-[18px] w-[18px] shrink-0 text-[#7c5cf5]" />Emojis</button>
@@ -586,11 +586,11 @@ export const Comments: FC<{
 
   const sendButtons = (
     <>
-      <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}>
-        <Mic className="h-[19px] w-[19px]" strokeWidth={2} />
+      <button type="button" aria-label={recording ? 'Parar gravação' : 'Gravar áudio'} aria-pressed={recording} onClick={() => void toggleRecord()} className={recording ? 'grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#DB2777] text-white' : commentTool(false)}>
+        <Mic className="h-[17px] w-[17px]" strokeWidth={2} />
       </button>
-      <button type="submit" aria-label={blocks.some((item) => item.type !== 'text' && item.url.startsWith('blob:')) ? 'Enviando' : 'Enviar'} disabled={!ready} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]">
-        <Send className="h-[18px] w-[18px]" strokeWidth={2.2} />
+      <button type="submit" aria-label={blocks.some((item) => item.type !== 'text' && item.url.startsWith('blob:')) ? 'Enviando' : 'Enviar'} disabled={!ready} className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#6644e0] text-white shadow-none hover:bg-[#4f33b8] disabled:cursor-not-allowed disabled:bg-[#d9ccff]">
+        <Send className="h-4 w-4" strokeWidth={2.2} />
       </button>
     </>
   );
@@ -608,7 +608,7 @@ export const Comments: FC<{
             <div className="flex items-center justify-end gap-1">{sendButtons}</div>
           </div>
         ) : (
-        <div className={`bg-[#f6f5fa] transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)] ${simple ? 'flex items-center gap-1 rounded-full border-[1.5px] border-transparent py-[5px] pr-1.5 pl-1.5' : 'rounded-[22px] border-[1.5px] border-transparent px-2 py-2'}`}>
+        <div className={`bg-[#f6f5fa] transition focus-within:border-[#9b82ff] focus-within:bg-white focus-within:shadow-[0_8px_22px_-12px_rgba(102,68,224,0.45)] ${simple ? 'flex items-center gap-1 rounded-full border-[1.5px] border-transparent py-1 pr-1.5 pl-1.5' : 'rounded-[22px] border-[1.5px] border-transparent px-2 py-1.5'}`}>
           {simple ? (
             <>
               {tools}
@@ -637,7 +637,7 @@ export const Comments: FC<{
 };
 
 function commentTool(on: boolean) {
-  return `grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full transition ${on ? 'bg-[#6644e0] text-white shadow-none' : 'bg-transparent text-[#6b6682] hover:bg-white hover:text-[#6644e0] hover:shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]'}`;
+  return `grid h-8 w-8 shrink-0 place-items-center rounded-full transition ${on ? 'bg-[#6644e0] text-white shadow-none' : 'bg-transparent text-[#6b6682] hover:bg-white hover:text-[#6644e0] hover:shadow-[3px_3px_7px_#d8d2ee,-3px_-3px_7px_#fff]'}`;
 }
 
 function nestComments(comments: SocialComment[], me: string, canDelete?: (id: string) => boolean): ThreadComment[] {
